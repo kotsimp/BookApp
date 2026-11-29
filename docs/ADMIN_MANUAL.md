@@ -10,10 +10,12 @@ This manual is intended for System Administrators, DevOps Engineers, and technic
 2. [System Prerequisites](#2-system-prerequisites)
 3. [Step-by-Step Installation](#3-step-by-step-installation)
    - [3.1 Ubuntu Server with Docker](#31-ubuntu-server-with-docker)
-   - [3.2 Synology NAS with Docker (Container Manager)](#32-synology-nas-with-docker-container-manager)
-   - [3.3 Ubuntu Server without Docker (Python + systemd)](#33-ubuntu-server-without-docker-python--systemd)
-   - [3.4 First Sign-In (every server installation)](#34-first-sign-in-every-server-installation)
-   - [3.5 Windows or macOS Computer (one person)](#35-windows-or-macos-computer-one-person)
+   - [3.2 Ubuntu Server without Docker (Python + systemd)](#32-ubuntu-server-without-docker-python--systemd)
+   - [3.3 Synology NAS with Docker (Container Manager)](#33-synology-nas-with-docker-container-manager)
+   - [3.4 Synology NAS without Docker (Python + Task Scheduler)](#34-synology-nas-without-docker-python--task-scheduler)
+   - [3.5 Windows with Docker (Docker Desktop)](#35-windows-with-docker-docker-desktop)
+   - [3.6 Windows without Docker (Python)](#36-windows-without-docker-python)
+   - [3.7 First Sign-In (every server installation)](#37-first-sign-in-every-server-installation)
 4. [Production Deployment](#4-production-deployment)
    - [Option A: Windows Service (NSSM)](#option-a-windows-service-via-nssm)
    - [Option B: Linux Systemd Service](#option-b-linux-systemd-service)
@@ -166,8 +168,9 @@ The application implements an asynchronous, event-driven API architecture:
 ## 2. System Prerequisites
 
 ### Operating System
-* **Windows:** Windows 10, Windows 11, or Windows Server 2016/2019/2022.
+* **Windows:** Windows 10, Windows 11, or Windows Server 2016/2019/2022 (Docker Desktop: Windows 10 22H2 or Windows 11, with virtualization on).
 * **Linux:** Ubuntu 20.04+, Debian 11+, RHEL/CentOS 8+, AlmaLinux/Rocky Linux.
+* **Synology:** DSM 7.2 or newer: with Container Manager, or without it on a 64-bit model (x86-64 or 64-bit ARM, glibc 2.28+; see [3.4](#34-synology-nas-without-docker-python--task-scheduler)).
 * **macOS:** macOS 11 Big Sur or newer.
 
 ### Software Requirements
@@ -175,6 +178,9 @@ The application implements an asynchronous, event-driven API architecture:
 * **Git** (for cloning and pulling updates).
 * **FFmpeg** (needed for M4B): installed automatically with the `imageio-ffmpeg` dependency; an FFmpeg on `PATH` takes precedence.
 * **Linux without Docker:** install `libarchive-tools` (bsdtar reads `.cbr` uploads) and fonts with Greek and italic faces, e.g. `fonts-dejavu-core fonts-dejavu-extra fonts-liberation`. Without an italic face, PDF italics are drawn by leaning the regular face.
+* **Windows without Docker:** only Python and Git. Windows' fonts are used, its built-in `tar` (bsdtar) reads `.cbr` comics (7-Zip too, if installed), and FFmpeg comes with the Python packages.
+* **Synology without Docker:** Python 3.11+ from SynoCommunity, the Git Server package, and the DejaVu fonts copied where BookApp looks for them (`/usr/share/fonts/truetype/dejavu`, by the start script of [3.4](#34-synology-nas-without-docker-python--task-scheduler)). DSM's 7-Zip reads `.cbr` comics.
+* **With Docker** (any system): nothing else; the image holds Python, FFmpeg, bsdtar and the fonts.
 
 ### Network & Firewall Rules
 * **Inbound:** Port `8000` by default (any port with `BOOKAPP_PORT` in Docker or `--port` without Docker), or `80`/`443` behind a reverse proxy.
@@ -210,19 +216,22 @@ The application implements an asynchronous, event-driven API architecture:
 
 Pick the guide that matches the machine BookApp will run on. Copy the commands as they are; replace only values written in `<angle brackets>`.
 
-| Where BookApp runs | Guide | Command line | Updating |
-|---|---|---|---|
-| **Ubuntu server with Docker** (recommended for servers) | [3.1](#31-ubuntu-server-with-docker) | SSH | `git pull` + one command |
-| **Synology NAS** (Docker via Container Manager) | [3.2](#32-synology-nas-with-docker-container-manager) | none (Method A) or SSH (Method B) | upload new files, or `git pull` |
-| **Ubuntu server without Docker** (Python + systemd) | [3.3](#33-ubuntu-server-without-docker-python--systemd) | SSH | `git pull` + restart |
-| **Your own Windows or macOS computer** (one person) | [3.5](#35-windows-or-macos-computer-one-person) | a few commands | `git pull` |
+| Where BookApp runs | With Docker | Without Docker |
+|---|---|---|
+| **Ubuntu server** | [3.1](#31-ubuntu-server-with-docker), recommended for servers | [3.2](#32-ubuntu-server-without-docker-python--systemd): Python and a systemd service |
+| **Synology NAS** | [3.3](#33-synology-nas-with-docker-container-manager): Container Manager, with or without the command line | [3.4](#34-synology-nas-without-docker-python--task-scheduler): Python and a boot task, for models without Container Manager |
+| **Windows computer** | [3.5](#35-windows-with-docker-docker-desktop): Docker Desktop | [3.6](#36-windows-without-docker-python): Python, for one person or as a Windows service |
 
-After a server installation, continue with [3.4 First Sign-In](#34-first-sign-in-every-server-installation).
+**Which one?**
+* **With Docker** is simpler to install and to update, and it brings Python, FFmpeg, the fonts and the comic tools with it. Choose it whenever Docker is available.
+* **Without Docker** needs no container system: for a Synology model without Container Manager, a Windows computer where Docker Desktop isn't wanted (or its licence doesn't fit), or an Ubuntu server where you prefer a plain service.
+* **For other people and devices** (phones, e-readers, the e-reader catalogue, KOReader sync) BookApp must run on a machine that stays on: a server, a NAS, or a Windows computer with the service of 3.6 (Way B) or with Docker Desktop (3.5).
+* Every guide ends with the setup code of the first administrator: then continue with [3.7 First Sign-In](#37-first-sign-in-every-server-installation). Way A of 3.6 (one person, on one computer) has no sign-in.
 
 **Values used in the guides**
-* `<server-ip>`: the server's address on your network, for example `10.9.251.250`. On Ubuntu, `hostname -I` prints it (the first value). On Synology: **Control Panel → Network → Network Interface**.
-* **Port:** the examples use `8000`. Any free port from 1024 up works, for example `2000`; the guides say where to change it. People then open `http://<server-ip>:2000`. The server's IP address is never written in any BookApp file: the app answers on every address of the machine.
-* **Install folder:** `/opt/BookApp` on Ubuntu, `/volume1/docker/bookapp` on Synology.
+* `<server-ip>`: the machine's address on your network, for example `10.9.251.250`. On Ubuntu, `hostname -I` prints it (the first value). On Synology: **Control Panel → Network → Network Interface**. On Windows: `ipconfig`, the **IPv4 Address**.
+* **Port:** the examples use `8000`. Any free port from 1024 up works, for example `2000`; the guides say where to change it. People then open `http://<server-ip>:2000`. The machine's IP address is never written in any BookApp file: the app answers on every address of the machine.
+* **Install folder:** `/opt/BookApp` on Ubuntu, `/volume1/docker/bookapp` on Synology with Docker, `/volume1/bookapp` on Synology without Docker, `C:\BookApp` on Windows.
 
 ### 3.1 Ubuntu Server with Docker
 
@@ -290,7 +299,7 @@ curl -s http://localhost:8000/api/health   # {"status":"ok","message":"DocTransl
 ```bash
 docker logs bookapp 2>&1 | grep -i "setup code"
 ```
-It prints a line such as `and enter the setup code:   7K3F-9QXM`. The same code is in `sudo cat /opt/BookApp/data/setup_code.txt`. The log always mentions port 8000, which is the port inside the container. In the browser, use your own port: `http://<server-ip>:8000/setup`. Continue with [3.4 First Sign-In](#34-first-sign-in-every-server-installation).
+It prints a line such as `and enter the setup code:   7K3F-9QXM`. The same code is in `sudo cat /opt/BookApp/data/setup_code.txt`. The log always mentions port 8000, which is the port inside the container. In the browser, use your own port: `http://<server-ip>:8000/setup`. Continue with [3.7 First Sign-In](#37-first-sign-in-every-server-installation).
 
 **Everyday commands** (run them in `/opt/BookApp`)
 
@@ -348,7 +357,7 @@ sudo rm -rf /opt/BookApp       # deletes every book, user and setting: back up f
 | `docker compose ps` shows `Restarting` or `unhealthy` | `docker logs --tail 100 bookapp` shows the reason. |
 | A comic job says `page(s) left untranslated` | `docker logs bookapp 2>&1 \| grep "left untranslated"` shows each page with its Vision error. A rate limit, an overloaded model or a timeout passes: translate the file again, and only those pages are sent again. |
 | A book job says `page(s) still contain text in the original language` | `docker logs bookapp 2>&1 \| grep -E "untranslated\(copied_words\|batch .* failed"` shows the pages the model handed back unchanged and how they were split. Translate the file again: refused answers are never cached, so those pages are really asked again. |
-| The app stops answering after an update, a restart or (with `run.py`) a code change | Older versions waited without limit for open pages' progress streams (SSE) to close before stopping. `run.py`, `start_bookapp.bat`, the Docker image and the systemd service in [Ubuntu Server without Docker](#33-ubuntu-server-without-docker-python--systemd) now pass `--timeout-graceful-shutdown 5`: after 5 s the streams are closed, running jobs are marked interrupted (resume them), and the pages reconnect. On an older install restart it (`docker compose restart`, or stop and start `run.py`). A systemd service set up earlier waits 90 s at each restart until systemd stops it: add `--timeout-graceful-shutdown 5` to its `ExecStart` line (`sudo nano /etc/systemd/system/bookapp.service`), then `sudo systemctl daemon-reload && sudo systemctl restart bookapp`. |
+| The app stops answering after an update, a restart or (with `run.py`) a code change | Older versions waited without limit for open pages' progress streams (SSE) to close before stopping. `run.py`, `start_bookapp.bat`, the Docker image and the systemd service in [Ubuntu Server without Docker](#32-ubuntu-server-without-docker-python--systemd) now pass `--timeout-graceful-shutdown 5`: after 5 s the streams are closed, running jobs are marked interrupted (resume them), and the pages reconnect. On an older install restart it (`docker compose restart`, or stop and start `run.py`). A systemd service set up earlier waits 90 s at each restart until systemd stops it: add `--timeout-graceful-shutdown 5` to its `ExecStart` line (`sudo nano /etc/systemd/system/bookapp.service`), then `sudo systemctl daemon-reload && sudo systemctl restart bookapp`. |
 | Some files of a multi-file upload don't upload | The line above the queue lists each one with its reason. `Δεν ήταν δυνατή η αποθήκευση…` names the disk error (`docker logs bookapp 2>&1 \| grep "could not be stored"`): free space under `./temp`, or the folder's permissions. A `413` comes from a file over 250 MB, or from a reverse proxy's body limit (`client_max_body_size 250M;` in nginx). |
 | A Maximum-quality job says `The second AI pass … did not complete` | The reason is in brackets (`quota_exhausted`, `revision_unusable`, …) and in `revision_report`; `docker logs bookapp 2>&1 \| grep -i revision` shows it. The exported book is the first-pass translation. |
 | `failed to solve: DeadlineExceeded … load metadata for docker.io/library/python:3.11-slim` | Docker Hub didn't answer in time, so the build stopped and the old container keeps running unchanged. Run the command again later. A changed `.env` (port, sign-in) needs no build: `docker compose up -d` applies it with the image you already have. |
@@ -356,106 +365,7 @@ sudo rm -rf /opt/BookApp       # deletes every book, user and setting: back up f
 | `grep -i "setup code"` prints nothing | Right after a start the log is still empty: wait 10 seconds and run it again, or read `sudo cat data/setup_code.txt`. Nothing at all means an account already exists, or `BOOKAPP_AUTH=1` isn't active (`docker exec bookapp env \| grep BOOKAPP`). |
 | `git pull`: `Your local changes to the following files would be overwritten by merge: config/glossary.json` | That file holds the glossary edited in the app. To keep your version: `cp config/glossary.json ~/glossary-mine.json && git checkout -- config/glossary.json && git pull && cp ~/glossary-mine.json config/glossary.json`, then `docker compose up -d --build`. |
 
-### 3.2 Synology NAS with Docker (Container Manager)
-
-You need DSM 7.2 or newer and a model that supports **Container Manager**: Package Center lists it only for models that do. The image is built on the NAS, so the first build takes about 5–20 minutes.
-
-There are two ways. **Method A** uses only DSM's web pages. **Method B** uses SSH and makes later updates a single command.
-
-#### Method A: Container Manager only (no command line)
-
-**Step 1. Install Container Manager.** In **Package Center**, search for *Container Manager* and click **Install**. It creates the shared folder `docker`.
-
-**Step 2. Download BookApp** on your computer:
-1. Open [github.com/kotsimp/BookApp](https://github.com/kotsimp/BookApp).
-2. Click the green **Code** button, then **Download ZIP**.
-
-You get the file `BookApp-master.zip`.
-
-**Step 3. Upload and unpack it with File Station**
-1. Open the `docker` folder and click **Upload → Upload - Skip**. Choose `BookApp-master.zip`.
-2. Right-click the ZIP and choose **Extract → Extract here**.
-3. Right-click the new folder `BookApp-master` and choose **Rename**. Name it `bookapp`.
-4. Open `bookapp`. Click **Create → Create folder** and make a folder named `data`. Do the same for a folder named `temp`.
-5. Delete the ZIP.
-
-You now have `docker/bookapp/docker-compose.yml`, plus the empty folders `docker/bookapp/data` and `docker/bookapp/temp`.
-
-**Step 4. Create the project.** In **Container Manager**, open **Project → Create**:
-1. **Project name:** `bookapp`.
-2. **Path:** click **Set path** and choose `docker/bookapp`.
-3. **Source:** choose **Use existing docker-compose.yml**.
-4. In the editor that opens, find these two lines:
-   ```yaml
-         - "${BOOKAPP_PORT:-8000}:8000"
-         - BOOKAPP_AUTH=${BOOKAPP_AUTH:-}
-   ```
-   Change them to the following:
-   ```yaml
-         - "8000:8000"
-         - BOOKAPP_AUTH=1
-   ```
-   For port 2000, write `"2000:8000"`. Only the left number is the NAS port; the right one stays 8000.
-5. Click **Next**. Leave the *Web Station* web portal option unticked, then click **Next** again.
-6. On the summary, tick **Start the project once it is created** and click **Done**. Container Manager builds the image (a log window shows the progress) and starts the container.
-
-**Step 5. Firewall.** Do this only if DSM's firewall is on (**Control Panel → Security → Firewall**):
-1. Click **Edit Rules → Create**.
-2. Under **Ports**, choose **Custom**. Set protocol **TCP** and port **8000**, or your port.
-3. Set **Action** to **Allow**, then click **OK → Apply**.
-
-**Step 6. Read the setup code.** Go to **Container Manager → Container**, double-click `bookapp` and open the **Log** tab. Look for the line `enter the setup code:   XXXX-XXXX`. With File Station, the code is also in `docker/bookapp/data/setup_code.txt`. Then open `http://<nas-ip>:8000/setup` with your own port, and continue with [3.4 First Sign-In](#34-first-sign-in-every-server-installation).
-
-**Update (Method A)**
-1. Download the new ZIP. Upload it to `docker` and extract it there, so that `BookApp-master` appears next to `bookapp`.
-2. In `bookapp`, delete the folders `backend` and `frontend`.
-3. In `BookApp-master`, select `backend`, `frontend`, `Dockerfile` and `requirements.txt`. Use **Action → Copy to** to copy them to `docker/bookapp`, choosing **Overwrite**.
-   * **Don't copy** `docker-compose.yml`, `config`, `data` or `temp`. They hold your port setting, API keys, glossary, users and books.
-4. Delete `BookApp-master` and the ZIP.
-5. In **Container Manager → Project**, select `bookapp` and click **Action → Build**. When the build finishes the project should be running (green). If it isn't, click **Action → Start**.
-
-#### Method B: SSH (updates with one command)
-
-**Step 1. Install the packages.** In **Package Center**, install **Container Manager** (Method A, Step 1) and **Git Server**. Git Server provides the `git` command.
-
-**Step 2. Turn on SSH.** In **Control Panel → Terminal & SNMP**, tick **Enable SSH service** and click **Apply**.
-
-**Step 3. Connect** from your computer with an administrator account of DSM:
-```bash
-ssh <dsm-admin-user>@<nas-ip>
-```
-
-**Step 4. Download BookApp, write the settings and start it.** `/volume1` is the volume of the `docker` shared folder: check it in **Control Panel → Shared Folder**.
-```bash
-cd /volume1/docker
-git clone https://github.com/kotsimp/BookApp.git bookapp
-cd bookapp
-mkdir -p data temp
-cat > .env <<'EOF'
-BOOKAPP_PORT=8000
-BOOKAPP_AUTH=1
-EOF
-sudo docker compose up -d --build
-```
-`sudo` asks for your DSM password. On an older Container Manager that doesn't know `docker compose`, write `sudo docker-compose` instead.
-
-**Step 5. Read the setup code**, then continue with [3.4 First Sign-In](#34-first-sign-in-every-server-installation):
-```bash
-sudo docker logs bookapp 2>&1 | grep -i "setup code"
-```
-
-**Update (Method B)**
-```bash
-cd /volume1/docker/bookapp
-git pull
-sudo docker compose up -d --build
-sudo docker image prune -f
-```
-The container appears in **Container Manager → Container** like any other, where you can see its log and stop or start it. The commands of [3.1](#31-ubuntu-server-with-docker) also work, with `sudo` in front. If you don't use SSH otherwise, you can turn it off again after the installation.
-
-**Backup (both methods):** in **Hyper Backup**, add the shared folder `docker/bookapp` (or at least its `data`, `config` and `temp` folders) to a backup task. Schedule it at night, when no translation is running. **HTTPS:** see [HTTPS for User Accounts](#https-for-user-accounts-caddy-nginx-synology-dsm) (DSM reverse proxy).
-
-### 3.3 Ubuntu Server without Docker (Python + systemd)
+### 3.2 Ubuntu Server without Docker (Python + systemd)
 
 Ubuntu 24.04 LTS is recommended, because it comes with Python 3.12. Ubuntu 22.04 comes with Python 3.10, so Step 1 adds Python 3.11 there. BookApp runs as its own system user, `bookapp`, from `/opt/BookApp`.
 
@@ -526,7 +436,7 @@ sudo ufw status
 sudo ufw allow 8000/tcp
 ```
 
-**Step 7. Read the setup code**, then continue with [3.4 First Sign-In](#34-first-sign-in-every-server-installation):
+**Step 7. Read the setup code**, then continue with [3.7 First Sign-In](#37-first-sign-in-every-server-installation):
 ```bash
 sudo journalctl -u bookapp --no-pager | grep -i "setup code"
 sudo cat /opt/BookApp/data/setup_code.txt      # the same code
@@ -576,7 +486,541 @@ The backup contains your API keys and the password hashes, so keep it private. T
 
 For HTTPS with Caddy, bind BookApp to the server itself: `--host 127.0.0.1` in `ExecStart`. See [HTTPS for User Accounts](#https-for-user-accounts-caddy-nginx-synology-dsm).
 
-### 3.4 First Sign-In (every server installation)
+### 3.3 Synology NAS with Docker (Container Manager)
+
+You need DSM 7.2 or newer and a model that supports **Container Manager**: Package Center lists it only for models that do. The image is built on the NAS, so the first build takes about 5–20 minutes.
+
+There are two ways. **Method A** uses only DSM's web pages. **Method B** uses SSH and makes later updates a single command.
+
+#### Method A: Container Manager only (no command line)
+
+**Step 1. Install Container Manager.** In **Package Center**, search for *Container Manager* and click **Install**. It creates the shared folder `docker`.
+
+**Step 2. Download BookApp** on your computer:
+1. Open [github.com/kotsimp/BookApp](https://github.com/kotsimp/BookApp).
+2. Click the green **Code** button, then **Download ZIP**.
+
+You get the file `BookApp-master.zip`.
+
+**Step 3. Upload and unpack it with File Station**
+1. Open the `docker` folder and click **Upload → Upload - Skip**. Choose `BookApp-master.zip`.
+2. Right-click the ZIP and choose **Extract → Extract here**.
+3. Right-click the new folder `BookApp-master` and choose **Rename**. Name it `bookapp`.
+4. Open `bookapp`. Click **Create → Create folder** and make a folder named `data`. Do the same for a folder named `temp`.
+5. Delete the ZIP.
+
+You now have `docker/bookapp/docker-compose.yml`, plus the empty folders `docker/bookapp/data` and `docker/bookapp/temp`.
+
+**Step 4. Create the project.** In **Container Manager**, open **Project → Create**:
+1. **Project name:** `bookapp`.
+2. **Path:** click **Set path** and choose `docker/bookapp`.
+3. **Source:** choose **Use existing docker-compose.yml**.
+4. In the editor that opens, find these two lines:
+   ```yaml
+         - "${BOOKAPP_PORT:-8000}:8000"
+         - BOOKAPP_AUTH=${BOOKAPP_AUTH:-}
+   ```
+   Change them to the following:
+   ```yaml
+         - "8000:8000"
+         - BOOKAPP_AUTH=1
+   ```
+   For port 2000, write `"2000:8000"`. Only the left number is the NAS port; the right one stays 8000.
+5. Click **Next**. Leave the *Web Station* web portal option unticked, then click **Next** again.
+6. On the summary, tick **Start the project once it is created** and click **Done**. Container Manager builds the image (a log window shows the progress) and starts the container.
+
+**Step 5. Firewall.** Do this only if DSM's firewall is on (**Control Panel → Security → Firewall**):
+1. Click **Edit Rules → Create**.
+2. Under **Ports**, choose **Custom**. Set protocol **TCP** and port **8000**, or your port.
+3. Set **Action** to **Allow**, then click **OK → Apply**.
+
+**Step 6. Read the setup code.** Go to **Container Manager → Container**, double-click `bookapp` and open the **Log** tab. Look for the line `enter the setup code:   XXXX-XXXX`. With File Station, the code is also in `docker/bookapp/data/setup_code.txt`. Then open `http://<nas-ip>:8000/setup` with your own port, and continue with [3.7 First Sign-In](#37-first-sign-in-every-server-installation).
+
+**Update (Method A)**
+1. Download the new ZIP. Upload it to `docker` and extract it there, so that `BookApp-master` appears next to `bookapp`.
+2. In `bookapp`, delete the folders `backend` and `frontend`.
+3. In `BookApp-master`, select `backend`, `frontend`, `Dockerfile` and `requirements.txt`. Use **Action → Copy to** to copy them to `docker/bookapp`, choosing **Overwrite**.
+   * **Don't copy** `docker-compose.yml`, `config`, `data` or `temp`. They hold your port setting, API keys, glossary, users and books.
+4. Delete `BookApp-master` and the ZIP.
+5. In **Container Manager → Project**, select `bookapp` and click **Action → Build**. When the build finishes the project should be running (green). If it isn't, click **Action → Start**.
+
+#### Method B: SSH (updates with one command)
+
+**Step 1. Install the packages.** In **Package Center**, install **Container Manager** (Method A, Step 1) and **Git Server**. Git Server provides the `git` command.
+
+**Step 2. Turn on SSH.** In **Control Panel → Terminal & SNMP**, tick **Enable SSH service** and click **Apply**.
+
+**Step 3. Connect** from your computer with an administrator account of DSM:
+```bash
+ssh <dsm-admin-user>@<nas-ip>
+```
+
+**Step 4. Download BookApp, write the settings and start it.** `/volume1` is the volume of the `docker` shared folder: check it in **Control Panel → Shared Folder**.
+```bash
+cd /volume1/docker
+git clone https://github.com/kotsimp/BookApp.git bookapp
+cd bookapp
+mkdir -p data temp
+cat > .env <<'EOF'
+BOOKAPP_PORT=8000
+BOOKAPP_AUTH=1
+EOF
+sudo docker compose up -d --build
+```
+`sudo` asks for your DSM password. On an older Container Manager that doesn't know `docker compose`, write `sudo docker-compose` instead.
+
+**Step 5. Read the setup code**, then continue with [3.7 First Sign-In](#37-first-sign-in-every-server-installation):
+```bash
+sudo docker logs bookapp 2>&1 | grep -i "setup code"
+```
+
+**Update (Method B)**
+```bash
+cd /volume1/docker/bookapp
+git pull
+sudo docker compose up -d --build
+sudo docker image prune -f
+```
+The container appears in **Container Manager → Container** like any other, where you can see its log and stop or start it. The commands of [3.1](#31-ubuntu-server-with-docker) also work, with `sudo` in front. If you don't use SSH otherwise, you can turn it off again after the installation.
+
+**Backup (both methods):** in **Hyper Backup**, add the shared folder `docker/bookapp` (or at least its `data`, `config` and `temp` folders) to a backup task. Schedule it at night, when no translation is running. **HTTPS:** see [HTTPS for User Accounts](#https-for-user-accounts-caddy-nginx-synology-dsm) (DSM reverse proxy).
+
+### 3.4 Synology NAS without Docker (Python + Task Scheduler)
+
+Use this guide when your model has no **Container Manager** (Package Center doesn't list it), or when you don't want Docker. If Container Manager is available, prefer [3.3](#33-synology-nas-with-docker-container-manager): Docker brings the fonts and tools with it, and updates are simpler. Here BookApp runs with a Python from SynoCommunity, as its own DSM user, and a Task Scheduler task starts it at every boot.
+
+**What you need**
+* **DSM 7.2 or newer.**
+* **A 64-bit processor:** Intel/AMD (`x86_64`) or 64-bit ARM (`aarch64`). Models with a 32-bit ARM processor (`armv7`, many older *j* models) can't run BookApp: its PDF library, PyMuPDF, has no build for them.
+* **glibc 2.28 or newer** (DSM's system library), for the same reason. Step 4 checks it.
+* About 1.5 GB of free space for Python and the app, plus space for your books.
+
+**Step 1. Turn on SSH, and add SynoCommunity to Package Center**
+1. **Control Panel → Terminal & SNMP**: tick **Enable SSH service**, click **Apply**.
+2. **Package Center → Settings → General**: set **Trust Level** to **Synology Inc. and trusted publishers**.
+3. **Package Center → Settings → Package Sources → Add**: Name `SynoCommunity`, Location `https://packages.synocommunity.com/`, then **OK**.
+
+**Step 2. Install the packages**
+1. **Package Center → Community**: install **Python 3.11** (or a newer Python 3 it offers). It is installed under `/var/packages/python3…/target`.
+2. **Package Center → All Packages**: install **Git Server** (Synology). It provides the `git` command.
+
+**Step 3. Create the shared folder and the user that runs BookApp**
+1. **Control Panel → Shared Folder → Create**: name `bookapp`, on Volume 1. Untick the Recycle Bin if you like; it isn't needed.
+2. **Control Panel → User & Group → User → Create**:
+   * Name `bookapp`, a long random password (nobody signs in with it).
+   * **Groups:** only `users`.
+   * **Shared folder permissions:** **Read/Write** on `bookapp`, **No access** on every other folder.
+   * **Application permissions:** **Deny** for all applications.
+
+   BookApp then runs with the rights of this user only: it can't touch the rest of the NAS.
+
+**Step 4. Download BookApp and check the NAS.** Connect from your computer with a DSM administrator account (`ssh <dsm-admin-user>@<nas-ip>`); `sudo` asks for your DSM password:
+```bash
+cd /volume1/bookapp
+sudo git clone https://github.com/kotsimp/BookApp.git app
+sudo chown -R bookapp:users /volume1/bookapp
+PY=$(ls /var/packages/python3*/target/bin/python3.1* | sort -V | tail -1); echo "$PY"
+uname -m                                                      # x86_64 or aarch64
+"$PY" -c "import platform, sys; print(sys.version.split()[0], platform.libc_ver())"
+```
+* The last line must show Python **3.11 or newer** and glibc **2.28 or newer**, for example `3.11.13 ('glibc', '2.36')`.
+* If `uname -m` shows `armv7l`, or glibc is older than 2.28, stop here: this NAS can't run BookApp without Docker. Run it on another machine (3.1, 3.2, 3.5 or 3.6) and use the NAS only for storage.
+* `/volume1` is the volume you chose in Step 3: check it in **Control Panel → Shared Folder**.
+
+**Step 5. Create the Python environment and install the dependencies.** This takes 5–15 minutes on a NAS:
+```bash
+cd /volume1/bookapp/app
+sudo -u bookapp "$PY" -m venv .venv
+sudo -u bookapp .venv/bin/python -m pip install --no-cache-dir --upgrade pip
+sudo -u bookapp .venv/bin/python -m pip install --no-cache-dir --prefer-binary -r requirements.txt
+sudo -u bookapp .venv/bin/python -c "import pymupdf, docx, ebooklib, edge_tts, imageio_ffmpeg; print('OK')"
+```
+* The last command must print `OK`.
+* If the install shows `Building wheel for pymupdf` and then fails with a compiler error (`gcc`, `cc1`), pip found no ready-made PyMuPDF for this NAS: see Step 4.
+* FFmpeg (for M4B audiobooks) comes with the `imageio-ffmpeg` package: nothing else to install.
+
+**Step 6. Add the fonts.** PDFs and comic balloons need a font with Greek letters, and DSM has none where BookApp looks for them (`/usr/share/fonts/truetype/dejavu`).
+1. On your computer, download [dejavu-fonts-ttf-2.37.zip](https://github.com/dejavu-fonts/dejavu-fonts/releases/download/version_2_37/dejavu-fonts-ttf-2.37.zip) and unpack it.
+2. In **File Station**, open the shared folder `bookapp`, create a folder `fonts`, and upload into it every `.ttf` file of the unpacked `ttf` folder.
+
+The start script (Step 7) copies them into place at every boot, because a DSM update may empty system folders.
+
+**Step 7. Write the three scripts.** `run-bookapp.sh` keeps BookApp running as the user `bookapp` and starts it again 5 seconds after it stops; `start-bookapp.sh` (run as root at boot) puts the fonts in place and starts it; `stop-bookapp.sh` stops it.
+```bash
+sudo tee /volume1/bookapp/run-bookapp.sh > /dev/null <<'EOF'
+#!/bin/sh
+# Keeps BookApp running as the user 'bookapp': started again 5 seconds after it stops, unless STOP exists
+BASE=/volume1/bookapp
+PORT=8000
+export BOOKAPP_AUTH=1 PYTHONUNBUFFERED=1
+cd "$BASE/app" || exit 1
+while [ ! -f "$BASE/STOP" ]; do
+  .venv/bin/python -m uvicorn backend.main:app --host 0.0.0.0 --port "$PORT" --timeout-graceful-shutdown 5 --log-level info
+  sleep 5
+done
+EOF
+sudo tee /volume1/bookapp/start-bookapp.sh > /dev/null <<'EOF'
+#!/bin/sh
+# Run as root (Task Scheduler at boot, or by hand with sudo)
+BASE=/volume1/bookapp
+if pgrep -f "uvicorn backend.main:app" > /dev/null; then echo "BookApp is already running"; exit 0; fi
+# Fonts with Greek letters, where BookApp looks for them (a DSM update may empty this folder)
+mkdir -p /usr/share/fonts/truetype/dejavu
+cp -f "$BASE"/fonts/*.ttf /usr/share/fonts/truetype/dejavu/ 2>/dev/null
+# The previous log is kept as bookapp.log.1
+[ -f "$BASE/bookapp.log" ] && mv -f "$BASE/bookapp.log" "$BASE/bookapp.log.1"
+rm -f "$BASE/STOP"
+sudo -u bookapp sh "$BASE/run-bookapp.sh" >> "$BASE/bookapp.log" 2>&1 &
+EOF
+sudo tee /volume1/bookapp/stop-bookapp.sh > /dev/null <<'EOF'
+#!/bin/sh
+touch /volume1/bookapp/STOP
+pkill -f "uvicorn backend.main:app"
+EOF
+sudo chmod 755 /volume1/bookapp/*.sh
+```
+* **Port:** change `PORT=8000` in `run-bookapp.sh`, for example `PORT=2000`. Don't use 80, 443, 5000 or 5001: DSM uses them.
+* **Sign-in:** `BOOKAPP_AUTH=1` (in `run-bookapp.sh`) turns on user accounts. For one person on a trusted home network you may delete `BOOKAPP_AUTH=1 ` from that line.
+
+**Step 8. Start it at every boot (Task Scheduler)**
+1. **Control Panel → Task Scheduler → Create → Triggered Task → User-defined script.**
+2. **General** tab: Task `BookApp`, User **root**, Event **Boot-up**, **Enabled** ticked.
+3. **Task Settings** tab, **Run command**: `sh /volume1/bookapp/start-bookapp.sh`
+4. Click **OK**. Then select the task and click **Run** to start BookApp now, without rebooting.
+
+**Step 9. Check that it runs.** Write your port in place of 8000:
+```bash
+sleep 20; curl -s http://localhost:8000/api/health   # {"status":"ok","message":"DocTranslate is running"}
+tail -n 20 /volume1/bookapp/bookapp.log
+```
+
+**Step 10. Firewall.** Do this only if DSM's firewall is on (**Control Panel → Security → Firewall**): **Edit Rules → Create**, **Ports → Custom**, protocol **TCP**, port **8000** (or yours), **Action: Allow**, then **OK → Apply**.
+
+**Step 11. Read the setup code**, then continue with [3.7 First Sign-In](#37-first-sign-in-every-server-installation):
+```bash
+grep -i "setup code" /volume1/bookapp/bookapp.log
+sudo cat /volume1/bookapp/app/data/setup_code.txt      # the same code
+```
+The log always says port 8000; use your own port in the browser: `http://<nas-ip>:<port>/setup`.
+
+**Everyday commands** (over SSH)
+
+| Task | Command |
+|---|---|
+| Watch the log live (Ctrl+C stops watching, not the app) | `tail -f /volume1/bookapp/bookapp.log` |
+| Stop | `sudo sh /volume1/bookapp/stop-bookapp.sh` |
+| Start | `sudo sh /volume1/bookapp/start-bookapp.sh`, or **Task Scheduler → BookApp → Run** |
+| Restart (`run-bookapp.sh` starts it again within 5 seconds) | `sudo pkill -f "uvicorn backend.main:app"` |
+| Change the port or sign-in | edit `run-bookapp.sh` (`sudo vi /volume1/bookapp/run-bookapp.sh`), then restart |
+| Account tool (here: list users) | `cd /volume1/bookapp/app && sudo -u bookapp .venv/bin/python -m backend.auth list-users` |
+
+**Update to a new version**
+```bash
+cd /volume1/bookapp/app
+sudo -u bookapp git pull
+sudo -u bookapp .venv/bin/python -m pip install --no-cache-dir --prefer-binary -r requirements.txt
+sudo pkill -f "uvicorn backend.main:app"     # started again within 5 seconds, with the new version
+```
+
+**Back up and restore**
+* **Hyper Backup:** add the shared folder `bookapp` to a backup task, scheduled at night when no translation runs. It holds everything: `app/data` (jobs, users), `app/config` (settings, API keys, Glossary), `app/temp` (books and results), the fonts and the scripts.
+* **Moving to another NAS:** follow Steps 1–8 there, stop BookApp (`stop-bookapp.sh`), copy the folders `app/data`, `app/config` and `app/temp` over the new ones, run `sudo chown -R bookapp:users /volume1/bookapp`, and start it again.
+* The in-app **💾 Αντίγραφο ασφαλείας** (Session History) also moves each user's books, without the API keys or accounts.
+
+**Uninstall:** delete the Task Scheduler task, run `stop-bookapp.sh`, then delete the shared folder `bookapp` and the user `bookapp`. That deletes every book, user and setting: back up first.
+
+**Troubleshooting**
+
+| Message or symptom | What to do |
+|---|---|
+| `Building wheel for pymupdf` … `error: command 'gcc' failed` | This NAS has no ready-made PyMuPDF (32-bit ARM, or glibc older than 2.28; Step 4). Run BookApp elsewhere, or use Docker if Container Manager is available. |
+| `sudo: unknown user: bookapp` | Create the DSM user (Step 3). |
+| `Permission denied` in `bookapp.log` | The files must belong to the user: `sudo chown -R bookapp:users /volume1/bookapp`, then restart. |
+| `ls: /var/packages/python3*…: No such file or directory` | Python from SynoCommunity isn't installed (Step 2). |
+| Greek letters appear as boxes in PDFs or comic balloons | The fonts are missing: check `ls /usr/share/fonts/truetype/dejavu`; repeat Step 6, then stop and start. |
+| `.cbr` uploads fail with a 7-Zip / bsdtar message | DSM normally includes 7-Zip (`which 7z`). If it doesn't, convert CBR files to CBZ before uploading; CBZ, PDF and EPUB need no tool. |
+| `address already in use` in the log | Another program uses the port: `sudo netstat -tlnp \| grep :8000`. Choose another port in `run-bookapp.sh`. |
+| The log repeats the same error every 5 seconds | `run-bookapp.sh` keeps restarting a BookApp that can't start: read the first error in `bookapp.log`, fix it, then restart. To pause the restarts meanwhile: `sudo sh /volume1/bookapp/stop-bookapp.sh`. |
+| Nothing after a reboot | **Task Scheduler**: the task must be **Enabled**, user **root**, event **Boot-up**. Its **Action → View Result** shows errors of the script. |
+
+### 3.5 Windows with Docker (Docker Desktop)
+
+BookApp runs in the same container as on a Linux server, on Docker Desktop. Docker brings Python, FFmpeg, the fonts and the comic tools: nothing else is installed on Windows. Docker Desktop is a program that starts when you sign in to Windows, so BookApp runs while someone is signed in. For a Windows machine that must serve BookApp with nobody signed in, use [3.6](#36-windows-without-docker-python), Way B (a Windows service).
+
+**What you need**
+* Windows 10 22H2 or Windows 11, 64-bit, and an administrator account for the installation.
+* Virtualization switched on in the computer's firmware: **Task Manager → Performance → CPU** must show **Virtualization: Enabled**. If it says *Disabled*, turn on *Intel VT-x* / *AMD-V* (*SVM*) in the BIOS/UEFI settings.
+* 8 GB of RAM or more, and about 10 GB of free disk space for Docker and the image.
+* **Licence:** Docker Desktop is free for personal use, education and small businesses (fewer than 250 employees and less than USD 10 million a year). Larger organisations need a paid Docker subscription.
+
+**Step 1. Install WSL 2** (the Linux layer Docker Desktop uses). Open **PowerShell as Administrator** (right-click Start → *Terminal (Admin)*):
+```powershell
+wsl --install
+```
+Restart Windows when it asks. If WSL is already there, `wsl --status` shows `Default Version: 2`; then run `wsl --update` and go on.
+
+**Step 2. Install Docker Desktop and Git**
+```powershell
+winget install -e --id Docker.DockerDesktop
+winget install -e --id Git.Git
+```
+(Without `winget`: download Docker Desktop from [docker.com](https://www.docker.com/products/docker-desktop/) and Git from [git-scm.com](https://git-scm.com/download/win), and install them with the default options.)
+
+Start **Docker Desktop** from the Start menu and accept its terms; you can skip signing in to a Docker account. In **Settings (⚙️) → General**, tick:
+* **Use the WSL 2 based engine**
+* **Start Docker Desktop when you sign in to your computer** (BookApp then starts again after a restart)
+
+Then click **Apply & restart**. Close PowerShell and open a new one (not as Administrator), so that it finds the new commands, and check:
+```powershell
+docker version            # shows a "Client" and a "Server" part
+docker compose version    # Docker Compose version v2.x
+git --version
+```
+
+**Step 3. Download BookApp** into `C:\BookApp`:
+```powershell
+git clone https://github.com/kotsimp/BookApp.git C:\BookApp
+cd C:\BookApp
+```
+
+**Step 4. Write the settings** in `C:\BookApp\.env`. Docker Compose reads it automatically, and git ignores it, so updates never overwrite it:
+```powershell
+@"
+BOOKAPP_PORT=8000
+BOOKAPP_AUTH=1
+"@ | Set-Content -Encoding ascii .env
+Get-Content .env
+```
+* `BOOKAPP_AUTH=1` turns on sign-in with user accounts: keep it if other people or devices on your network will use BookApp.
+* **Only this computer:** write `BOOKAPP_PORT=127.0.0.1:8000`. BookApp then answers only at `http://localhost:8000`, and the sign-in may be left out (delete the `BOOKAPP_AUTH=1` line). E-readers on the network can't reach it then.
+* **Another port**, for example 2000: `BOOKAPP_PORT=2000`.
+* To edit the file later: `notepad C:\BookApp\.env`, then apply it with `docker compose up -d`.
+
+**Step 5. Build and start**
+```powershell
+docker compose up -d --build
+```
+The first build downloads Python, FFmpeg and the fonts and takes about 3–10 minutes. Later starts take seconds. The container starts again by itself whenever Docker Desktop starts (`restart: unless-stopped`).
+
+**Step 6. Check that it runs**
+```powershell
+docker compose ps                                     # STATUS "Up … (healthy)" after about 30 seconds
+Invoke-RestMethod http://localhost:8000/api/health    # status ok, message "DocTranslate is running"
+```
+Open `http://localhost:8000` in your browser.
+
+**Step 7. Let other devices in** (skip this with `BOOKAPP_PORT=127.0.0.1:…`)
+1. Find this computer's address: `ipconfig`, the **IPv4 Address** of your Wi-Fi or Ethernet adapter, for example `192.168.1.20`. Others open `http://192.168.1.20:8000`.
+2. Your network must be a **Private** network: **Settings → Network & internet → Wi-Fi/Ethernet → your network → Private network**.
+3. Allow the port in Windows Firewall, in **PowerShell as Administrator**:
+   ```powershell
+   New-NetFirewallRule -DisplayName "BookApp" -Direction Inbound -Protocol TCP -LocalPort 8000 -Action Allow -Profile Private
+   ```
+4. Stop Windows from sleeping while BookApp should be reachable: **Settings → System → Power → Screen and sleep → When plugged in, put my device to sleep after: Never**.
+
+**Step 8. Read the setup code** for the first administrator (with `BOOKAPP_AUTH=1`):
+```powershell
+Get-Content C:\BookApp\data\setup_code.txt
+```
+It looks like `7K3F-9QXM`. Open `http://localhost:8000/setup` (with your port) and continue with [3.7 First Sign-In](#37-first-sign-in-every-server-installation). The container's log shows it too: **Docker Desktop → Containers → bookapp → Logs**.
+
+**Everyday commands** (in PowerShell, in `C:\BookApp`)
+
+| Task | Command |
+|---|---|
+| Watch the log live (Ctrl+C stops watching, not the app) | `docker logs -f bookapp` |
+| Restart | `docker compose restart` |
+| Stop / start | `docker compose stop` / `docker compose start` (or the buttons in **Docker Desktop → Containers**) |
+| Apply a changed `.env` | `docker compose up -d` |
+| Account tool (here: list users) | `docker exec -it bookapp python -m backend.auth list-users` |
+
+**Update to a new version**
+```powershell
+cd C:\BookApp
+git pull
+docker compose up -d --build
+docker image prune -f
+```
+Users, books, settings and API keys are kept.
+
+**Back up and restore**
+```powershell
+cd C:\BookApp
+docker compose stop
+tar -czf "$HOME\bookapp-backup-$(Get-Date -Format yyyy-MM-dd).tgz" data config temp .env
+docker compose start
+```
+* The file holds your API keys and the password hashes: keep it private.
+* **Restore** (on this or another computer): follow Steps 1–3, then `tar -xzf "<path to the .tgz>" -C C:\BookApp` and `docker compose up -d --build`.
+* The in-app **💾 Αντίγραφο ασφαλείας** (Session History) moves each user's books between servers too.
+
+**Uninstall**
+```powershell
+cd C:\BookApp
+docker compose down
+docker image rm bookapp:latest
+cd \
+Remove-Item -Recurse -Force C:\BookApp     # deletes every book, user and setting: back up first
+```
+Then remove the firewall rule (`Remove-NetFirewallRule -DisplayName "BookApp"`, as Administrator), and Docker Desktop in **Settings → Apps** if nothing else needs it.
+
+**Troubleshooting**
+
+| Message or symptom | What to do |
+|---|---|
+| `Virtualization support not detected` or `WSL 2 installation is incomplete` | Turn on virtualization in the BIOS/UEFI (*What you need*), then `wsl --update` as Administrator, and restart Windows. |
+| `error during connect … The system cannot find the file specified` | Docker Desktop isn't running: start it and wait until it says *Engine running*. |
+| `docker` is not recognized | Open a new PowerShell after the installation, or sign out and in again. |
+| `Bind for 0.0.0.0:8000 failed: port is already allocated` | Another program uses the port: `netstat -ano \| findstr :8000` shows its process number (last column). Choose another `BOOKAPP_PORT` in `.env`, then `docker compose up -d`. |
+| The page opens on this computer but not on a phone or e-reader | Step 7: a Private network, the firewall rule, the right IPv4 address. A `BOOKAPP_PORT=127.0.0.1:…` setting answers this computer only. |
+| BookApp is unreachable after a restart until someone signs in | Docker Desktop starts at sign-in. For an always-on machine use [3.6](#36-windows-without-docker-python), Way B. |
+| `failed to solve: DeadlineExceeded … python:3.11-slim` | Docker Hub didn't answer in time; the old container keeps running. Run the command again later. |
+| Building or using BookApp is slow | Docker reads `C:\BookApp` through WSL's file sharing, which is slower than a Linux disk; translation speed itself depends on Gemini, not on this. |
+
+### 3.6 Windows without Docker (Python)
+
+BookApp runs with Python, straight on Windows. Steps 1–4 install it; then choose how it runs:
+* **Way A, one person on this computer:** you start it when you need it, and it answers only on this computer (`http://localhost:8000`).
+* **Way B, always on, for the network:** a Windows service that starts with Windows, even when nobody is signed in, and that other computers, phones and e-readers reach (the e-reader catalogue and KOReader sync need this).
+
+**What you need:** Windows 10 or 11, 64-bit, an administrator account for the installation, and about 1.5 GB of free space plus room for your books. Windows' own fonts are used for PDFs and comics, FFmpeg comes with BookApp's Python packages, and Windows' built-in `tar` reads `.cbr` comics: nothing else to install.
+
+**Step 1. Install Python and Git.** In **PowerShell as Administrator** (right-click Start → *Terminal (Admin)*):
+```powershell
+winget install -e --id Python.Python.3.12 --scope machine
+winget install -e --id Git.Git
+```
+Python 3.11 to 3.15 all work; 3.12 is a safe choice. `--scope machine` installs it for every account (in `C:\Program Files\Python312`), which the Windows service of Way B needs.
+
+Without `winget`: download Python from [python.org/downloads/windows](https://www.python.org/downloads/windows/). In the installer tick **Add python.exe to PATH**, choose **Customize installation**, and on the second page tick **Install Python for all users**. Download Git from [git-scm.com](https://git-scm.com/download/win) and install it with the default options.
+
+Close PowerShell and open a new one (not as Administrator), then check:
+```powershell
+py -3.12 --version     # Python 3.12.x
+git --version
+```
+
+**Step 2. Download BookApp** into `C:\BookApp`:
+```powershell
+git clone https://github.com/kotsimp/BookApp.git C:\BookApp
+cd C:\BookApp
+```
+
+**Step 3. Create the Python environment and install the dependencies.** This takes 2–5 minutes:
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --upgrade pip
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\.venv\Scripts\python.exe -c "import pymupdf, docx, ebooklib, edge_tts, imageio_ffmpeg; print('OK')"
+```
+The last command must print `OK`. The commands call the environment's own `python.exe`, so there is no need to "activate" it (activating can be blocked by PowerShell's script policy).
+
+**Step 4. Optional: 7-Zip** reads every kind of `.cbr` comic, including some that Windows' `tar` refuses: `winget install -e --id 7zip.7zip`. BookApp finds it by itself.
+
+#### Way A: one person on this computer
+
+**Step 5A. Start it:** double-click `C:\BookApp\start_bookapp.bat`. A window opens with the log, and the browser opens `http://127.0.0.1:8000`. Keep the window open while you use BookApp; closing it stops BookApp. For a shortcut, right-click `start_bookapp.bat` → **Show more options → Send to → Desktop (create shortcut)**.
+
+* BookApp answers only on this computer, and nobody needs to sign in.
+* `python run.py` (in `C:\BookApp`) works too: it also creates the environment and installs the dependencies if they are missing, and it restarts BookApp whenever a code file changes (for development).
+
+**Update (Way A):** close the BookApp window, then:
+```powershell
+cd C:\BookApp
+git pull
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+```
+and start it again.
+
+#### Way B: always on, for the network (a Windows service)
+
+**Step 5B. Install NSSM**, the service helper: download `nssm-2.24.zip` from [nssm.cc/download](https://nssm.cc/download), unpack it, and copy `nssm-2.24\win64\nssm.exe` to `C:\BookApp\nssm.exe`.
+
+**Step 6B. Create the service.** In **PowerShell as Administrator**:
+```powershell
+cd C:\BookApp
+.\nssm.exe install BookApp "C:\BookApp\.venv\Scripts\python.exe"
+.\nssm.exe set BookApp AppParameters "-m uvicorn backend.main:app --host 0.0.0.0 --port 8000 --timeout-graceful-shutdown 5 --log-level info"
+.\nssm.exe set BookApp AppDirectory C:\BookApp
+.\nssm.exe set BookApp AppEnvironmentExtra BOOKAPP_AUTH=1 PYTHONUNBUFFERED=1
+.\nssm.exe set BookApp AppStdout C:\BookApp\bookapp.log
+.\nssm.exe set BookApp AppStderr C:\BookApp\bookapp.log
+.\nssm.exe set BookApp AppRotateFiles 1
+.\nssm.exe set BookApp AppRotateOnline 1
+.\nssm.exe set BookApp AppRotateBytes 10485760
+.\nssm.exe set BookApp Start SERVICE_AUTO_START
+.\nssm.exe start BookApp
+```
+* **Port:** `--port 8000` in the `AppParameters` line, for example `--port 2000`.
+* **Sign-in:** `BOOKAPP_AUTH=1` turns on user accounts. Keep it: other people and devices can reach the service.
+* NSSM restarts BookApp if it stops, and Windows starts the service at boot. It runs as the *Local System* account.
+
+**Step 7B. Check that it runs**
+```powershell
+Get-Service BookApp                                   # Status: Running
+Invoke-RestMethod http://localhost:8000/api/health    # status ok, message "DocTranslate is running"
+```
+
+**Step 8B. Let other devices in**
+1. Find this computer's address: `ipconfig`, the **IPv4 Address** of your Wi-Fi or Ethernet adapter, for example `192.168.1.20`. Others open `http://192.168.1.20:8000`.
+2. Your network must be a **Private** network: **Settings → Network & internet → Wi-Fi/Ethernet → your network → Private network**.
+3. Allow the port in Windows Firewall, in **PowerShell as Administrator**:
+   ```powershell
+   New-NetFirewallRule -DisplayName "BookApp" -Direction Inbound -Protocol TCP -LocalPort 8000 -Action Allow -Profile Private
+   ```
+4. Stop Windows from sleeping: **Settings → System → Power → Screen and sleep → When plugged in, put my device to sleep after: Never**.
+
+**Step 9B. Read the setup code**, then continue with [3.7 First Sign-In](#37-first-sign-in-every-server-installation):
+```powershell
+Get-Content C:\BookApp\data\setup_code.txt
+```
+
+**Everyday commands (Way B)** — in PowerShell as Administrator, in `C:\BookApp`
+
+| Task | Command |
+|---|---|
+| Watch the log live (Ctrl+C stops watching, not the app) | `Get-Content C:\BookApp\bookapp.log -Tail 50 -Wait` |
+| Restart | `.\nssm.exe restart BookApp` |
+| Stop / start | `.\nssm.exe stop BookApp` / `.\nssm.exe start BookApp` (or **Services** → *BookApp*) |
+| Change the port or sign-in | `.\nssm.exe edit BookApp` (a window with every setting), then restart; for a new port, also a firewall rule for it |
+| Account tool (here: list users) | `.\.venv\Scripts\python.exe -m backend.auth list-users` |
+
+**Update (Way B)**
+```powershell
+cd C:\BookApp
+.\nssm.exe stop BookApp
+git pull
+.\.venv\Scripts\python.exe -m pip install -r requirements.txt
+.\nssm.exe start BookApp
+```
+
+#### Both ways
+
+**Back up and restore.** Stop BookApp (Way A: close its window; Way B: `.\nssm.exe stop BookApp`), then:
+```powershell
+cd C:\BookApp
+tar -czf "$HOME\bookapp-backup-$(Get-Date -Format yyyy-MM-dd).tgz" data config temp
+```
+and start it again. The file holds your API keys and the password hashes: keep it private. To restore: follow Steps 1–3 (and 5B–6B for Way B), stop BookApp, run `tar -xzf "<path to the .tgz>" -C C:\BookApp`, and start it. The in-app **💾 Αντίγραφο ασφαλείας** moves each user's books between servers too.
+
+**Uninstall:** Way B first: `.\nssm.exe stop BookApp`, `.\nssm.exe remove BookApp confirm`, and `Remove-NetFirewallRule -DisplayName "BookApp"` (as Administrator). Then delete `C:\BookApp`: that deletes every book, user and setting, so back up first. Python and Git can be removed in **Settings → Apps**.
+
+**Troubleshooting**
+
+| Message or symptom | What to do |
+|---|---|
+| `py` or `git` is not recognized | Open a new PowerShell after the installation. Without the `py` launcher, use the full path, e.g. `"C:\Program Files\Python312\python.exe" -m venv .venv`. |
+| `running scripts is disabled on this system` | You tried to activate the environment (`Activate.ps1`). It isn't needed: call `.\.venv\Scripts\python.exe` as in the steps. |
+| pip stops with `Microsoft Visual C++ 14.0 or greater is required` | Your Python is newer than the ready-made packages: use Python 3.12 (Step 1), delete `.venv`, and repeat Step 3. |
+| `[ERROR] Virtual environment not found in .venv` from `start_bookapp.bat` | Step 3 wasn't done in `C:\BookApp`. |
+| `error while attempting to bind on address … 8000` | Another program, or the other Way, uses the port: `netstat -ano \| findstr :8000` (the last column is the process number). Stop it, or choose another port. |
+| The service shows `Paused` or keeps restarting | `C:\BookApp\bookapp.log` shows the reason, often a missing dependency (repeat Step 3). |
+| The page opens on this computer but not on a phone or e-reader | Way A answers only on this computer: use Way B. With Way B: a Private network, the firewall rule, the right IPv4 address (Step 8B). |
+| `.cbr` upload: *needs 7-Zip or bsdtar* | Install 7-Zip (Step 4). |
+
+**On a Mac:** the same steps work in Terminal with `brew install python@3.12 git`, `python3.12 -m venv .venv` and `.venv/bin/python -m pip install -r requirements.txt`. Start it with `.venv/bin/python run.py` (it answers on this Mac only). macOS includes `bsdtar`, and its fonts are found in `/System/Library/Fonts/Supplemental`.
+
+### 3.7 First Sign-In (every server installation)
 
 1. **Create the first administrator.** Open `http://<server-ip>:<port>/setup` and enter the setup code from the guide's last step. Choose a username and a password:
    * the username uses 2–32 Latin letters, digits, `.`, `_` or `-`;
@@ -590,42 +1034,6 @@ For HTTPS with Caddy, bind BookApp to the server itself: `--host 127.0.0.1` in `
 * **Forgotten administrator password:** use the account tool's `reset-password` command on the server (see [User Accounts & Administrators](#user-accounts--administrators-sign-in)).
 * **Plain `http://`:** passwords cross the network unencrypted. That is fine on a trusted local network. If the app can be reached from the internet, put [HTTPS](#https-for-user-accounts-caddy-nginx-synology-dsm) in front of it.
 
-### 3.5 Windows or macOS Computer (one person)
-
-**Step 1. Clone the repository**
-```bash
-git clone https://github.com/kotsimp/BookApp.git
-cd BookApp
-```
-
-**Step 2. Create and activate a virtual environment**
-* **On Windows (PowerShell / Command Prompt):**
-  ```powershell
-  python -m venv .venv
-  .\.venv\Scripts\activate
-  ```
-* **On Linux / macOS:**
-  ```bash
-  python3 -m venv .venv
-  source .venv/bin/activate
-  ```
-
-**Step 3. Install the dependencies**
-```bash
-pip install --upgrade pip
-pip install -r requirements.txt
-# optional, reproducible: pin to the exact versions of a verified environment
-pip install -r requirements.txt -c requirements-lock.txt
-```
-* **Packages:** FastAPI, Uvicorn, python-multipart, aiofiles, aiohttp, Pydantic, PyMuPDF, python-docx, EbookLib, BeautifulSoup4, deep-translator, edge-tts, mutagen, Pillow (comic page rendering) and imageio-ffmpeg (bundles FFmpeg for M4B).
-* **Without FFmpeg:** M4B export returns HTTP 501 and MP3 remains available. `GET /api/settings` reports this as `m4b_available`.
-
-**Step 4. Start the app**
-```bash
-python run.py
-```
-*The application launches on `http://localhost:8000` and opens your default browser. It listens only on this computer (`127.0.0.1`). `python run.py` also works on its own: it creates `.venv` and installs the dependencies by itself.*
-
 ---
 
 ## 4. Production Deployment
@@ -633,25 +1041,13 @@ python run.py
 For continuous 24/7 background operation on servers, run the application as a managed service.
 
 ### Option A: Windows Service (via NSSM)
-1. Download [NSSM (Non-Sucking Service Manager)](https://nssm.cc/download).
-2. Open PowerShell as Administrator and execute:
-   ```powershell
-   nssm install BookApp
-   ```
-3. Configure the service parameters in the GUI:
-   * **Path:** `C:\Users\User\Documents\BookApp\.venv\Scripts\uvicorn.exe`
-   * **Startup directory:** `C:\Users\User\Documents\BookApp`
-   * **Arguments:** `backend.main:app --host 0.0.0.0 --port 8000 --log-level info`
-4. Start the service:
-   ```powershell
-   nssm start BookApp
-   ```
+The complete procedure is in [3.6 Windows without Docker](#36-windows-without-docker-python), Way B: the NSSM service with its log and restarts, the firewall, updates, backups and troubleshooting.
 
 ### Option B: Linux Systemd Service
-The complete procedure is in [3.3 Ubuntu Server without Docker](#33-ubuntu-server-without-docker-python--systemd). It covers the service account, the unit file, the firewall, updates, backups and troubleshooting. On other distributions, use the same unit file with that distribution's package names.
+The complete procedure is in [3.2 Ubuntu Server without Docker](#32-ubuntu-server-without-docker-python--systemd). It covers the service account, the unit file, the firewall, updates, backups and troubleshooting. On other distributions, use the same unit file with that distribution's package names. On a Synology without Docker, a Task Scheduler boot task keeps BookApp running instead: [3.4 Synology NAS without Docker](#34-synology-nas-without-docker-python--task-scheduler).
 
 ### Option C: Docker & Docker Compose
-The project includes a production-ready **`Dockerfile`** and **`docker-compose.yml`** bundling FFmpeg, Unicode fonts, and persistent volumes. Step-by-step procedures: [3.1 Ubuntu Server with Docker](#31-ubuntu-server-with-docker) and [3.2 Synology NAS](#32-synology-nas-with-docker-container-manager).
+The project includes a production-ready **`Dockerfile`** and **`docker-compose.yml`** bundling FFmpeg, Unicode fonts, and persistent volumes. Step-by-step procedures: [3.1 Ubuntu Server with Docker](#31-ubuntu-server-with-docker), [3.3 Synology NAS](#33-synology-nas-with-docker-container-manager) and [3.5 Windows with Docker](#35-windows-with-docker-docker-desktop).
 
 **Server settings go in `.env`** next to `docker-compose.yml`. Docker Compose reads the file automatically, and git ignores it, so `git pull` never conflicts with it. Container Manager on Synology (Method A) takes the values written directly in `docker-compose.yml` instead.
 

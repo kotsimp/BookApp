@@ -87,15 +87,16 @@ uvicorn backend.main:app --host 127.0.0.1 --port 8000
 ```
 Open **[http://localhost:8000](http://localhost:8000)** in your browser.
 
-### 🖥️ Install on a Server (Ubuntu, Synology NAS)
+### 🖥️ Install on a Server or a Windows Computer
 Step-by-step guides with every command are in the **[Administrator Manual, section 3](docs/ADMIN_MANUAL.md#3-step-by-step-installation)**:
 
-| Where | Guide |
-|---|---|
-| Ubuntu server with Docker (recommended) | [3.1](docs/ADMIN_MANUAL.md#31-ubuntu-server-with-docker): Docker install, `.env`, start, setup code, updates, backups, troubleshooting |
-| Synology NAS | [3.2](docs/ADMIN_MANUAL.md#32-synology-nas-with-docker-container-manager): Container Manager only (no command line) or SSH |
-| Ubuntu server without Docker | [3.3](docs/ADMIN_MANUAL.md#33-ubuntu-server-without-docker-python--systemd): Python environment and a systemd service |
-| First administrator, API key, users | [3.4](docs/ADMIN_MANUAL.md#34-first-sign-in-every-server-installation) |
+| Where | With Docker | Without Docker |
+|---|---|---|
+| Ubuntu server | [3.1](docs/ADMIN_MANUAL.md#31-ubuntu-server-with-docker) (recommended): Docker install, `.env`, start, setup code, updates, backups, troubleshooting | [3.2](docs/ADMIN_MANUAL.md#32-ubuntu-server-without-docker-python--systemd): Python environment and a systemd service |
+| Synology NAS | [3.3](docs/ADMIN_MANUAL.md#33-synology-nas-with-docker-container-manager): Container Manager only (no command line) or SSH | [3.4](docs/ADMIN_MANUAL.md#34-synology-nas-without-docker-python--task-scheduler): Python from SynoCommunity and a boot task |
+| Windows computer | [3.5](docs/ADMIN_MANUAL.md#35-windows-with-docker-docker-desktop): Docker Desktop | [3.6](docs/ADMIN_MANUAL.md#36-windows-without-docker-python): Python, for one person or as a Windows service |
+
+Then: first administrator, API key and users in [3.7](docs/ADMIN_MANUAL.md#37-first-sign-in-every-server-installation).
 
 The short version with Docker (port 2000, sign-in on):
 ```bash

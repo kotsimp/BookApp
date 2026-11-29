@@ -8,7 +8,7 @@ Welcome to the **DocTranslate & AudioBook Generator** user guide. This applicati
 ## 📑 Table of Contents
 1. [Accessing the Application](#1-accessing-the-application)
    - [Help: Guide & FAQ](#-help-guide--faq)
-   - [Light by Day, Dark at Night](#--light-by-day-dark-at-night)
+   - [Light by Day, Dark at Night](#---light-by-day-dark-at-night)
    - [Devices: E-reader Catalogue](#-devices-e-reader-catalogue)
    - [Reading-Position Sync (KOReader, Readest)](#-reading-position-sync-koreader-readest)
    - [Signing In & Your Account](#-signing-in--your-account)
@@ -21,12 +21,12 @@ Welcome to the **DocTranslate & AudioBook Generator** user guide. This applicati
    - [Gemini Request Estimate](#-gemini-request-estimate)
    - [Sample First: Translate a Few Pages](#-sample-first-translate-a-few-pages)
    - [Auto-Genre & Document Style Detection](#-auto-genre--document-style-detection)
-   - [Automatic Greek Editorial Typography](#-automatic-greek-editorial-typography)
+   - [Automatic Greek Editorial Typography](#-automatic-greek-editorial-typography--scripted-sanitization-pass)
    - [Step-by-Step Translation Guide](#step-by-step-translation-guide)
-   - [Output Format Selection](#output-format-selection)
-   - [Document Layout Styles](#document-layout-styles)
-   - [Book Cover Image Management](#-book-cover-image-management)
-   - [Gemini Quota Handling Choice & Free Mode](#-gemini-quota-handling-choice--free-mode)
+   - [Output Format Selection](#step-by-step-translation-guide)
+   - [Document Layout Styles](#step-by-step-translation-guide)
+   - [Book Cover Image Management](#step-by-step-translation-guide)
+   - [Gemini Quota Handling Choice & Free Mode](#step-by-step-translation-guide)
    - [Instant On-Demand Export Without Retranslating](#-instant-on-demand-export-without-retranslating)
    - [Bilingual Edition](#-bilingual-edition)
    - [Distraction-Free "Read Now" Reader View](#-distraction-free-read-now-reader-view)
@@ -66,7 +66,7 @@ Welcome to the **DocTranslate & AudioBook Generator** user guide. This applicati
 Open your modern web browser (Google Chrome, Microsoft Edge, Mozilla Firefox, Brave, or Safari) and navigate to:
 👉 **[http://localhost:8000](http://localhost:8000)** *(the web interface also adapts automatically to `http://127.0.0.1:8000` or your local network LAN IP)*
 
-If BookApp runs on a server or a Synology NAS, open the address your administrator gives you, for example `http://10.9.251.250:2000`. Installing it is described in the [Administrator Manual, section 3](ADMIN_MANUAL.md#3-step-by-step-installation).
+If BookApp runs on a server or a Synology NAS, open the address your administrator gives you, for example `http://10.9.251.250:2000`. Installing it is described step by step in the [Administrator Manual, section 3](ADMIN_MANUAL.md#3-step-by-step-installation): on an Ubuntu server, a Synology NAS or a Windows computer, each with or without Docker.
 
 You will see the main user interface with two primary tabs at the top:
 * 🌐 **Translate Document**
