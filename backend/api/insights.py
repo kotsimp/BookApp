@@ -32,7 +32,8 @@ class InsightsGenerateRequest(BaseModel):
                                           # extended_synopsis | summary (basic) | synopsis (basic)
     language: Optional[str] = None        # 'greek' | 'english' | None/'auto' (= document language)
     api_key: Optional[str] = None
-    until: Optional[int] = None           # recap: the story so far up to this page (chapter, for an EPUB)
+    until: Optional[int] = None           # recap, characters_so_far (and a relations map of those): up to this page
+                                          # (chapter, for an EPUB)
     chapter: Optional[int] = None         # chapter: the one chapter, its number in the analysis' "chapters"
 
 
@@ -41,6 +42,7 @@ class InsightsAskRequest(BaseModel):
     question: str
     language: Optional[str] = None        # 'greek' | 'english' | None/'auto' (= the question's language)
     api_key: Optional[str] = None
+    until: Optional[int] = None           # answered only from the pages up to this one (no spoilers)
 
 
 class InsightsGlossaryRequest(BaseModel):
@@ -261,14 +263,21 @@ async def _insights_generate_extra(req: InsightsGenerateRequest):
         raise _insights_http_error(InsightsError("invalid_request"))
     if insight_type == "recap" and (req.until is None or req.until < 1):
         raise HTTPException(400, "Choose the page (or chapter) the story so far reaches.")
+    if insight_type == "characters_so_far" and (req.until is None or req.until < 1):
+        raise HTTPException(400, "Choose the page (or chapter) you have read up to.")
+    if insight_type == "relations" and req.until is not None and req.until < 1:
+        raise HTTPException(400, "Choose the page (or chapter) you have read up to.")
     if insight_type == "chapter" and (req.chapter is None or req.chapter < 1):
         raise HTTPException(400, "Choose a chapter.")
     api_key = resolve_gemini_api_key(req.api_key)
     if not api_key:
         raise _insights_http_error(InsightsError("no_api_key", http_status=401))
     await _insights_source_text(job)  # comics and unsupported files stop here, before any request
+    if insight_type == "series_recap":
+        return await _insights_series_recap(job, lang, api_key)
     out_dir = _job_output_dir(req.job_id)
     title = Path(job.file_name or "document").stem
+    translations = _translation_files(job) if insight_type == "vocabulary" else None
 
     async def _run(task):
         def _prog(pct, step):
@@ -276,11 +285,77 @@ async def _insights_generate_extra(req: InsightsGenerateRequest):
         await _scanned_book_read(job, api_key, _prog)
         return await generate_extra(job.file_path, job.file_type, insight_type, None if lang == "auto" else lang,
                                     api_key, title=title, job_output_dir=out_dir, progress=_prog, until=req.until,
-                                    chapter=req.chapter)
+                                    chapter=req.chapter, translations=translations)
 
-    task_lang = {"recap": f"{lang}@{req.until}", "chapter": f"{lang}#{req.chapter}"}.get(insight_type, lang)
+    task_lang = {"recap": f"{lang}@{req.until}", "chapter": f"{lang}#{req.chapter}",
+                 "characters_so_far": f"{lang}@{req.until}", "relations": f"{lang}@{req.until}"}.get(insight_type, lang)
     task, duplicate = start_task(req.job_id, "generate", insight_type, task_lang, _run)
     return {"task_id": task.task_id, "status": task.status, "duplicate": duplicate, "insight_type": insight_type}
+
+
+def _translation_files(job) -> dict:
+    """{language: the book's finished translation text}, newest first per language (vocabulary uses its words)."""
+    out_dir = _job_output_dir(job.job_id)
+    if job.status == "running" or not out_dir.is_dir():
+        return {}
+    found = {}
+    for f in sorted(out_dir.glob("*_translated_*.txt"), key=lambda f: f.stat().st_mtime, reverse=True):
+        m = re.search(r"_translated_(greek|english)$", f.stem)
+        if m and m.group(1) not in found:
+            found[m.group(1)] = str(f)
+    return found
+
+
+async def _insights_series_recap(job, lang: str, api_key: str):
+    """"Previously in the series": from the earlier books of the book's series (📚 Series)."""
+    from backend import series
+    from backend.book_insights import start_task, analyze_text
+    from backend.insights_more import generate_series_recap
+    from backend.request_context import current_user_id
+    found = await asyncio.to_thread(series.find, job.job_id, job.owner or current_user_id())
+    earlier = []
+    if found:
+        _, _, entry, index = found
+        for jid in entry["books"][:index]:
+            other = get_job(jid)
+            if other:
+                earlier.append({"job_id": jid, "title": Path(other.file_name or jid).stem,
+                                "out_dir": str(_job_output_dir(jid)), "file_path": other.file_path or "",
+                                "file_type": other.file_type or ""})
+    if not earlier:
+        raise HTTPException(422, "Το βιβλίο δεν έχει προηγούμενα βιβλία σε σειρά.")
+    book_language = None
+    if lang == "auto":
+        book_language = (await asyncio.to_thread(analyze_text, await _insights_source_text(job)))["detected_language"]
+    out_dir = _job_output_dir(job.job_id)
+    title = Path(job.file_name or "document").stem
+
+    async def _run(task):
+        def _prog(pct, step):
+            task.progress, task.step = int(pct), step
+        return await generate_series_recap(earlier, None if lang == "auto" else lang, book_language, api_key,
+                                           title=title, series_name=str(found[2].get("name") or ""),
+                                           position=found[3] + 1, job_output_dir=out_dir, progress=_prog)
+
+    task, duplicate = start_task(job.job_id, "generate", "series_recap", lang, _run)
+    return {"task_id": task.task_id, "status": task.status, "duplicate": duplicate, "insight_type": "series_recap"}
+
+
+@router.get("/api/insights/{job_id}/stats")
+async def insights_stats(job_id: str):
+    """📊 The book at a glance: length, reading and listening time, dialogue, frequent names, chapter lengths and a
+    rough level of difficulty, counted from the text on the server (no Gemini request)."""
+    from backend.book_insights import InsightsError
+    from backend.book_stats import stats_for
+    job = _insights_job(job_id)
+    if (job.file_type or "").lower() in ("cbz", "cbr", "zip") or (getattr(job, "layout_mode", "") or "") == "comic":
+        return {"available": False}
+    try:
+        return await asyncio.to_thread(stats_for, job.file_path, job.file_type)
+    except InsightsError as e:
+        if e.code in ("unsupported_format", "extraction_failed"):
+            return {"available": False}
+        raise _insights_http_error(e)
 
 
 @router.post("/api/insights/ask")
@@ -294,6 +369,8 @@ async def insights_ask(req: InsightsAskRequest):
     question = " ".join((req.question or "").split())
     if not (3 <= len(question) <= 500):
         raise HTTPException(400, "Write a question of 3–500 characters.")
+    if req.until is not None and req.until < 1:
+        raise HTTPException(400, "Choose the page (or chapter) you have read up to.")
     api_key = resolve_gemini_api_key(req.api_key)
     if not api_key:
         raise _insights_http_error(InsightsError("no_api_key", http_status=401))
@@ -306,10 +383,11 @@ async def insights_ask(req: InsightsAskRequest):
             task.progress, task.step = int(pct), step
         await _scanned_book_read(job, api_key, _prog)
         return await ask_book(job.file_path, job.file_type, question, req.language, api_key, title=title,
-                              job_output_dir=out_dir, progress=_prog)
+                              job_output_dir=out_dir, progress=_prog, until=req.until)
 
     key = hashlib.sha256(question.casefold().encode("utf-8")).hexdigest()[:16]
-    task, duplicate = start_task(req.job_id, "ask", key, (req.language or "auto").lower(), _run)
+    task_lang = (req.language or "auto").lower() + (f"@{req.until}" if req.until is not None else "")
+    task, duplicate = start_task(req.job_id, "ask", key, task_lang, _run)
     return {"task_id": task.task_id, "status": task.status, "duplicate": duplicate}
 
 
@@ -323,8 +401,10 @@ async def insights_questions(job_id: str):
 
 @router.delete("/api/insights/{job_id}/questions")
 async def insights_delete_questions(job_id: str, question: Optional[str] = None,
-                                    every: bool = Query(False, alias="all")):
-    """Deletes one question and its answer (?question=its text) or every one (?all=true); the questions left."""
+                                    every: bool = Query(False, alias="all"), until: Optional[int] = None):
+    """Deletes one question and its answer (?question=its text) or every one (?all=true); the questions left.
+    ?question alone is the answer from the whole book (as it always was); with &until=N, the one asked up to that
+    page. The same question asked the other way stays."""
     from backend.insights_more import delete_questions, list_questions
     _insights_job(job_id)
     if question is None and not every:
@@ -332,7 +412,7 @@ async def insights_delete_questions(job_id: str, question: Optional[str] = None,
     if question is not None and not question.strip():
         raise HTTPException(400, "Choose a question to delete.")
     out_dir = _job_output_dir(job_id)
-    deleted = delete_questions(out_dir, None if every else question)
+    deleted = delete_questions(out_dir, None if every else question, until)
     return {"job_id": job_id, "deleted": deleted, "questions": list_questions(out_dir)}
 
 
@@ -357,15 +437,23 @@ async def insights_to_glossary(req: InsightsGlossaryRequest):
 
 @router.post("/api/insights/export")
 async def insights_export(req: InsightsExportRequest):
-    """Exports a generated insight to PDF, DOCX or TXT and returns its download URL."""
+    """Exports a generated insight to PDF, DOCX or TXT (the vocabulary also to CSV, for Anki) and returns its
+    download URL."""
     from backend.book_insights import load_insight, export_insight, InsightsError
+    from backend.insights_more import export_vocabulary_csv
     _insights_job(req.job_id)
     insight_type = _insights_resolve_type(req.insight_type)
     rec = load_insight(_job_output_dir(req.job_id), insight_type, _validate_language(req.language))
     if not rec:
         raise _insights_http_error(InsightsError("not_generated", http_status=404))
+    csv = (req.format or "").strip().lower() == "csv"
+    if csv and insight_type != "vocabulary":
+        raise HTTPException(400, "CSV is for the vocabulary only.")
     try:
-        path = await asyncio.to_thread(export_insight, rec, _job_output_dir(req.job_id), req.format)
+        if csv:
+            path = await asyncio.to_thread(export_vocabulary_csv, rec, _job_output_dir(req.job_id))
+        else:
+            path = await asyncio.to_thread(export_insight, rec, _job_output_dir(req.job_id), req.format)
     except InsightsError as e:
         raise _insights_http_error(e)
     return {"file_name": path.name, "url": f"/api/insights/{req.job_id}/files/{path.name}"}
@@ -404,7 +492,8 @@ async def insights_file(job_id: str, filename: str):
         raise HTTPException(400, "Invalid file name.")
     base = (_job_output_dir(job_id) / "insights").resolve()
     path = (base / filename).resolve()
-    if path.parent != base or not path.is_file() or path.suffix.lower() not in (".pdf", ".docx", ".txt", ".mp3"):
+    if path.parent != base or not path.is_file() or path.suffix.lower() not in (".pdf", ".docx", ".txt", ".mp3",
+                                                                                ".csv"):
         raise HTTPException(404, "Το αρχείο δεν βρέθηκε.")
     return FileResponse(str(path), media_type=MIME_MAP.get(path.suffix.lower(), "application/octet-stream"),
                         filename=path.name)

@@ -8,8 +8,8 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <link rel="stylesheet" href="style.css?v=2.21.0" />
-  <script src="i18n.js?v=1.14.0"></script>
+  <link rel="stylesheet" href="style.css?v=2.22.0" />
+  <script src="i18n.js?v=1.15.0"></script>
   <script src="theme.js?v=1.0.0"></script>
   <!-- App icon: SVG for Chrome/Firefox/Edge, PNG/ICO for Safari, apple-touch-icon for the iPhone/iPad home screen -->
   <link rel="icon" href="favicon.ico" sizes="48x48" />
@@ -1021,6 +1021,21 @@
       </div>
     </div>
 
+    <!-- The book at a glance (both modes): counted on the server from the text, no Gemini request -->
+    <div class="card animate-in" id="ins-glance-card" style="display:none">
+      <div class="card-title">
+        <span class="card-title-icon">📊</span>
+        Το βιβλίο με μια ματιά
+      </div>
+      <div class="ins-glance-tiles" id="ins-glance-tiles"></div>
+      <div class="ins-glance-names" id="ins-glance-names"></div>
+      <details class="ins-glance-chapters" id="ins-glance-chapters-box">
+        <summary id="ins-glance-chapters-title">Μήκος κεφαλαίων</summary>
+        <div class="ins-glance-bars" id="ins-glance-bars" role="list"></div>
+      </details>
+      <p class="sample-hint">Μετρημένα από το κείμενο, χωρίς αίτημα Gemini. Η δυσκολία είναι μια χοντρική ένδειξη από το μήκος των προτάσεων και των λέξεων.</p>
+    </div>
+
     <!-- Basic Mode -->
     <div class="card animate-in mode-basic-only" id="ins-basic-card">
       <div class="card-title">
@@ -1119,6 +1134,8 @@
         <button type="button" class="btn btn-secondary ins-more-btn" id="ins-more-quotes" onclick="runExtraInsight('quotes')" disabled>❝ Αποσπάσματα<small>Ελεγμένα λέξη προς λέξη</small></button>
         <button type="button" class="btn btn-secondary ins-more-btn" id="ins-more-study_guide" onclick="runExtraInsight('study_guide')" disabled>🎓 Οδηγός μελέτης<small>Θέματα, ερωτήσεις, κουίζ</small></button>
         <button type="button" class="btn btn-secondary ins-more-btn" id="ins-more-timeline" onclick="runExtraInsight('timeline')" disabled>🕰️ Χρονολόγιο<small>Τα γεγονότα με τη σειρά</small></button>
+        <button type="button" class="btn btn-secondary ins-more-btn" id="ins-more-relations" onclick="runExtraInsight('relations')" disabled>🕸️ Χάρτης σχέσεων<small>Ποιος σχετίζεται με ποιον</small></button>
+        <button type="button" class="btn btn-secondary ins-more-btn" id="ins-more-vocabulary" onclick="runExtraInsight('vocabulary')" disabled>🗂️ Λεξιλόγιο<small>Δύσκολες λέξεις, και για Anki</small></button>
       </div>
       <div class="ins-recap-row">
         <span class="ins-recap-title">🧭 Η ιστορία ως τώρα, έως</span>
@@ -1126,6 +1143,8 @@
           <input type="number" id="ins-recap-until" class="sample-input" min="1" value="1" inputmode="numeric" aria-label="Έως ποια σελίδα έχετε διαβάσει" />
         </label>
         <button type="button" class="btn-sm btn-outline" id="ins-more-recap" onclick="runExtraInsight('recap')" disabled>🧭 Ανακεφαλαίωση</button>
+        <button type="button" class="btn-sm btn-outline" id="ins-more-characters_so_far" onclick="runExtraInsight('characters_so_far')" disabled title="Ποιος είναι ποιος, μόνο από όσα έχετε διαβάσει">👥 Πρόσωπα ως εκεί</button>
+        <button type="button" class="btn-sm btn-outline" id="ins-more-relations_so_far" onclick="runExtraInsight('relations', true)" disabled title="Ο χάρτης σχέσεων, μόνο από όσα έχετε διαβάσει">🕸️ Σχέσεις ως εκεί</button>
         <button type="button" class="btn-sm btn-outline" id="ins-recap-position" onclick="useReadingPosition()" style="display:none" title="Η θέση που έστειλε το KOReader ή το Readest (📲 Συσκευές)">📍 Από τη θέση ανάγνωσης</button>
         <span class="sample-hint">Γράφεται μόνο από όσα έχετε διαβάσει ως εκεί: τίποτα από τη συνέχεια.</span>
         <span class="sample-hint" id="ins-recap-position-note"></span>
@@ -1134,6 +1153,10 @@
         <span class="ins-recap-title">📚 Πριν από αυτό το βιβλίο</span>
         <span class="sample-hint" id="ins-series-name"></span>
         <div id="ins-series-books" class="ins-series-books"></div>
+        <div class="ins-series-recap">
+          <button type="button" class="btn-sm btn-outline" id="ins-more-series_recap" onclick="runExtraInsight('series_recap')" disabled>📚 Τα προηγούμενα της σειράς</button>
+          <span class="sample-hint">Μια ανακεφαλαίωση των προηγούμενων βιβλίων, ως το τέλος τους. Ένα βιβλίο χωρίς περίληψη παίρνει πρώτα σύνοψη.</span>
+        </div>
       </div>
       <div class="ins-recap-row" id="ins-chapter-row">
         <span class="ins-recap-title">📖 Ένα κεφάλαιο</span>
@@ -1155,6 +1178,12 @@
           <button type="button" class="btn-sm btn-primary" id="ins-ask-btn" onclick="askBook()" disabled>💬 Ερώτηση</button>
         </div>
         <p class="sample-hint">Η απάντηση βγαίνει μόνο από το βιβλίο, με τις σελίδες όπου στηρίζεται. Κάθε ερώτηση είναι ένα μεγάλο αίτημα Gemini.</p>
+        <div class="ins-ask-limit">
+          <label class="result-extras-toggle"><input type="checkbox" id="ins-ask-limit" onchange="updateAskLimit()" /> <span>🛡️ Χωρίς spoilers: μόνο από όσα έχω διαβάσει, ως</span></label>
+          <label class="sample-field"><span id="ins-ask-unit">σελίδα</span>
+            <input type="number" id="ins-ask-until" class="sample-input" min="1" value="1" inputmode="numeric" disabled aria-label="Ως ποια σελίδα έχετε διαβάσει" />
+          </label>
+        </div>
         <div id="ins-answers" class="ins-answers"></div>
       </div>
     </div>
@@ -1181,12 +1210,14 @@
       </div>
       <div class="ins-result-meta" id="ins-result-meta"></div>
       <div class="ins-result-warnings" id="ins-result-warnings" style="display:none"></div>
+      <div class="ins-graph" id="ins-result-graph" style="display:none"></div>
       <article class="ins-result-body" id="ins-result-body" translate="no" tabindex="0"></article>
       <div class="ins-actions">
         <button type="button" class="btn btn-sm btn-secondary" id="ins-copy-btn" onclick="copyInsightText()">📋 Αντιγραφή</button>
         <button type="button" class="btn btn-sm btn-secondary" onclick="exportInsight('pdf')">⬇️ PDF</button>
         <button type="button" class="btn btn-sm btn-secondary" onclick="exportInsight('docx')">⬇️ DOCX</button>
         <button type="button" class="btn btn-sm btn-secondary" onclick="exportInsight('txt')">⬇️ TXT</button>
+        <button type="button" class="btn btn-sm btn-secondary" id="ins-csv-btn" onclick="exportInsight('csv')" style="display:none" title="Οι λέξεις σε αρχείο CSV για το Anki και άλλες εφαρμογές με κάρτες">⬇️ Anki (CSV)</button>
         <button type="button" class="btn btn-sm btn-primary" id="ins-audio-btn" onclick="generateInsightAudio()">🎧 Δημιουργία ήχου</button>
         <button type="button" class="btn btn-sm btn-secondary" id="ins-glossary-btn" onclick="addInsightNamesToGlossary()" style="display:none" title="Τα ονόματα και οι όροι μπαίνουν στο Γλωσσάρι με την ελληνική τους γραφή, ώστε η μετάφραση να τα γράφει παντού ίδια">➕ Ονόματα στο Γλωσσάρι</button>
       </div>
@@ -1208,6 +1239,7 @@
         </select>
       </span>
       <span class="history-tools">
+        <button type="button" class="history-tool-btn" onclick="openSearchModal()" title="Μια λέξη ή φράση σε όλα τα βιβλία σας, πρωτότυπα και μεταφράσεις">🔎 Αναζήτηση</button>
         <button type="button" class="history-tool-btn" onclick="openSeriesModal()" title="Τα βιβλία μιας σειράς γράφουν τα ονόματα ίδια">📚 Σειρές</button>
         <button type="button" class="history-tool-btn" onclick="openBackupModal()" title="Όλα τα βιβλία σας σε ένα αρχείο ZIP, και επαναφορά">💾 Αντίγραφο ασφαλείας</button>
         <button class="clear-history-btn" id="clear-history-btn" onclick="clearAllHistory()" style="display:none">
@@ -1681,6 +1713,24 @@
   </div>
 </div>
 
+<div class="modal-overlay" id="search-modal" style="display:none" role="dialog" aria-modal="true" aria-labelledby="search-modal-title">
+  <div class="modal-box modal-lg">
+    <div class="modal-header">
+      <div class="modal-title" id="search-modal-title">🔎 Αναζήτηση στα βιβλία σας</div>
+      <button class="modal-close" onclick="closeSearchModal()" aria-label="Κλείσιμο">✕</button>
+    </div>
+    <div class="modal-body devices-body">
+      <div class="search-row">
+        <input type="search" id="search-input" class="form-input" maxlength="200" placeholder="π.χ. φάρος ή &quot;ο παλιός φάρος&quot;" aria-label="Τι ψάχνετε" onkeydown="if (event.key === 'Enter') runLibrarySearch()" />
+        <button type="button" class="btn-sm btn-primary" id="search-btn" onclick="runLibrarySearch()">🔎 Αναζήτηση</button>
+      </div>
+      <p class="devices-note">Στα πρωτότυπα και στις μεταφράσεις όλων των βιβλίων σας, χωρίς τόνους και κεφαλαία. Μια λέξη βρίσκει και τις μεγαλύτερες μορφές της (φάρ → φάρος, φάρου)· μια φράση σε εισαγωγικά βρίσκεται ακριβώς. Πατήστε ένα αποτέλεσμα για να ανοίξει το βιβλίο σε εκείνη τη σελίδα.</p>
+      <div class="devices-status" id="search-status" aria-live="polite"></div>
+      <div id="search-results" class="search-results"></div>
+    </div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="help-modal" style="display:none" role="dialog" aria-modal="true" aria-labelledby="help-modal-title">
   <div class="modal-box modal-lg">
     <div class="modal-header">
@@ -1714,8 +1764,13 @@
           <li><strong>❝ Αποσπάσματα</strong>: σημαντικά αποσπάσματα με τη σελίδα τους. Όποιο δεν βρίσκεται λέξη προς λέξη στο βιβλίο αφαιρείται.</li>
           <li><strong>🎓 Οδηγός μελέτης</strong>: θέματα, ερωτήσεις για συζήτηση, κουίζ και απαντήσεις.</li>
           <li><strong>🕰️ Χρονολόγιο</strong>: τα γεγονότα με τη σειρά που συνέβησαν, όχι με τη σειρά που αφηγούνται.</li>
-          <li><strong>💬 Ρωτήστε το βιβλίο</strong>: απαντήσεις μόνο από το κείμενο, με τις σελίδες όπου στηρίζονται.</li>
+          <li><strong>🕸️ Χάρτης σχέσεων</strong>: τα πρόσωπα ως σημεία και οι σχέσεις τους ως γραμμές, από τα 👥 Πρόσωπα &amp; όροι. Πατήστε ένα πρόσωπο για να φανούν μόνο οι δικές του σχέσεις.</li>
+          <li><strong>🗂️ Λεξιλόγιο</strong>: οι δύσκολες λέξεις του βιβλίου με τη σημασία τους, την πρόταση όπου βρίσκονται και τη σελίδα. Αν το βιβλίο έχει μετάφραση, η σημασία είναι η λέξη που χρησιμοποίησε η μετάφραση. Με <strong>⬇️ Anki (CSV)</strong> γίνονται κάρτες για το Anki.</li>
+          <li><strong>👥 Πρόσωπα ως εκεί</strong> και <strong>🕸️ Σχέσεις ως εκεί</strong> (δίπλα στην «Ιστορία ως τώρα»): μόνο από όσα έχετε διαβάσει ως τη σελίδα που γράψατε, χωρίς spoilers.</li>
+          <li><strong>📚 Τα προηγούμενα της σειράς</strong>: σε ένα βιβλίο σειράς, μια ανακεφαλαίωση των προηγούμενων βιβλίων ως το τέλος τους.</li>
+          <li><strong>💬 Ρωτήστε το βιβλίο</strong>: απαντήσεις μόνο από το κείμενο, με τις σελίδες όπου στηρίζονται. Με <strong>🛡️ Χωρίς spoilers</strong> η απάντηση βγαίνει μόνο ως τη σελίδα που έχετε διαβάσει.</li>
         </ul>
+        <p>Το <strong>📊 Το βιβλίο με μια ματιά</strong> φαίνεται μόλις ανοίξει ένα βιβλίο, και στις δύο λειτουργίες: λέξεις, χρόνος ανάγνωσης και ακρόασης, διάλογος, ονόματα που επανέρχονται, μήκος κεφαλαίων και μια χοντρική ένδειξη δυσκολίας. Μετριούνται από το κείμενο, χωρίς αίτημα Gemini.</p>
         <p>Κάθε αποτέλεσμα φαίνεται στην οθόνη, κατεβαίνει ως PDF, DOCX ή TXT, ακούγεται με <strong>🎧 Δημιουργία ήχου</strong> και κρατιέται με το βιβλίο. Χρειάζεται κλειδί Gemini.</p>
         <h4>🔑 Κλειδιά Gemini</h4>
         <p>Η μετάφραση με AI γίνεται με το Google Gemini. Ένα δωρεάν κλειδί φτιάχνεται στο <strong>aistudio.google.com/apikey</strong> και το προσθέτει ο διαχειριστής στο <strong>🔑 Gemini API Key</strong>. Χωράνε έως 8 κλειδιά, που δουλεύουν εκ περιτροπής.</p>
@@ -1730,10 +1785,20 @@
           <li><strong>💡 Προτάσεις στο Γλωσσάρι</strong>: μετά από κάθε μετάφραση προτείνονται τα ονόματα που χρησιμοποίησε, και όσα γράψατε αλλιώς στον Έλεγχο &amp; Διόρθωση. Μπαίνουν στο Γλωσσάρι μόνο αν τα δεχτείτε.</li>
           <li><strong>👥 Σελίδα «Πρόσωπα»</strong>: στην αρχή του EPUB, από τα 👥 Πρόσωπα &amp; όροι του Book Insights, όπως τα γνωρίζει ο αναγνώστης όταν πρωτοεμφανίζονται.</li>
           <li><strong>💾 Αντίγραφο ασφαλείας</strong> (στο Ιστορικό): όλα τα βιβλία σας σε ένα ZIP, για φύλαξη ή για μεταφορά σε άλλον διακομιστή.</li>
+          <li><strong>🔎 Αναζήτηση</strong> (στο Ιστορικό): μια λέξη ή φράση σε όλα τα βιβλία σας, πρωτότυπα και μεταφράσεις· ένα αποτέλεσμα ανοίγει το βιβλίο σε εκείνη τη σελίδα.</li>
+          <li><strong>📲 Κατάλογος e-reader</strong>: πάνω από τα βιβλία φαίνονται φάκελοι όταν έχουν κάτι: <strong>Σειρές</strong>, <strong>Διαβάζω τώρα</strong> και, σε βιβλιοθήκη με πάνω από 30 βιβλία, <strong>Πρόσφατα</strong>.</li>
         </ul>
 
         <h3>💬 Συχνές ερωτήσεις</h3>
         <div class="help-faq">
+          <details>
+            <summary>Πώς ρωτάω το βιβλίο χωρίς να μάθω τη συνέχεια;</summary>
+            <p>Στο <strong>💬 Ρωτήστε το βιβλίο</strong> τσεκάρετε <strong>🛡️ Χωρίς spoilers</strong> και γράφετε ως ποια σελίδα (σε EPUB: κεφάλαιο) έχετε διαβάσει. Στο AI στέλνονται μόνο αυτές οι σελίδες, οπότε δεν μπορεί να αποκαλύψει κάτι από τη συνέχεια. Αν το βιβλίο συγχρονίζεται με το KOReader ή το Readest, η σελίδα συμπληρώνεται μόνη της από τη θέση σας. Το ίδιο κάνουν τα <strong>👥 Πρόσωπα ως εκεί</strong>, οι <strong>🕸️ Σχέσεις ως εκεί</strong> και η <strong>🧭 Ανακεφαλαίωση</strong>.</p>
+          </details>
+          <details>
+            <summary>Πώς βρίσκω μια λέξη ή φράση σε όλα τα βιβλία μου;</summary>
+            <p>Στο Ιστορικό πατήστε <strong>🔎 Αναζήτηση</strong>. Ψάχνει στα πρωτότυπα και στις μεταφράσεις, χωρίς τόνους και κεφαλαία· μια λέξη βρίσκει και τις μεγαλύτερες μορφές της (φάρ → φάρος, φάρου) και μια φράση σε εισαγωγικά βρίσκεται ακριβώς. Την πρώτη φορά τα βιβλία μπαίνουν στο ευρετήριο, ένα ένα, και τα αποτελέσματα συμπληρώνονται μόλις τελειώσει. Τα κόμικ δεν περιλαμβάνονται, γιατί το κείμενό τους είναι μέσα στις εικόνες.</p>
+          </details>
           <details>
             <summary>Πώς συνεχίζω την ανάγνωση σε άλλη συσκευή;</summary>
             <p>Στο <strong>📲 Συσκευές</strong> φτιάξτε κωδικό συγχρονισμού. Στο KOReader ανοίξτε ένα βιβλίο, το μενού εργαλείων (🔧), το <strong>Progress sync</strong>, βάλτε τη διεύθυνση ως δικό σας διακομιστή και επιλέξτε <strong>Login</strong> με το όνομα χρήστη και τον κωδικό. Στο Readest βάλτε τα ίδια στο <strong>KOReader Sync</strong>. Συγχρονίζονται τα βιβλία που κατεβάσατε από το BookApp· η θέση σας φαίνεται στο Ιστορικό (📍) και στη «Η ιστορία ως τώρα».</p>
@@ -1846,8 +1911,13 @@
           <li><strong>❝ Quotes</strong>: memorable passages with their page. Any that is not in the book word for word is dropped.</li>
           <li><strong>🎓 Study guide</strong>: themes, discussion questions, a quiz and its answers.</li>
           <li><strong>🕰️ Timeline</strong>: the events in the order they happened, not the order they are told.</li>
-          <li><strong>💬 Ask the book</strong>: answers from the text only, with the pages they rest on.</li>
+          <li><strong>🕸️ Relationship map</strong>: the people as points and their relations as lines, from 👥 Characters &amp; terms. Press a person to show only their relations.</li>
+          <li><strong>🗂️ Vocabulary</strong>: the book's hard words with their meaning, the sentence each comes in and its page. When the book has a translation, the meaning is the word the translation used. <strong>⬇️ Anki (CSV)</strong> turns them into Anki cards.</li>
+          <li><strong>👥 Characters up to there</strong> and <strong>🕸️ Relations up to there</strong> (next to «The story so far»): only from what you have read up to the page you wrote, without spoilers.</li>
+          <li><strong>📚 Previously in the series</strong>: for a book in a series, a recap of the earlier books, endings included.</li>
+          <li><strong>💬 Ask the book</strong>: answers from the text only, with the pages they rest on. With <strong>🛡️ No spoilers</strong> the answer comes only from the pages up to where you have read.</li>
         </ul>
+        <p><strong>📊 The book at a glance</strong> shows as soon as a book opens, in both modes: words, reading and listening time, dialogue, the names that come back, chapter lengths and a rough level of difficulty. They are counted from the text, with no Gemini request.</p>
         <p>Every result shows on screen, downloads as PDF, DOCX or TXT, can be heard with <strong>🎧 Create audio</strong> and is kept with the book. It needs a Gemini key.</p>
         <h4>🔑 Gemini keys</h4>
         <p>AI translation uses Google Gemini. A free key is made at <strong>aistudio.google.com/apikey</strong>, and the administrator adds it under <strong>🔑 Gemini API Key</strong>. Up to 8 keys fit, and they take turns.</p>
@@ -1862,10 +1932,20 @@
           <li><strong>💡 Glossary suggestions</strong>: after each translation, the names it used are suggested, and those you wrote another way in Review &amp; Edit. They go into the Glossary only if you accept them.</li>
           <li><strong>👥 «Characters» page</strong>: at the start of the EPUB, from 👥 Characters &amp; terms in Book Insights, as the reader first meets them.</li>
           <li><strong>💾 Backup</strong> (in Session History): all your books in one ZIP, to keep them safe or to move them to another server.</li>
+          <li><strong>🔎 Search</strong> (in Session History): a word or phrase in all your books, originals and translations; a result opens the book at that page.</li>
+          <li><strong>📲 E-reader catalogue</strong>: above the books, folders show when they hold something: <strong>Series</strong>, <strong>Reading now</strong> and, in a library of more than 30 books, <strong>Recent</strong>.</li>
         </ul>
 
         <h3>💬 Frequently asked questions</h3>
         <div class="help-faq">
+          <details>
+            <summary>How do I ask the book without learning what comes next?</summary>
+            <p>In <strong>💬 Ask the book</strong>, tick <strong>🛡️ No spoilers</strong> and write the page (in an EPUB: chapter) you have read up to. Only those pages are sent to the AI, so it cannot give away anything that follows. When the book syncs with KOReader or Readest, the page is filled in from your position. <strong>👥 Characters up to there</strong>, <strong>🕸️ Relations up to there</strong> and <strong>🧭 Recap</strong> work the same way.</p>
+          </details>
+          <details>
+            <summary>How do I find a word or phrase in all my books?</summary>
+            <p>In Session History, press <strong>🔎 Search</strong>. It looks in the originals and the translations, accents and capitals aside; a word also finds its longer forms (light → lights, lighthouse) and a phrase in quotes is found exactly. The first time, the books are indexed one by one, and the results fill in when that is done. Comics are not included, because their text is part of the pictures.</p>
+          </details>
           <details>
             <summary>How do I carry on reading on another device?</summary>
             <p>In <strong>📲 Devices</strong>, make a sync password. In KOReader open a book, the tools menu (🔧), then <strong>Progress sync → Custom sync server</strong>, enter the address and choose <strong>Login</strong> with the user name and the password. In Readest enter the same under <strong>KOReader Sync</strong>. The books you downloaded from BookApp are synced; your position shows in Session History (📍) and in «The story so far».</p>
@@ -2014,9 +2094,9 @@
   <button type="button" class="btn-sm btn-outline" onclick="hideFileReady()" aria-label="Κλείσιμο">✖</button>
 </div>
 
-<script src="app.js?v=2.24.0"></script>
-<script src="insights.js?v=2.17.0"></script>
-<script src="library.js?v=1.0.0"></script>
+<script src="app.js?v=2.25.0"></script>
+<script src="insights.js?v=2.18.0"></script>
+<script src="library.js?v=1.1.0"></script>
 <script src="pairing.js?v=2.9.0"></script>
 <script src="auth.js?v=1.0.1"></script>
 </body>

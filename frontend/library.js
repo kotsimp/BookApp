@@ -401,6 +401,8 @@ async function refreshInsightsLibrary(jobId) {
       const where = data.until ? (data.unit === 'chapter' ? ` (κεφάλαιο ${data.until})` : ` (σελίδα ${data.until})`) : '';
       if (note) note.textContent = `📍 Έχετε διαβάσει ${pct}%${where}.`;
       if (btn) btn.style.display = data.until ? '' : 'none';
+      const askUntil = document.getElementById('ins-ask-until');  // 🛡️ questions without spoilers: up to there
+      if (askUntil && data.until) askUntil.value = String(data.until);
     }
   } catch (_) {}
   try {
@@ -655,4 +657,129 @@ async function startRestore() {
     _backupIdle();
     setDevicesStatus('restore-status', `❌ ${e.message}`);
   }
+}
+
+// ── 🔎 Search in every book (GET /api/library/search: originals and translations, accents and case aside) ──
+
+const searchState = { timer: null, query: '', results: [], words: [], phrases: [], pending: false };
+
+function openSearchModal() {
+  const modal = document.getElementById('search-modal');
+  if (!modal) return;
+  modal.style.display = 'flex';
+  const input = document.getElementById('search-input');
+  if (input && typeof input.focus === 'function') input.focus();
+  refreshSearchIndex();
+}
+
+function closeSearchModal() {
+  const modal = document.getElementById('search-modal');
+  if (modal) modal.style.display = 'none';
+  clearTimeout(searchState.timer);
+  searchState.timer = null;
+}
+
+function _searchIndexNote(index) {
+  if (!index) return '';
+  if (index.active || index.waiting) {
+    return `⏳ Ευρετήριο: ${Number(index.done) || 0}/${Number(index.total) || Number(index.waiting) || 0} βιβλία· τα αποτελέσματα συμπληρώνονται μόλις τελειώσει.`;
+  }
+  return '';
+}
+
+// While books are being indexed, the status is looked at every 2 seconds; at the end the search runs again
+async function refreshSearchIndex() {
+  clearTimeout(searchState.timer);
+  try {
+    const res = await fetch(`${API}/library/search/status`);
+    if (!res.ok) return;
+    const index = await res.json();
+    const status = document.getElementById('search-status');
+    const busy = index.active || index.waiting;
+    if (status && (busy || !searchState.query)) status.textContent = _searchIndexNote(index);
+    const modal = document.getElementById('search-modal');
+    if (busy && modal && modal.style.display !== 'none') {
+      searchState.timer = setTimeout(() => refreshSearchIndex(), 2000);
+    } else if (!busy && searchState.pending) {
+      searchState.pending = false;
+      if (searchState.query) runLibrarySearch(searchState.query);
+    }
+  } catch (_) {}
+}
+
+async function runLibrarySearch(again) {
+  const input = document.getElementById('search-input');
+  const query = (typeof again === 'string' ? again : (input?.value || '')).trim();
+  const status = document.getElementById('search-status');
+  if (query.length < 2) {
+    if (status) status.textContent = 'Γράψτε τουλάχιστον 2 χαρακτήρες.';
+    return;
+  }
+  searchState.query = query;
+  const btn = document.getElementById('search-btn');
+  if (btn) btn.disabled = true;
+  if (status) status.textContent = '🔎 Αναζήτηση…';
+  try {
+    const res = await fetch(`${API}/library/search?q=${encodeURIComponent(query)}&limit=60`);
+    if (!res.ok) throw new Error(await parseApiError(res, 'Η αναζήτηση απέτυχε'));
+    const data = await res.json();
+    if (searchState.query !== query) return;  // a newer search was asked meanwhile
+    renderSearchResults(data);
+    const busy = data.index && (data.index.active || data.index.waiting);
+    searchState.pending = Boolean(busy);
+    if (busy) refreshSearchIndex();
+  } catch (err) {
+    if (status) status.textContent = `❌ ${err.message || err}`;
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function _searchSnippet(parts) {
+  return (Array.isArray(parts) ? parts : []).map(([text, mark]) => (
+    mark ? `<mark>${escHtml(text)}</mark>` : escHtml(text))).join('');
+}
+
+function renderSearchResults(data) {
+  const box = document.getElementById('search-results');
+  const status = document.getElementById('search-status');
+  searchState.results = Array.isArray(data.results) ? data.results : [];
+  searchState.words = data.words || [];
+  searchState.phrases = data.phrases || [];
+  const books = Array.isArray(data.books) ? data.books : [];
+  const note = _searchIndexNote(data.index);
+  if (status) {
+    const total = Number(data.total) || 0;
+    const pages = total === 1 ? '1 σελίδα' : `${total} σελίδες`;
+    const found = searchState.results.length
+      ? `${pages} σε ${books.length === 1 ? '1 βιβλίο' : `${books.length} βιβλία`}.`
+      : 'Δεν βρέθηκε τίποτα.';
+    const shown = searchState.results.length < (Number(data.total) || 0) ? ` Εμφανίζονται οι ${searchState.results.length} πιο σχετικές.` : '';
+    status.textContent = found + shown + (note ? ` ${note}` : '');
+  }
+  if (!box) return;
+  const order = new Map(books.map((b, i) => [b.job_id, i]));
+  const groups = new Map();
+  searchState.results.forEach((r, i) => {
+    if (!groups.has(r.job_id)) groups.set(r.job_id, []);
+    groups.get(r.job_id).push([r, i]);
+  });
+  const sorted = [...groups.entries()].sort((a, b) => (order.get(a[0]) ?? 0) - (order.get(b[0]) ?? 0));
+  box.innerHTML = sorted.map(([jobId, rows]) => {
+    const book = books.find((b) => b.job_id === jobId) || {};
+    const head = `<div class="search-book"><span translate="no">${escHtml(rows[0][0].title || book.title || '')}</span> `
+      + `<span class="sample-hint">${(Number(book.pages) || rows.length) === 1 ? '· 1 σελίδα' : `· ${Number(book.pages) || rows.length} σελίδες`}</span></div>`;
+    return head + rows.map(([r, i]) => (
+      `<button type="button" class="search-hit" onclick="openSearchResult(${i})">`
+      + `<span class="search-hit-where">${r.kind === 'translation' ? 'Μετάφραση' : 'Πρωτότυπο'} · σ. ${Number(r.page) || 0}</span>`
+      + `<span class="search-hit-text" translate="no">${_searchSnippet(r.snippet)}</span></button>`)).join('');
+  }).join('');
+}
+
+function openSearchResult(index) {
+  const r = searchState.results[index];
+  if (!r) return;
+  closeSearchModal();
+  openReaderModal(r.job_id, { page: Number(r.page) || 0, kind: r.kind, title: r.title,
+    words: searchState.words, phrases: searchState.phrases });
 }

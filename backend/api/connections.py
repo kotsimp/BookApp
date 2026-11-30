@@ -4,6 +4,10 @@ connections.py - The link to the user's reading devices.
 /api/connections...  the 📲 Devices window (signed in): the e-reader catalogue link.
 /opds/<token>/...    the e-reader catalogue (OPDS 1.2): finished translations for reading apps (KOReader, Moon+ Reader,
                      Librera, Panels…). The secret token in the path is the pass, since these apps cannot sign in.
+                     Its first page lists every book, newest first, as it always has. Above them, folders appear when
+                     they hold something: Series (each series' books in their order), Reading now (the books the
+                     reading apps synced a position for, last read first) and, in a library of more than 30 books,
+                     Recent (the books finished or changed most recently).
 """
 
 import asyncio
@@ -26,7 +30,11 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 FEED_TYPE = "application/atom+xml;profile=opds-catalog;kind=acquisition"
+NAV_TYPE = "application/atom+xml;profile=opds-catalog;kind=navigation"
 MAX_ENTRIES = 300
+RECENT_FROM = 30    # the Recent folder shows in a catalogue of more books than this...
+RECENT_BOOKS = 30   # ...with this many
+FINISHED = 0.98     # a book read this far is no longer "reading now"
 # what each kind of book offers: (link name, media type, title)
 BOOK_FORMATS = (("epub", "application/epub+zip", "EPUB"), ("pdf", "application/pdf", "PDF"),
                 ("bilingual-epub", "application/epub+zip", "Δίγλωσσο EPUB · Bilingual EPUB"))
@@ -144,13 +152,16 @@ def _file_name(job, kind: str) -> str:
     return f"{stem}{'_bilingual' if kind == 'bilingual-epub' else ''}.{EXTENSIONS[kind]}"
 
 
-def _entry(job, base: str) -> str:
+def _entry(job, base: str, prefix: str = "", note: str = "") -> str:
+    """A book of the catalogue. `prefix` goes before its title (its number in a series), `note` before its
+    description (how far it has been read)."""
     from backend.bilingual import _lang_code
-    title = Path(job.file_name or "Book").stem
+    title = prefix + Path(job.file_name or "Book").stem
     sample = getattr(job, "sample_range", None)
     if sample:
         title += f" · δείγμα / sample {sample[0]}–{sample[1]}"
     langs = f"{(job.source_lang or '').title()} → {(job.target_lang or '').title()}"
+    description = _blurb(job) or langs
     parts = [
         "<entry>",
         f"<title>{escape(title)}</title>",
@@ -158,7 +169,7 @@ def _entry(job, base: str) -> str:
         f"<updated>{_iso(job.updated_at)}</updated>",
         "<author><name>BookApp</name></author>",
         f"<dc:language>{_lang_code(job.target_lang)}</dc:language>",
-        f"<content type=\"text\">{escape(_blurb(job) or langs)}</content>",
+        f"<content type=\"text\">{escape(f'{note} · {description}' if note else description)}</content>",
     ]
     cover_known = (OUTPUT_DIR / job.job_id / "cover_image.jpg").is_file() or (job.file_type or "") in ("pdf", "epub")
     if cover_known:
@@ -233,7 +244,124 @@ def _feed(token: str, own) -> str:
         f'<link rel="self" href={quoteattr(base)} type="{FEED_TYPE}"/>'
         f'<link rel="start" href={quoteattr(base)} type="{FEED_TYPE}"/>'
     )
-    return head + "".join(_entry(j, base) for j in jobs) + "</feed>"
+    folders = _folders(token, jobs, feed_id, updated)
+    return head + "".join(folders) + "".join(_entry(j, base) for j in jobs) + "</feed>"
+
+
+# ---- the folders above the books: series, reading now, recent ----
+
+def _token_owner(token: str) -> str:
+    from backend.connections import owner_for_opds_token
+    return owner_for_opds_token(token) or ""
+
+
+def _series_of(token: str, jobs) -> list:
+    """[(series id, name, [its catalogue books in their order])] of the token's user, series with no book left out."""
+    from backend import series
+    by_id = {j.job_id: j for j in jobs}
+    found = []
+    for s in series.list_series(_token_owner(token)):
+        books = [by_id[b] for b in s["books"] if b in by_id]
+        if books:
+            found.append((s["id"], s["name"], books))
+    return found
+
+
+def _reading_now(token: str, jobs) -> list:
+    """[(job, percentage)] of the books the reading apps synced a position for (not finished), last read first."""
+    from backend.reading_sync import book_positions
+    positions = book_positions(_token_owner(token))
+    found = []
+    for job in jobs:
+        pos = positions.get(job.job_id)
+        try:
+            pct = float((pos or {}).get("percentage") or 0)
+        except (TypeError, ValueError):
+            continue
+        if pos and 0 < pct < FINISHED:
+            found.append((job, pct, pos.get("timestamp") or 0))
+    found.sort(key=lambda x: x[2], reverse=True)
+    return [(job, pct) for job, pct, _ in found]
+
+
+def _folder(feed_id: str, key: str, title: str, note: str, href: str, kind: str, updated: str) -> str:
+    return ("<entry>"
+            f"<title>{escape(title)}</title><id>urn:bookapp:{feed_id}:{key}</id><updated>{updated}</updated>"
+            f"<content type=\"text\">{escape(note)}</content>"
+            f'<link rel="subsection" href={quoteattr(href)} type="{kind}"/>'
+            "</entry>")
+
+
+def _folders(token: str, jobs, feed_id: str, updated: str) -> list:
+    """The folders of the first page, each only when it holds something (without them it is as it always was)."""
+    base = f"/opds/{token}/"
+    out = []
+    try:
+        found = _series_of(token, jobs)
+        if found:
+            out.append(_folder(feed_id, "series", "Σειρές · Series", f"{len(found)}", f"{base}series/", NAV_TYPE,
+                               updated))
+        reading = _reading_now(token, jobs)
+        if reading:
+            out.append(_folder(feed_id, "reading", "Διαβάζω τώρα · Reading now", f"{len(reading)}",
+                               f"{base}reading/", FEED_TYPE, updated))
+    except Exception as e:  # the books are listed whatever happens to the folders
+        logger.warning(f"E-reader catalogue: folders left out: {e}")
+    if len(jobs) > RECENT_FROM:
+        out.append(_folder(feed_id, "recent", "Πρόσφατα · Recent", f"{RECENT_BOOKS}", f"{base}recent/", FEED_TYPE,
+                           updated))
+    return out
+
+
+def _sub_feed(token: str, key: str, title: str, body: str, updated: str, kind: str = FEED_TYPE) -> str:
+    base = f"/opds/{token}/"
+    feed_id = hashlib.sha256(token.encode("utf-8")).hexdigest()[:24]
+    here = f"{base}{key}/"
+    return ('<?xml version="1.0" encoding="UTF-8"?>\n'
+            '<feed xmlns="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/terms/" '
+            'xmlns:opds="http://opds-spec.org/2010/catalog">'
+            f"<id>urn:bookapp:{feed_id}:{escape(key)}</id><title>{escape(title)}</title><updated>{updated}</updated>"
+            "<author><name>BookApp</name></author>"
+            f'<link rel="self" href={quoteattr(here)} type="{kind}"/>'
+            f'<link rel="start" href={quoteattr(base)} type="{FEED_TYPE}"/>'
+            f'<link rel="up" href={quoteattr(base)} type="{FEED_TYPE}"/>'
+            + body + "</feed>")
+
+
+def _series_feed(token: str, own) -> str:
+    jobs = _catalogue_jobs(own)
+    feed_id = hashlib.sha256(token.encode("utf-8")).hexdigest()[:24]
+    found = _series_of(token, jobs)
+    entries = []
+    for sid, name, books in found:
+        updated = _iso(max(b.updated_at for b in books))
+        entries.append(_folder(feed_id, f"series:{sid}", name, f"{len(books)}", f"/opds/{token}/series/{sid}/",
+                               FEED_TYPE, updated))
+    updated = _iso(max((b.updated_at for _, _, books in found for b in books), default=0))
+    return _sub_feed(token, "series", "Σειρές · Series", "".join(entries), updated, NAV_TYPE)
+
+
+def _one_series_feed(token: str, own, series_id: str) -> Optional[str]:
+    jobs = _catalogue_jobs(own)
+    match = next(((name, books) for sid, name, books in _series_of(token, jobs) if sid == series_id), None)
+    if match is None:
+        return None
+    name, books = match
+    body = "".join(_entry(b, f"/opds/{token}/", prefix=f"{i}. ") for i, b in enumerate(books, 1))
+    return _sub_feed(token, f"series/{series_id}", name, body, _iso(max(b.updated_at for b in books)))
+
+
+def _reading_feed(token: str, own) -> str:
+    reading = _reading_now(token, _catalogue_jobs(own))
+    body = "".join(_entry(job, f"/opds/{token}/", note=f"{round(pct * 100)}%") for job, pct in reading)
+    return _sub_feed(token, "reading", "Διαβάζω τώρα · Reading now", body,
+                     _iso(max((j.updated_at for j, _ in reading), default=0)))
+
+
+def _recent_feed(token: str, own) -> str:
+    jobs = sorted(_catalogue_jobs(own), key=lambda j: j.updated_at or 0, reverse=True)[:RECENT_BOOKS]
+    body = "".join(_entry(job, f"/opds/{token}/") for job in jobs)
+    return _sub_feed(token, "recent", "Πρόσφατα · Recent", body, _iso(max((j.updated_at for j in jobs), default=0)))
 
 
 # Every catalogue path answers HEAD as well: a reading app may check a link before it downloads it, and a refused HEAD
@@ -254,6 +382,46 @@ async def opds_catalogue(token: str):
     if todo:
         asyncio.ensure_future(_prepare_comics(todo))
     return Response(content=body, media_type=FEED_TYPE)
+
+
+async def _catalogue_page(token: str, make, media: str = FEED_TYPE) -> Response:
+    """A page of the catalogue below the first one (404 for a wrong token, or for a series that is not there)."""
+    from backend.request_context import reset_current_user
+    ctx, own = _catalogue_user(token)
+    try:
+        body = await asyncio.to_thread(make, own)
+    finally:
+        reset_current_user(ctx)
+    if body is None:
+        raise HTTPException(404, "Not found.")
+    return Response(content=body, media_type=media)
+
+
+@router.api_route("/opds/{token}/series", methods=_GET_HEAD)
+@router.api_route("/opds/{token}/series/", methods=_GET_HEAD)
+async def opds_series(token: str):
+    return await _catalogue_page(token, lambda own: _series_feed(token, own), NAV_TYPE)
+
+
+@router.api_route("/opds/{token}/series/{series_id}", methods=_GET_HEAD)
+@router.api_route("/opds/{token}/series/{series_id}/", methods=_GET_HEAD)
+async def opds_one_series(token: str, series_id: str):
+    from backend.series import valid_id
+    if not valid_id(series_id):
+        raise HTTPException(404, "Not found.")
+    return await _catalogue_page(token, lambda own: _one_series_feed(token, own, series_id))
+
+
+@router.api_route("/opds/{token}/reading", methods=_GET_HEAD)
+@router.api_route("/opds/{token}/reading/", methods=_GET_HEAD)
+async def opds_reading(token: str):
+    return await _catalogue_page(token, lambda own: _reading_feed(token, own))
+
+
+@router.api_route("/opds/{token}/recent", methods=_GET_HEAD)
+@router.api_route("/opds/{token}/recent/", methods=_GET_HEAD)
+async def opds_recent(token: str):
+    return await _catalogue_page(token, lambda own: _recent_feed(token, own))
 
 
 @router.api_route("/opds/{token}/book/{job_id}/{kind}/{filename}", methods=_GET_HEAD)

@@ -9,7 +9,15 @@ insights_more.py - More Book Insights, next to the summaries and synopses of boo
 * quotes       - memorable passages, each checked word for word against the book, with its page
 * study_guide  - themes, discussion questions, a quiz and its answers
 * timeline     - the main events in the order they happen in the story, with their pages
-* ask_book     - a question answered from the book, with the pages it rests on
+* ask_book     - a question answered from the book, with the pages it rests on (or only from the pages up to the
+                 reader's page: nothing from what follows)
+* characters_so_far - the people and terms as the reader knows them at a page: written only from the pages up to there
+* relations    - the links between the people of a characters list (the whole book's, or the one up to a page), for a
+                 map of who is related to whom
+* vocabulary   - the hard words of the book with their meaning (the words of the book's own translation where it has
+                 one), the sentence each comes in and its page; downloads as a CSV file for Anki
+* series_recap - "previously in the series": the earlier books of the book's series, from what Book Insights keeps for
+                 them (a synopsis is made for a book that has none)
 
 Built on book_insights: the same Gemini access (key pool, cache), notes for long books, Greek proofreading, records in
 the job's insights/ folder, PDF/DOCX/TXT export and narration.
@@ -57,15 +65,22 @@ EXTRA_TYPES: Dict[str, Dict[str, str]] = {
     "quotes": {"kind": "quotes"},
     "study_guide": {"kind": "study"},
     "timeline": {"kind": "timeline"},
+    "characters_so_far": {"kind": "characters"},  # up to `until`: kept apart from the whole book's list
+    "relations": {"kind": "relations"},
+    "vocabulary": {"kind": "vocabulary"},
+    "series_recap": {"kind": "series"},  # made by generate_series_recap, from the earlier books of the series
 }
+UNTIL_TYPES = ("recap", "characters_so_far")  # written only from the pages up to `until`
 
 LABELS = {
     "greek": {"characters": "Πρόσωπα & όροι", "chapter_summaries": "Περίληψη ανά κεφάλαιο", "chapter": "Κεφάλαιο",
               "recap": "Η ιστορία ως τώρα", "blurb": "Οπισθόφυλλο", "quotes": "Αξιομνημόνευτα αποσπάσματα",
-              "study_guide": "Οδηγός μελέτης", "timeline": "Χρονολόγιο"},
+              "study_guide": "Οδηγός μελέτης", "timeline": "Χρονολόγιο", "characters_so_far": "Πρόσωπα ως τώρα",
+              "relations": "Χάρτης σχέσεων", "vocabulary": "Λεξιλόγιο", "series_recap": "Τα προηγούμενα της σειράς"},
     "english": {"characters": "Characters & terms", "chapter_summaries": "Chapter by chapter", "chapter": "Chapter",
                 "recap": "The story so far", "blurb": "Back-cover blurb", "quotes": "Memorable quotes",
-                "study_guide": "Study guide", "timeline": "Timeline"},
+                "study_guide": "Study guide", "timeline": "Timeline", "characters_so_far": "Characters so far",
+                "relations": "Relationship map", "vocabulary": "Vocabulary", "series_recap": "Previously in the series"},
 }
 # headings and page labels in each output language ("other" = the book's own language: English labels)
 WORDS = {
@@ -266,6 +281,8 @@ class _Ctx:
     outline: List[Tuple[str, int]] = field(default_factory=list)  # a PDF's bookmarks (chapter by chapter)
     chapter: Optional[int] = None  # one chapter: its number in detect_chapters
     warnings: List[str] = field(default_factory=list)
+    translation: Dict[int, str] = field(default_factory=dict)  # vocabulary: the book's translation, page by page
+    base: Optional[Dict[str, Any]] = None  # relations: the characters record the map is drawn from
 
     def step(self, pct: int, text: str) -> None:
         if self.progress:
@@ -411,7 +428,60 @@ def story_pages(pages: List[Tuple[int, str]], unit: str,
     return [(n, "\n".join(ln for ln in t.split("\n") if not is_attribution(ln))) for n, t in kept]
 
 
-def _fold_short_names(store: Dict[str, Dict[str, Any]], key: str, out_key: str, text_keys: Tuple[str, ...]) -> None:
+def _in_language(text: str, lang: str) -> bool:
+    if lang == "greek":  # names left in Latin letters do not count: they are written in Greek afterwards
+        return _greek_share(re.sub(r"(?<!\w)[A-Z][A-Za-z'’\-]*", " ", text)) >= 0.6
+    if lang == "english":
+        return _greek_share(text) <= 0.2
+    return True
+
+
+def _better(new: str, old: str, lang: Optional[str]) -> bool:
+    """Whether a description replaces the one kept: one in the output language wins over one in another language
+    (a weaker model answers a section in English at times: live finding, Blindsight up to page 40), else the
+    fuller one."""
+    if not new:
+        return False
+    if lang and old and _in_language(new, lang) != _in_language(old, lang):
+        return _in_language(new, lang)
+    return len(new) > len(old)
+
+
+_LATIN_WORD_RE = re.compile(r"(?<![\w'’])([A-Za-z][A-Za-z'’\-]*)(?![\w])")
+_GREEK_WORD_RE = re.compile(r"[Ͱ-Ͽἀ-῿'’\-.]+")
+
+
+def _greek_spellings(entries: List[Dict[str, Any]]) -> Dict[str, str]:
+    """{a Latin word of a name: its Greek form} from the list's own pairs ("Isaac Szpindel" / "Αϊζάκ Σπίντελ"),
+    word by word where both have as many words. People only: a term is translated, and its words need not line up
+    ("Mission Control" / "Κέντρο Ελέγχου")."""
+    found: Dict[str, str] = {}
+    for e in entries:
+        if "name" not in e:
+            continue
+        pairs = [(e.get("name"), e.get("name_out"))] + \
+                [tuple(a) for a in e.get("aka") or [] if len(a) == 2]
+        for src, dst in pairs:
+            src_words, dst_words = str(src or "").split(), str(dst or "").split()
+            if not src_words or len(src_words) != len(dst_words):
+                continue
+            for a, b in zip(src_words, dst_words):
+                # only a word wholly in Greek letters: a model once wrote "Τζิม" with Thai look-alikes (live finding)
+                if _LATIN_WORD_RE.fullmatch(a) and _GREEK_WORD_RE.fullmatch(unicodedata.normalize("NFC", b)):
+                    found.setdefault(a.casefold(), b)
+    return found
+
+
+def _greek_names(text: str, spellings: Dict[str, str]) -> str:
+    """The names a Greek description left in Latin letters ("Γιος του Jim Moore"), in the list's Greek spelling
+    ("Γιος του Τζιμ Μουρ"). A description that is not Greek stays as it is (its language check decides)."""
+    if not text or not spellings or not _in_language(text, "greek"):  # the names aside, it must be Greek
+        return text
+    return _LATIN_WORD_RE.sub(lambda m: spellings.get(m.group(1).casefold(), m.group(1)), text)
+
+
+def _fold_short_names(store: Dict[str, Dict[str, Any]], key: str, out_key: str, text_keys: Tuple[str, ...],
+                      lang: Optional[str] = None) -> None:
     """A short form ("Szpindel", "Isaac", "Major") goes into the one fullest name that holds all its words ("Isaac
     Szpindel", "Major Amanda Bates"); with two such names ("John" of "John Smith" and "John Doe") it stays. The
     short forms are kept as `aka` [(name, its spelling in the output language)], for the Glossary."""
@@ -426,8 +496,8 @@ def _fold_short_names(store: Dict[str, Dict[str, Any]], key: str, out_key: str, 
         full["aka"] += short.pop("aka", [])
         full[out_key] = full[out_key] or ""
         full["intro"] = full.get("intro") or short.get("intro") or ""
-        for t in text_keys:  # the fullest description wins
-            if len(short[t]) > len(full[t]):
+        for t in text_keys:  # the fullest description wins (one in the output language first)
+            if _better(short[t], full[t], lang):
                 full[t] = short[t]
         words.pop(k)
 
@@ -453,9 +523,9 @@ async def _characters(ctx: _Ctx) -> Tuple[str, Dict[str, Any]]:
                     continue
                 entry = store.setdefault(source.casefold(), {key: source, out_key: "", **{k: "" for k in text_keys}})
                 entry[out_key] = entry[out_key] or str(item.get(out_key) or "").strip()
-                for k in text_keys:  # the fullest description wins
+                for k in text_keys:  # the fullest description wins (one in the output language first)
                     value = str(item.get(k) or "").strip()
-                    if len(value) > len(entry[k]):
+                    if _better(value, entry[k], ctx.lang):
                         entry[k] = value
                 if not entry.get("intro"):  # as the reader first meets them (the EPUB's Characters page)
                     entry["intro"] = str(item.get(text_keys[0]) or "").strip()
@@ -463,7 +533,7 @@ async def _characters(ctx: _Ctx) -> Tuple[str, Dict[str, Any]]:
         del people[name]
     for store, key, out_key, text_keys in ((people, "name", "name_out", ("role", "relations")),
                                            (terms, "term", "term_out", ("definition",))):
-        _fold_short_names(store, key, out_key, text_keys)
+        _fold_short_names(store, key, out_key, text_keys, ctx.lang)
     folded = _fold("\n\n".join(t for _, t in pages))  # named in the work itself, not only in its front or back matter
     kept_people, kept_terms = [], []
     for store, kept, key, limit in ((people, kept_people, "name", MAX_PEOPLE), (terms, kept_terms, "term", MAX_TERMS)):
@@ -488,6 +558,12 @@ async def _characters(ctx: _Ctx) -> Tuple[str, Dict[str, Any]]:
         return _greek_share(text)
 
     entries = kept_people + kept_terms
+    if ctx.lang == "greek":  # names a Greek description left in Latin letters, in the list's own Greek spelling
+        spellings = _greek_spellings(entries)
+        for item in entries:
+            for k in ("role", "relations", "definition", "intro"):
+                if item.get(k):
+                    item[k] = _greek_names(item[k], spellings)
     if language_problems(own(entries), ctx.lang):
         # Descriptions in the wrong language or with names in Latin script (a weaker model, at times) are left out,
         # worst first, until the rest pass; the names stay. A list rejected as a whole would be rejected again on
@@ -996,9 +1072,236 @@ async def _timeline(ctx: _Ctx) -> Tuple[str, Dict[str, Any]]:
     return "\n".join(rows), {"events": ordered}
 
 
+# ---- vocabulary ----
+
+VOCAB_SECTION_CHARS = 24_000  # the original's share of one request when its translation goes with it
+MAX_WORDS = 200
+_BOOK_LANGUAGE = {"english": "English", "greek": "Greek"}
+
+_VOCAB_TASK = (
+    "TASK: from THIS PART of the book, choose up to 12 words or short expressions (idioms, phrasal verbs) that a "
+    "learner of {book} at an intermediate level (B1-B2) is unlikely to know: rare, literary, idiomatic or specialised "
+    "words. Leave out names of people and places and everyday words. For each give \"word\": exactly as written in "
+    "the text; \"lemma\": its dictionary form; \"meaning\": what it means here, in the output language (when the "
+    "output language is the book's own, a short definition){translation}; \"page\": the [[N]] number of its page.\n"
+    "Return ONLY a JSON object: {{\"words\": [{{\"word\": \"...\", \"lemma\": \"...\", \"meaning\": \"...\", "
+    "\"page\": N}}]}}. No other text."
+)
+_VOCAB_TRANSLATION = (
+    ". The text between <TRANSLATION> tags is the book's own translation of these pages: when it renders the word, "
+    "give as its meaning the word or words that translation uses"
+)
+
+
+def translation_pages(path: Optional[str]) -> Dict[int, str]:
+    """{page: text} of a translation file (its === PAGE N === markers), {} without one."""
+    p = Path(path or "")
+    if not path or not p.is_file():
+        return {}
+    from backend.bilingual import split_pages
+    return {n: t.strip() for n, t in split_pages(p.read_text(encoding="utf-8", errors="replace"))
+            if n is not None and t.strip()}
+
+
+def _word_re(word: str) -> Optional["re.Pattern"]:
+    f = _fold(word).strip("\"'.,;:!?«»“”()")
+    return re.compile(rf"(?<!\w){re.escape(f)}(?!\w)") if len(f) >= 2 else None
+
+
+def sentence_with(word: str, text: str, limit: int = 300) -> str:
+    """The sentence of `text` the word is in (shortened to `limit` characters around it), '' when it is not there."""
+    rx = _word_re(word)
+    if rx is None:
+        return ""
+    for sentence in re.split(r"(?<=[.!?;…])\s+|\n+", text or ""):
+        s = " ".join(sentence.split())
+        m = rx.search(_fold(s))
+        if not m:
+            continue
+        if len(s) <= limit:
+            return s
+        start = max(0, min(m.start() - limit // 3, len(s) - limit))
+        cut = s[start:start + limit]
+        cut = cut[cut.find(" ") + 1:] if start else cut  # whole words at both ends
+        return ("…" if start else "") + cut.rsplit(" ", 1)[0] + "…"
+    return ""
+
+
+def _plain(s: str) -> str:
+    return _strip_accents(_fold(s)).strip(" .()\"'«»“”")
+
+
+def in_translation(meaning: str, page_text: str) -> bool:
+    """Whether a meaning is a word the translation of the page uses (any of its comma-separated forms, accents aside)."""
+    plain_page = _strip_accents(_fold(page_text))
+    for part in re.split(r"[,;/]|\s(?:ή|or)\s", meaning or ""):
+        part = _plain(part)
+        if len(part) >= 3 and re.search(rf"(?<!\w){re.escape(part)}(?!\w)", plain_page):
+            return True
+    return False
+
+
+async def _vocabulary(ctx: _Ctx) -> Tuple[str, Dict[str, Any]]:
+    sections = page_sections(ctx.pages, VOCAB_SECTION_CHARS if ctx.translation else SECTION_CHARS)
+    book = _BOOK_LANGUAGE.get(ctx.src_lang or "", "the book's language")
+    task = _VOCAB_TASK.format(book=book, translation=_VOCAB_TRANSLATION if ctx.translation else "")
+
+    def content(sec: List[Tuple[int, str]]) -> str:
+        text = marked(sec)
+        given = [(n, ctx.translation[n]) for n, _ in sec if n in ctx.translation]
+        return text + (f"\n\n<TRANSLATION>\n{marked(given)}\n</TRANSLATION>" if given else "")
+
+    answers = await _each(ctx, sections, lambda sec: _json_call(ctx, content(sec), ctx.head() + task),
+                          "Λεξιλόγιο: ενότητα {}/{}…", 10, 75, skip_rejected=True)
+    folded = {n: _fold(t) for n, t in ctx.pages}
+    text_of = dict(ctx.pages)
+    found: List[Dict[str, Any]] = []
+    seen: set = set()
+    rejected = off_language = 0
+    for sec, data in zip(sections, answers):  # in the book's order
+        if data is None:
+            continue
+        numbers = [n for n, _ in sec]
+        for item in data.get("words") or []:
+            if not isinstance(item, dict):
+                continue
+            word = str(item.get("word") or "").strip().strip("\"'«»“”")
+            lemma = str(item.get("lemma") or "").strip().strip("\"'«»“”")
+            meaning = " ".join(str(item.get("meaning") or "").split())
+            rx = _word_re(word)
+            if not word or not meaning or len(word) > 60 or rx is None:
+                continue
+            try:
+                cited = int(item.get("page"))
+            except (TypeError, ValueError):
+                cited = None
+            order = ([cited] if cited in numbers else []) + [n for n in numbers if n != cited]
+            page = next((n for n in order if rx.search(folded[n])), None)
+            if page is None:  # never a word the book does not have
+                rejected += 1
+                continue
+            if word[:1].isupper() and not re.search(rf"(?<!\w){re.escape(word[:1].lower() + word[1:])}(?!\w)",
+                                                    ctx.full):
+                continue  # written only with a capital: a name
+            share = _greek_share(meaning)
+            if (ctx.lang == "greek" and share < 0.5) or (ctx.lang == "english" and share > 0.2):
+                off_language += 1
+                continue
+            key = _plain(lemma or word)
+            if key in seen:
+                continue
+            seen.add(key)
+            found.append({"word": word, "lemma": lemma if _plain(lemma) != _plain(word) else "", "meaning": meaning,
+                          "page": page, "example": sentence_with(word, text_of[page]),
+                          "in_translation": bool(ctx.translation.get(page))
+                          and in_translation(meaning, ctx.translation[page])})
+    if not found:
+        raise InsightsError("ai_output_rejected", "no words were found word for word in the book", http_status=502)
+    found.sort(key=lambda w: w["page"])
+    if len(found) > MAX_WORDS:  # spread over the whole book
+        step = len(found) / MAX_WORDS
+        found = [found[int(i * step)] for i in range(MAX_WORDS)]
+    if rejected:
+        ctx.warnings.append(f"{rejected} word(s) left out: not found in the book")
+    if off_language:
+        ctx.warnings.append(f"{off_language} meaning(s) in another language left out")
+    if ctx.translation:
+        ctx.warnings.append(f"{sum(1 for w in found if w['in_translation'])} of {len(found)} meanings are the words "
+                            f"the book's translation uses")
+    rows = []
+    for w in found:
+        head = f"**{w['word']}**" + (f" ({w['lemma']})" if w["lemma"] else "")
+        example = f" · «{w['example']}»" if w["example"] else ""
+        rows.append(f"- {head} — {w['meaning'].rstrip('.')} ({_ref(ctx.lang, ctx.unit, w['page'])}){example}")
+    return "\n".join(rows), {"words": found, "translation": bool(ctx.translation)}
+
+
+def export_vocabulary_csv(record: Dict[str, Any], job_output_dir: Path) -> Path:
+    """The vocabulary as a CSV file for Anki and other flash-card apps (UTF-8, comma-separated, no header):
+    the word (with its dictionary form), its meaning, the sentence of the book it comes in, its page."""
+    import csv
+    import io
+    words = (record.get("data") or {}).get("words") or []
+    if record.get("insight_type") != "vocabulary" or not words:
+        raise InsightsError("not_generated", http_status=404)
+    lang, unit = record.get("language") or "english", record.get("unit") or "page"
+    buf = io.StringIO()
+    out = csv.writer(buf, lineterminator="\n")
+    for w in words:
+        front = str(w.get("word") or "") + (f" ({w['lemma']})" if w.get("lemma") else "")
+        out.writerow([front, str(w.get("meaning") or ""), str(w.get("example") or ""),
+                      _ref(lang, unit, int(w["page"])) if w.get("page") else ""])
+    d = bi.insights_dir(job_output_dir)
+    base = f"{bi._safe_name(record.get('title') or 'document')}_{bi._stem('vocabulary', lang)}"
+    path = d / f"{base}.csv"
+    tmp = d / f".{base}.{time.time_ns()}.csv.part"
+    tmp.write_text(buf.getvalue(), encoding="utf-8")
+    tmp.replace(path)
+    return path
+
+
+# ---- the relationship map ----
+
+MAX_LINKS = 60
+_RELATIONS_TASK = (
+    "TASK: below are the people of a book as JSON, each with an id, who they are and their relations as the book "
+    "describes them. List the RELATIONS between these people that the descriptions state (family, love, friendship, "
+    "work, rivalry, enmity...). Return ONLY a JSON object: {\"links\": [{\"a\": id, \"b\": id, \"label\": \"the "
+    "relation in 1-4 words in the output language, as a is to b (e.g. 'sister', 'works for', 'rival')\"}]}. Only "
+    "relations the descriptions state, between two people of the list; at most 60. No other text."
+)
+
+
+async def _relations(ctx: _Ctx) -> Tuple[str, Dict[str, Any]]:
+    people = [p for p in ((ctx.base or {}).get("data") or {}).get("people") or [] if isinstance(p, dict)]
+    if len(people) < 2:
+        raise InsightsError("ai_output_rejected", "not enough people for a map", http_status=502)
+    names = [str(p.get("name_out") or p.get("name") or "").strip() for p in people]
+    listing = [{"id": i, "name": names[i], "role": str(p.get("role") or ""), "relations": str(p.get("relations") or "")}
+               for i, p in enumerate(people)]
+    ctx.step(85, "Χάρτης σχέσεων…")
+    data = await _json_call(ctx, json.dumps({"people": listing}, ensure_ascii=False), ctx.head() + _RELATIONS_TASK,
+                            temperature=0.1)
+    links: List[Dict[str, Any]] = []
+    pairs: set = set()
+    blanked = 0
+    for item in data.get("links") or []:
+        if not isinstance(item, dict):
+            continue
+        try:
+            a, b = int(item.get("a")), int(item.get("b"))
+        except (TypeError, ValueError):
+            continue
+        if a == b or not (0 <= a < len(people) and 0 <= b < len(people)) or frozenset((a, b)) in pairs:
+            continue
+        label = " ".join(str(item.get("label") or "").split())[:40]
+        share = _greek_share(label)
+        if label and ((ctx.lang == "greek" and share < 0.5) or (ctx.lang == "english" and share > 0.2)):
+            label, blanked = "", blanked + 1  # a label in another language: the link stays, without its words
+        pairs.add(frozenset((a, b)))
+        links.append({"a": a, "b": b, "label": label})
+        if len(links) >= MAX_LINKS:
+            break
+    if not links:
+        raise InsightsError("ai_output_rejected", "no relations found between the people", http_status=502)
+    if blanked:
+        ctx.warnings.append(f"{blanked} relation label(s) in another language left out")
+    degree = [0] * len(people)
+    for link in links:
+        degree[link["a"]] += 1
+        degree[link["b"]] += 1
+    nodes = [{"id": i, "name": names[i], "source": str(p.get("name") or ""), "role": str(p.get("role") or ""),
+              "first": p.get("first"), "degree": degree[i]} for i, p in enumerate(people)]
+    rows = [f"- **{names[link['a']]}** — **{names[link['b']]}**" + (f": {link['label']}" if link["label"] else "")
+            for link in links]
+    return f"## {_words(ctx.lang)['relations']}\n" + "\n".join(rows), {"nodes": nodes, "links": links,
+                                                                      "base": ctx.base.get("insight_type")}
+
+
 _GENERATORS = {
     "characters": _characters, "chapter_summaries": _chapter_summaries, "chapter": _chapter, "recap": _recap,
     "blurb": _blurb, "quotes": _quotes, "study_guide": _study_guide, "timeline": _timeline,
+    "characters_so_far": _characters, "vocabulary": _vocabulary, "relations": _relations,
 }
 
 
@@ -1025,17 +1328,19 @@ async def generate_extra(
     until: Optional[int] = None,
     session=None,
     chapter: Optional[int] = None,
+    translations: Optional[Dict[str, str]] = None,
 ) -> Dict[str, Any]:
-    """Makes, checks and stores one of the EXTRA_TYPES. Raises InsightsError. `until`: the recap's last page;
-    `chapter`: the number of the one chapter (as listed by detect_chapters)."""
+    """Makes, checks and stores one of the EXTRA_TYPES. Raises InsightsError. `until`: the last page of the recap and
+    of "characters so far" (for relations: a map of the characters up to there); `chapter`: the number of the one
+    chapter (as listed by detect_chapters); `translations`: {language: the book's translation file} (vocabulary)."""
     if insight_type == "chapter" and (chapter is None or chapter < 1):
         raise InsightsError("invalid_request", "choose a chapter")
-    if insight_type not in EXTRA_TYPES:
+    if insight_type not in EXTRA_TYPES or insight_type not in _GENERATORS:
         raise InsightsError("invalid_request", f"unknown type {insight_type}")
     pages, unit = extract_pages(file_path, file_type)
-    if insight_type == "recap":
+    if insight_type in UNTIL_TYPES or (insight_type == "relations" and until is not None):
         if not pages or until is None or until < pages[0][0]:
-            raise InsightsError("invalid_request", f"recap needs a page from {pages[0][0] if pages else 1}")
+            raise InsightsError("invalid_request", f"{insight_type} needs a page from {pages[0][0] if pages else 1}")
         pages = [p for p in pages if p[0] <= until]
     full = "\n\n".join(t for _, t in pages)
     info = bi.analyze_text(full)
@@ -1046,7 +1351,25 @@ async def generate_extra(
     if not (api_key or "").strip():
         raise InsightsError("no_api_key", http_status=401)
 
-    source_hash = bi._text_hash(f"{insight_type}|{until}|{full}" + (f"|{chapter}" if insight_type == "chapter" else ""))
+    translation: Dict[int, str] = {}
+    if insight_type == "vocabulary":  # the words of the book's own translation, in the output language
+        numbers = {n for n, _ in pages}
+        translation = {n: t for n, t in translation_pages((translations or {}).get(out_lang)).items() if n in numbers}
+    base: Optional[Dict[str, Any]] = None
+    if insight_type == "relations":  # drawn from the characters list (stored, or made now)
+        def _base_progress(pct: int, step: str) -> None:
+            if progress:
+                progress(int(pct * 0.8), step)
+        base = await generate_extra(file_path, file_type, "characters" if until is None else "characters_so_far",
+                                    language, api_key, title=title, job_output_dir=job_output_dir,
+                                    progress=_base_progress, until=until, session=session)
+    extra = ""  # what else the text is made from: nothing for the kinds before these (their stored results hold)
+    if translation:
+        extra += "|tr:" + bi._text_hash(json.dumps(sorted(translation.items()), ensure_ascii=False))
+    if base is not None:
+        extra += f"|base:{base.get('insight_type')}:{base.get('text_hash')}"
+    source_hash = bi._text_hash(f"{insight_type}|{until}|{full}" + (f"|{chapter}" if insight_type == "chapter" else "")
+                                + extra)
     if job_output_dir is not None:
         existing = bi.load_insight(job_output_dir, insight_type, out_lang)
         if (existing and existing.get("source_hash") == source_hash and existing.get("text")
@@ -1063,10 +1386,11 @@ async def generate_extra(
     ctx = _Ctx(pages=pages, unit=unit, full=full, lang=out_lang, src_lang=src_lang, api_key=api_key, session=session,
                title=title, words=info["meaningful_words"], until=until, progress=progress,
                outline=pdf_outline(file_path, file_type)
-               if insight_type in ("characters", "chapter_summaries", "chapter") else [],
-               chapter=chapter)
+               if insight_type in ("characters", "chapter_summaries", "chapter", "characters_so_far") else [],
+               chapter=chapter, translation=translation, base=base)
     try:
-        ctx.step(5, "Προετοιμασία κειμένου…")
+        if base is None:  # a map's progress went on from its characters list
+            ctx.step(5, "Προετοιμασία κειμένου…")
         text, data = await _GENERATORS[insight_type](ctx)
         text = tidy(text, out_lang, unit)
     finally:
@@ -1090,6 +1414,149 @@ async def generate_extra(
         "word_count": bi._plain_words(text),
         "warnings": ctx.warnings,
         "source_words": info["meaningful_words"],
+        "source_hash": source_hash,
+        "text_hash": bi._text_hash(text),
+        "created_at": time.time(),
+        "audio_file": None,
+    }
+    if job_output_dir is not None:
+        bi.save_insight(job_output_dir, record)
+    if progress:
+        progress(100, "Έτοιμο")
+    return record
+
+
+# ---------------------------------------------------------------------------
+# Previously in the series
+# ---------------------------------------------------------------------------
+
+# what Book Insights keeps of an earlier book, the fullest account of its whole story first
+SERIES_MATERIAL = ("extended_synopsis", "standard_synopsis", "chapter_summaries", "extended_summary", "short_summary",
+                   "one_sentence")
+SERIES_BOOK_CHARS = 30_000  # one earlier book's share of the request
+
+
+def stored_material(out_dir: Path, languages: Tuple[str, ...]) -> Optional[Tuple[str, str, str]]:
+    """(kind, language, text) of the fullest account Book Insights keeps of a book, or None."""
+    for kind in SERIES_MATERIAL:
+        for lang in languages:
+            rec = bi.load_insight(out_dir, kind, lang)
+            if rec and str(rec.get("text") or "").strip():
+                return kind, lang, rec["text"]
+    return None
+
+
+_SERIES_TASK = (
+    "TASK: write 'PREVIOUSLY IN THE SERIES' for a reader about to start book {position} of the series \"{series}\". "
+    "The source holds, in order, a faithful account of each earlier book, opened by <<BOOK n: title>>. Write "
+    "Markdown: for each earlier book a section '## ' and its title (in the output language), then one or two "
+    "paragraphs on what happens in it, its ending included; then a last section '## ' and the words 'Where things "
+    "stand' (in the output language) on where the story stands now: who is who and what is still open. Use ONLY the "
+    "source.\n"
+)
+
+
+async def generate_series_recap(
+    books: List[Dict[str, Any]],
+    language: Optional[str],
+    book_language: Optional[str],
+    api_key: str,
+    title: str = "Document",
+    series_name: str = "",
+    position: int = 2,
+    job_output_dir: Optional[Path] = None,
+    progress: Optional[Callable[[int, str], None]] = None,
+    session=None,
+) -> Dict[str, Any]:
+    """"Previously in the series" for a book: its earlier books, each {job_id, title, out_dir, file_path, file_type}
+    in order. Each comes from what Book Insights keeps of it (a synopsis first); a book with none gets a synopsis of
+    its own first (kept with it, as if made there), or a short summary when it is short. `book_language`: the
+    language of this book (the text's language when `language` is auto). Stored with this book."""
+    if not books:
+        raise InsightsError("invalid_request", "no earlier books in the series")
+    if not (api_key or "").strip():
+        raise InsightsError("no_api_key", http_status=401)
+    out_lang = resolve_language(language, book_language)
+    order = tuple(dict.fromkeys((out_lang, "greek", "english")))
+    parts: List[Tuple[Dict[str, Any], str, str]] = []  # (book, its account, where it came from)
+    skipped: List[str] = []
+    for i, book in enumerate(books):
+        def _prog(pct: int, step: str, i: int = i) -> None:
+            if progress:
+                progress(5 + int((i + pct / 100) / len(books) * 55), f"{book['title']}: {step}")
+        found = stored_material(Path(book["out_dir"]), order)
+        if found is None:
+            try:
+                text = await asyncio.to_thread(bi.extract_document_text, book.get("file_path") or "",
+                                               book.get("file_type") or "")
+                info = bi.analyze_text(text)
+                kind = "standard_synopsis" if info["can_synopsis"] else "short_summary"
+                rec = await bi.generate_insight(text, kind, out_lang if out_lang in OUTPUT_LANGUAGES else None,
+                                                api_key, title=book["title"], job_output_dir=Path(book["out_dir"]),
+                                                progress=_prog, session=session)
+                found = (kind, rec.get("language") or out_lang, rec["text"])
+            except InsightsError as e:
+                if e.code not in ("unsupported_format", "extraction_failed", "insufficient_text", "too_short"):
+                    raise
+                skipped.append(book["title"])
+                continue
+        text = found[2].strip()
+        if len(text) > SERIES_BOOK_CHARS:  # its beginning and its end
+            text = text[:SERIES_BOOK_CHARS * 6 // 10] + "\n[…]\n" + text[-SERIES_BOOK_CHARS * 4 // 10:]
+        parts.append((book, text, found[0]))
+    if not parts:
+        raise InsightsError("ai_output_rejected", "the earlier books have no text to recap", http_status=422)
+    material = "\n\n".join(f"<<BOOK {i}: {b['title']}>>\n{text}" for i, (b, text, _) in enumerate(parts, 1))
+    source_hash = bi._text_hash(f"series_recap|{out_lang}|{series_name}|{position}|"
+                                + "|".join(f"{b['job_id']}:{bi._text_hash(t)}" for b, t, _ in parts))
+    if job_output_dir is not None:
+        existing = bi.load_insight(job_output_dir, "series_recap", out_lang)
+        if (existing and existing.get("source_hash") == source_hash and existing.get("text")
+                and existing.get("version") == record_version("series_recap")):
+            if progress:
+                progress(100, "Έτοιμο (αποθηκευμένο αποτέλεσμα)")
+            existing["reused"] = True
+            return existing
+    owns_session = session is None
+    if owns_session:
+        import aiohttp
+        session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=240))
+    words = bi.count_words(material)
+    ctx = _Ctx(pages=[], unit="page", full=material, lang=out_lang, src_lang=bi.detect_language(material),
+               api_key=api_key, session=session, title=title, words=words, progress=progress)
+    if skipped:
+        ctx.warnings.append(f"{len(skipped)} earlier book(s) without text left out: {', '.join(skipped)}")
+    prompt = ctx.head() + _SERIES_TASK.format(position=position, series=series_name or title) + bi._COMMON_RULES
+
+    def check(t: str) -> List[str]:
+        problems = _common_checks(t, ctx, material, min_words=min(60 * len(parts), 240))
+        if bi._heading_count(t) < len(parts):
+            problems.append("the recap needs a section for each book")
+        return problems
+
+    try:
+        ctx.step(65, "Τα προηγούμενα της σειράς…")
+        text = tidy(await _text_call(ctx, material, prompt, check), out_lang, "page")
+    finally:
+        if owns_session:
+            await session.close()
+    record = {
+        "version": record_version("series_recap"),
+        "insight_type": "series_recap",
+        "kind": EXTRA_TYPES["series_recap"]["kind"],
+        "language": out_lang,
+        "source_language": ctx.src_lang,
+        "title": title,
+        "label": _label("series_recap", out_lang) + (f": {series_name}" if series_name else ""),
+        "text": text,
+        "data": {"series": series_name, "position": position,
+                 "books": [{"job_id": b["job_id"], "title": b["title"], "from": kind} for b, _, kind in parts]},
+        "unit": "page",
+        "until": None,
+        "chapter": None,
+        "word_count": bi._plain_words(text),
+        "warnings": ctx.warnings,
+        "source_words": words,
         "source_hash": source_hash,
         "text_hash": bi._text_hash(text),
         "created_at": time.time(),
@@ -1199,11 +1666,16 @@ def list_questions(job_output_dir: Path) -> List[Dict[str, Any]]:
         return []
 
 
-def delete_questions(job_output_dir: Path, question: Optional[str] = None) -> int:
+ANY_LIMIT = object()  # delete_questions: a question asked with or without a page limit
+
+
+def delete_questions(job_output_dir: Path, question: Optional[str] = None, until: Any = ANY_LIMIT) -> int:
     """Removes the question with this text, or every question when none is given; returns how many were removed.
-    No await between the read and the write, so a question being answered at the same time is never lost."""
+    `until`: only the one asked up to that page (None: the one asked of the whole book); by default each with this
+    text. No await between the read and the write, so a question being answered at the same time is never lost."""
     history = list_questions(job_output_dir)
-    keep = [] if question is None else [r for r in history if r.get("question") != question]
+    keep = [] if question is None else [r for r in history if not (
+        r.get("question") == question and (until is ANY_LIMIT or r.get("until") == until))]
     removed = len(history) - len(keep)
     if removed:
         if keep:
@@ -1229,35 +1701,58 @@ async def ask_book(
     job_output_dir: Optional[Path] = None,
     progress: Optional[Callable[[int, str], None]] = None,
     session=None,
+    until: Optional[int] = None,
 ) -> Dict[str, Any]:
-    """An answer from the book, citing its pages; kept with the job's earlier questions (newest first)."""
+    """An answer from the book, citing its pages; kept with the job's earlier questions (newest first).
+    `until`: answered only from the pages up to there (an EPUB: chapters), so nothing that follows is given away."""
     question = re.sub(r"\s+", " ", question or "").strip()
     if not (3 <= len(question) <= 500):
         raise InsightsError("invalid_request", "a question of 3-500 characters")
     if not (api_key or "").strip():
         raise InsightsError("no_api_key", http_status=401)
     pages, unit = extract_pages(file_path, file_type)
+    if until is not None:
+        if not pages or until < pages[0][0]:
+            raise InsightsError("invalid_request", f"a question up to a page needs a page from "
+                                                   f"{pages[0][0] if pages else 1}")
+        pages = [p for p in pages if p[0] <= until]
     info = bi.analyze_text("\n\n".join(t for _, t in pages))
     if not info["can_summary"]:
         raise InsightsError("insufficient_text", f"{info['meaningful_words']} words", http_status=422)
     lang = _question_language(question, language)
     whole = sum(len(t) for _, t in pages) <= ASK_FULL_CHARS
-    # A long book goes by its parts related to the question, with its chapter overview when one was made
+    # A long book goes by its parts related to the question, with its chapter overview when one was made (up to a
+    # page: only the chapters that end by then)
     overview = ""
     if not whole and job_output_dir is not None:
         for lg in dict.fromkeys((lang, "greek", "english")):
             rec = bi.load_insight(job_output_dir, "chapter_summaries", lg)
-            if rec and rec.get("text"):
+            if rec and rec.get("text") and until is None:
                 overview = rec["text"][:ASK_FULL_CHARS // 10]
                 break
+            if rec and until is not None:
+                rows = [r for r in (rec.get("data") or {}).get("chapters") or []
+                        if isinstance(r, dict) and r.get("summary") and int(r.get("last") or 0) <= until]
+                overview = "\n\n".join(f"## {r.get('n')}. {r.get('title') or ''}\n{r['summary']} "
+                                       f"({_ref(lg, unit, int(r.get('first') or 0), int(r.get('last') or 0))})"
+                                       for r in rows)[:ASK_FULL_CHARS // 10]
+                if overview:
+                    break
     w = _words(lang)
     cite = f"({w[unit]} N)"
+    where = f"{'chapter' if unit == 'chapter' else 'page'} {until}" if until is not None else ""
     prompt = (f"You answer a reader's question about the book \"{title}\" using ONLY the book text below. In the "
               f"text, [[N]] opens {'chapter (or section)' if unit == 'chapter' else 'page'} N"
               + ("" if whole else "; only the parts most related to the question are given")
               + (". An overview of every chapter, written earlier from the whole book with its pages, comes first "
                  "between <OVERVIEW> tags: use it to place the passages, and the book text for the details"
-                 if overview else "")
+                 if overview and until is None else "")
+              + (". An overview of the chapters read so far, with their pages, comes first between <OVERVIEW> tags: "
+                 "use it to place the passages, and the book text for the details" if overview and until is not None
+                 else "")
+              + (f". The reader has read the book only up to {where}, where the text given ends: never reveal, guess "
+                 f"or hint at anything after it; when the answer would lie further on, say that the book has not "
+                 f"told it yet up to there" if until is not None else "")
               + f". {_lang_rule(lang)}\nAnswer clearly in 1-3 short paragraphs and cite the pages you rely on as "
               f"{cite}. If the book does not answer the question, say so plainly in one sentence and do not guess. "
               f"Never use knowledge from outside the book. No headings.\n\nQUESTION: {question}")
@@ -1294,8 +1789,11 @@ async def ask_book(
     cited = sorted({int(n) for g in groups for n in re.findall(r"\d+", g) if int(n) in numbers})
     record = {"question": question, "answer": answer, "language": lang, "unit": unit, "pages": cited,
               "whole_book": whole, "created_at": time.time()}
-    if job_output_dir is not None:
-        history = [r for r in list_questions(job_output_dir) if r.get("question") != question]
+    if until is not None:
+        record["until"] = until
+    if job_output_dir is not None:  # one answer per question (and page limit)
+        history = [r for r in list_questions(job_output_dir)
+                   if not (r.get("question") == question and r.get("until") == until)]
         bi._write_json_atomic(_qa_path(job_output_dir), [record, *history][:QA_KEEP])
     if progress:
         progress(100, "Έτοιμο")

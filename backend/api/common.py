@@ -29,6 +29,7 @@ MIME_MAP = {
     ".m4b": "audio/mp4",
     ".cbz": "application/vnd.comicbook+zip",
     ".cbr": "application/vnd.comicbook-rar",
+    ".csv": "text/csv; charset=utf-8",
 }
 
 

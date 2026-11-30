@@ -3319,7 +3319,9 @@ async function saveEditorText() {
 let _readerFontSizeScale = 1.0;
 let _readerData = null;
 
-async function openReaderModal(targetJobId = null) {
+// `opts` (🔎 search in every book): {page, kind: 'original' | 'translation', title, words, phrases} opens the book
+// at that page, with the words found marked
+async function openReaderModal(targetJobId = null, opts = null) {
   const jobId = targetJobId || state.tr.jobId;
   if (!jobId) {
     toast('Δεν υπάρχει επιλεγμένο έγγραφο για ανάγνωση.', 'error');
@@ -3330,7 +3332,7 @@ async function openReaderModal(targetJobId = null) {
   modal.style.display = 'flex';
 
   const titleEl = document.getElementById('reader-book-title');
-  const fileName = document.getElementById('tr-file-name')?.textContent || 'Βιβλίο';
+  const fileName = (opts && opts.title) || document.getElementById('tr-file-name')?.textContent || 'Βιβλίο';
   if (titleEl) titleEl.textContent = fileName;
 
   const singleContent = document.getElementById('reader-single-content');
@@ -3354,6 +3356,7 @@ async function openReaderModal(targetJobId = null) {
     }
     if (transText) transText.innerHTML = formatReaderText(greekText);
     if (origText) origText.innerHTML = formatReaderText(englishText);
+    if (opts && opts.page !== undefined) readerGoTo(opts);
   } catch (err) {
     if (singleContent) singleContent.innerHTML = `<div style="color:var(--rose); padding:20px">Σφάλμα φόρτωσης: ${escHtml(err.message)}</div>`;
   }
@@ -3367,7 +3370,8 @@ function formatReaderText(raw) {
       const clean = p.trim();
       if (!clean) return '';
       if (/^={3,}.*?={3,}$/.test(clean) || /^PAGE\s+\d+$/i.test(clean)) {
-        return `<div class="reader-page-divider" style="text-align:center; font-family:sans-serif; font-size:0.75rem; letter-spacing:0.1em; opacity:0.5; margin:24px 0">❖ ${escHtml(clean.replace(/=/g, '').trim())} ❖</div>`;
+        const page = (clean.match(/\d+/) || [''])[0];
+        return `<div class="reader-page-divider" data-page="${page}" style="text-align:center; font-family:sans-serif; font-size:0.75rem; letter-spacing:0.1em; opacity:0.5; margin:24px 0">❖ ${escHtml(clean.replace(/=/g, '').trim())} ❖</div>`;
       }
       return `<p style="margin-bottom:1.4em; text-indent:1.5em">${escHtml(clean)}</p>`;
     })
@@ -3377,6 +3381,68 @@ function formatReaderText(raw) {
 function closeReaderModal() {
   const modal = document.getElementById('reader-modal');
   if (modal) modal.style.display = 'none';
+}
+
+// The text without accents or case, as the library search folds it (ς as σ), with where each letter came from
+function _readerFold(text) {
+  let out = '';
+  const where = [];
+  for (let i = 0; i < text.length; i++) {
+    const f = text[i].normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/ς/g, 'σ');
+    out += f;
+    for (let k = 0; k < f.length; k++) where.push(i);
+  }
+  return [out, where];
+}
+
+// The page of a search result: the reader scrolls there (an original next to its translation) and marks the words
+function readerGoTo(opts) {
+  const data = _readerData || {};
+  const translated = (data.translated_text || '').trim();
+  const original = (data.original_text || '').trim();
+  const inOriginal = opts.kind === 'original' && translated && original && translated !== original;
+  if (inOriginal) setReaderViewMode('split');  // the original shows next to the translation
+  const split = document.getElementById('reader-split-content');
+  const splitShown = Boolean(split && split.style.display && split.style.display !== 'none');
+  const box = document.getElementById(inOriginal ? 'reader-orig-text' : (splitShown ? 'reader-trans-text' : 'reader-single-content'));
+  if (!box) return;
+  // a page opens with a divider of its own, or (a marker on the line before the text) with a paragraph that
+  // starts "=== PAGE n ==="
+  const pageOf = (el) => {
+    if (el.classList.contains('reader-page-divider')) return Number(el.dataset.page);
+    const m = (el.textContent || '').match(/^\s*={3,}\s*PAGE\s+(\d+)\s*={3,}/i);
+    return m ? Number(m[1]) : null;
+  };
+  const divider = [...box.children].find((el) => pageOf(el) === Number(opts.page));
+  if (!divider) return;
+  const esc = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const tests = [
+    ...(opts.words || []).map((w) => new RegExp(`(?<![\\p{L}\\p{N}_])${esc(w)}[\\p{L}\\p{N}_]*`, 'gu')),
+    ...(opts.phrases || []).map((p) => new RegExp(`(?<![\\p{L}\\p{N}_])${p.map(esc).join('[^\\p{L}\\p{N}_]+')}(?![\\p{L}\\p{N}_])`, 'gu')),
+  ];
+  const first = divider.classList.contains('reader-page-divider') ? divider.nextElementSibling : divider;
+  for (let el = first; el && (el === divider || pageOf(el) === null); el = el.nextElementSibling) {
+    const text = el.textContent || '';
+    const [folded, where] = _readerFold(text);
+    const spans = [];
+    tests.forEach((rx) => { for (const m of folded.matchAll(rx)) if (m[0]) spans.push([where[m.index], where[m.index + m[0].length - 1] + 1]); });
+    if (!spans.length) continue;
+    spans.sort((a, b) => a[0] - b[0]);
+    const frag = document.createDocumentFragment();
+    let at = 0;
+    for (const [s, e] of spans) {
+      if (s < at) continue;
+      frag.append(document.createTextNode(text.slice(at, s)));
+      const mark = document.createElement('mark');
+      mark.textContent = text.slice(s, e);
+      frag.append(mark);
+      at = e;
+    }
+    frag.append(document.createTextNode(text.slice(at)));
+    el.replaceChildren(frag);
+  }
+  divider.classList.add('reader-page-target');
+  if (typeof divider.scrollIntoView === 'function') divider.scrollIntoView({ block: 'start' });
 }
 
 function setReaderViewMode(mode) {
@@ -5565,7 +5631,7 @@ async function init() {
       if (e.target === devicesModal) closeDevicesModal();
     });
   }
-  for (const [id, close] of [['series-modal', 'closeSeriesModal'], ['backup-modal', 'closeBackupModal']]) {
+  for (const [id, close] of [['series-modal', 'closeSeriesModal'], ['backup-modal', 'closeBackupModal'], ['search-modal', 'closeSearchModal']]) {
     const modal = document.getElementById(id);  // library.js
     if (modal) {
       modal.addEventListener('click', (e) => {
@@ -5593,7 +5659,7 @@ async function init() {
       if (devicesModal && devicesModal.style.display !== 'none') {
         closeDevicesModal();
       }
-      for (const [id, close] of [['series-modal', 'closeSeriesModal'], ['backup-modal', 'closeBackupModal']]) {
+      for (const [id, close] of [['series-modal', 'closeSeriesModal'], ['backup-modal', 'closeBackupModal'], ['search-modal', 'closeSearchModal']]) {
         const modal = document.getElementById(id);
         if (modal && modal.style.display !== 'none' && typeof window[close] === 'function') window[close]();
       }

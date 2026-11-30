@@ -270,6 +270,53 @@ async def glossary_suggestions_dismiss(req: SuggestionsRequest):
 
 
 # ---------------------------------------------------------------------------
+# Search in every book (backend/library_search.py)
+# ---------------------------------------------------------------------------
+
+async def _searchable_books() -> tuple:
+    """The user's books (as a backup takes them), and the index brought up to date with them in the background."""
+    from backend import auth, backup, library_search
+    jobs = await asyncio.to_thread(backup.owner_jobs, _owner(), _is_admin(), not auth.is_enabled())
+    stale = await asyncio.to_thread(library_search.stale_jobs, jobs)
+    if stale:
+        library_search.start_indexing(stale)
+    return jobs, stale
+
+
+def _search_status(jobs: list, stale: list) -> dict:
+    from backend import library_search
+    ids = [j.job_id for j in jobs if library_search.indexable(j)]
+    return {**library_search.status(), "waiting": len(stale), "books": len(ids),
+            "indexed": library_search.indexed_count(ids)}
+
+
+@router.get("/api/library/search")
+async def library_search_query(q: str = "", limit: int = 60):
+    """The pages of the user's books (originals and translations) that hold the words of `q`, best first, each with
+    the lines around them. Books new or changed since the last search are indexed meanwhile (see .../status)."""
+    from backend import library_search
+    query = " ".join((q or "").split())
+    if not 2 <= len(query) <= 200:
+        raise HTTPException(400, "Γράψτε 2–200 χαρακτήρες για αναζήτηση.")
+    jobs, stale = await _searchable_books()
+    found = await asyncio.to_thread(library_search.search, query, [j.job_id for j in jobs], limit)
+    titles = {j.job_id: _title(j) for j in jobs}
+    results = [{**r, "title": titles.get(r["job_id"], "")} for r in found["results"]]
+    books = sorted(({"job_id": jid, "title": titles.get(jid, ""), "pages": n} for jid, n in found["books"].items()),
+                   key=lambda b: -b["pages"])
+    return {"query": query, "results": results, "books": books, "total": found["total"],
+            "words": found.get("words", []), "phrases": found.get("phrases", []),  # what the reader marks
+            "index": await asyncio.to_thread(_search_status, jobs, stale)}
+
+
+@router.get("/api/library/search/status")
+async def library_search_status():
+    """How far the index is: the user's books, how many are indexed, and whether a run is going on."""
+    jobs, stale = await _searchable_books()
+    return await asyncio.to_thread(_search_status, jobs, stale)
+
+
+# ---------------------------------------------------------------------------
 # Backup and restore
 # ---------------------------------------------------------------------------
 

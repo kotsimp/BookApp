@@ -16,7 +16,10 @@ const insState = {
 
 const INS_LANG_LABELS = { greek: 'Ελληνικά', english: 'English', other: 'Γλώσσα εγγράφου' };
 // the insights of the "More about the book" card (backend/insights_more.py)
-const INS_EXTRA_TYPES = ['characters', 'chapter_summaries', 'chapter', 'blurb', 'quotes', 'study_guide', 'timeline', 'recap'];
+const INS_EXTRA_TYPES = ['characters', 'chapter_summaries', 'chapter', 'blurb', 'quotes', 'study_guide', 'timeline', 'recap',
+  'characters_so_far', 'relations', 'vocabulary', 'series_recap'];
+// written only from the pages up to the "story so far" page (relations: with its second button)
+const INS_UNTIL_TYPES = ['recap', 'characters_so_far'];
 
 function _insApiOrigin() {
   return API.replace(/\/api$/, '');
@@ -111,6 +114,9 @@ function updateInsightsButtons() {
   set('ins-adv-summary-btn', canSummary);
   set('ins-adv-synopsis-btn', canSynopsis);
   INS_EXTRA_TYPES.forEach((t) => set(`ins-more-${t}`, canSummary));
+  set('ins-more-relations_so_far', canSummary);
+  // the earlier books are recapped, not this one: a short book of a series has its recap too (live finding)
+  set('ins-more-series_recap', ready);
   set('ins-more-chapter', canSummary && Boolean(a && Array.isArray(a.chapters) && a.chapters.length));
   set('ins-ask-btn', canSummary);
 
@@ -162,6 +168,7 @@ function removeInsightsDocument() {
   document.getElementById('ins-selected-file').classList.remove('visible');
   document.getElementById('ins-upload-zone').style.display = '';
   document.getElementById('ins-result-card').style.display = 'none';
+  renderInsightsStats(null);
   updateChapterButton();
   renderInsightQuestions([]);
   const inp = document.getElementById('ins-file-input');
@@ -237,6 +244,7 @@ async function loadHistoryJobIntoInsights(jobId, fileName) {
   insState.analysis = null;
   insState.record = null;
   document.getElementById('ins-result-card').style.display = 'none';
+  renderInsightsStats(null);
   updateChapterButton();
   setInsightsProgress(null);
   showInsightsError('');
@@ -274,8 +282,10 @@ async function loadInsightsAnalysis() {
     insState.analysis = a;
     if (a.file_name && !insState.fileName) insState.fileName = a.file_name;
     setupRecapInput(a);
+    setupAskLimit(a);
     setupChapterSelect(a);
     loadInsightQuestions(jobId);
+    loadInsightsStats(jobId);
     if (typeof refreshInsightsLibrary === 'function') refreshInsightsLibrary(jobId);  // reading position, series
     const lang = a.detected_language ? (INS_LANG_LABELS[a.detected_language] || a.detected_language) : 'άγνωστη γλώσσα';
     if (a.needs_scan_reading) {
@@ -410,6 +420,8 @@ function renderInsightResult(rec) {
   }
   const audioBtn = document.getElementById('ins-audio-btn');
   if (audioBtn) audioBtn.style.display = (rec.language === 'greek' || rec.language === 'english') ? '' : 'none';
+  const csvBtn = document.getElementById('ins-csv-btn');
+  if (csvBtn) csvBtn.style.display = rec.insight_type === 'vocabulary' ? '' : 'none';
   const glossaryBtn = document.getElementById('ins-glossary-btn');
   if (glossaryBtn) {
     const named = rec.insight_type === 'characters' && rec.language === 'greek' && rec.source_language !== 'greek'
@@ -417,6 +429,7 @@ function renderInsightResult(rec) {
     glossaryBtn.style.display = named ? '' : 'none';
   }
   document.getElementById('ins-result-card').style.display = '';
+  renderRelationsMap(rec);  // after the card shows: the map is drawn to its width
   updateChapterButton();
 }
 
@@ -533,7 +546,8 @@ async function _insRunTask(path, body) {
   return _insPollTask(started.task_id);
 }
 
-async function runExtraInsight(type) {
+// `upToPage`: a relationship map of the characters up to the "story so far" page (🕸️ Relations up to there)
+async function runExtraInsight(type, upToPage = false) {
   if (insState.busy) {
     toast('Μια δημιουργία εκτελείται ήδη — περιμένετε να ολοκληρωθεί.', 'info');
     return;
@@ -548,7 +562,7 @@ async function runExtraInsight(type) {
     language: _insTextLang(),
     api_key: getClientApiKey(),
   };
-  if (type === 'recap') {
+  if (INS_UNTIL_TYPES.includes(type) || (type === 'relations' && upToPage)) {
     const until = parseInt(document.getElementById('ins-recap-until')?.value, 10);
     if (!until || until < 1) {
       _insShowError(new Error('Γράψτε ως ποια σελίδα έχετε διαβάσει.'));
@@ -631,8 +645,12 @@ function renderInsightQuestions(list) {
   if (!box) return;
   insState.questions = Array.isArray(list) ? list : [];
   // the question and the answer are the book's words (translate="no"); the buttons follow the interface language
+  const limit = (r) => (Number(r.until) > 0
+    ? `<span class="ins-answer-limit">${r.unit === 'chapter' ? `🛡️ ως το κεφάλαιο ${Number(r.until)}` : `🛡️ ως τη σελίδα ${Number(r.until)}`}</span>`
+    : '');
   const answers = insState.questions.map((r, i) => (
     `<div class="ins-answer"><div class="ins-answer-head"><div class="ins-q" translate="no">❓ ${escHtml(r.question || '')}</div>`
+    + limit(r)
     + `<button type="button" class="btn-sm btn-outline ins-answer-del" onclick="deleteInsightQuestion(${i})" `
     + 'title="Διαγραφή της ερώτησης" aria-label="Διαγραφή της ερώτησης">🗑️</button></div>'
     + `<div class="ins-a" translate="no">${renderInsightMarkdown(r.answer || '')}</div></div>`
@@ -660,7 +678,9 @@ async function _insDeleteQuestions(query) {
 async function deleteInsightQuestion(index) {
   const rec = (insState.questions || [])[index];
   if (!rec || !rec.question) return;
-  await _insDeleteQuestions(`question=${encodeURIComponent(rec.question)}`);
+  // only this answer: the same question asked up to another page (or of the whole book) stays
+  const which = Number(rec.until) > 0 ? `&until=${Number(rec.until)}` : '';
+  await _insDeleteQuestions(`question=${encodeURIComponent(rec.question)}${which}`);
 }
 
 async function deleteAllInsightQuestions() {
@@ -694,12 +714,21 @@ async function askBook() {
   }
   const jobId = insState.jobId;
   const lang = _insTextLang();
+  const body = { job_id: jobId, question, language: lang, api_key: getClientApiKey() };
+  if (document.getElementById('ins-ask-limit')?.checked) {  // 🛡️ only from what has been read
+    const until = parseInt(document.getElementById('ins-ask-until')?.value, 10);
+    if (!until || until < 1) {
+      _insShowError(new Error('Γράψτε ως ποια σελίδα έχετε διαβάσει.'));
+      return;
+    }
+    body.until = until;
+  }
   showInsightsError('');
   setInsightsBusy(true);
   setInsightsProgress(2, 'Η ερώτηση στέλνεται…');
   _insReveal('ins-progress-card');
   try {
-    await _insRunTask('/insights/ask', { job_id: jobId, question, language: lang, api_key: getClientApiKey() });
+    await _insRunTask('/insights/ask', body);
     if (input) input.value = '';
     await loadInsightQuestions(jobId);
   } catch (err) {
@@ -725,4 +754,253 @@ async function addInsightNamesToGlossary() {
   } catch (err) {
     showInsightsError(_insFriendlyNetworkError(err));
   }
+}
+
+// ============================================================
+// 🛡️ Questions without spoilers: answered only from the pages up to the one given
+// ============================================================
+
+function setupAskLimit(a) {
+  const input = document.getElementById('ins-ask-until');
+  const unit = document.getElementById('ins-ask-unit');
+  if (unit) unit.textContent = a && a.unit === 'chapter' ? 'κεφάλαιο' : 'σελίδα';
+  if (!input) return;
+  const first = Number(a && a.first_page) || 1;
+  const last = Number(a && a.last_page) || 0;
+  input.min = String(first);
+  if (last) input.max = String(last);
+  const current = parseInt(input.value, 10) || first;
+  input.value = String(last ? Math.min(Math.max(current, first), last) : Math.max(current, first));
+  updateAskLimit();
+}
+
+function updateAskLimit() {
+  const input = document.getElementById('ins-ask-until');
+  if (input) input.disabled = !document.getElementById('ins-ask-limit')?.checked;
+}
+
+// ============================================================
+// 📊 The book at a glance (GET /api/insights/<job>/stats: counted on the server, no Gemini request)
+// ============================================================
+
+const INS_LEVELS = { easy: 'Εύκολο', medium: 'Μέτριο', demanding: 'Απαιτητικό' };
+
+function _insNumber(n) {
+  return Number(n || 0).toLocaleString('el-GR');
+}
+
+// "5 ώρες 20 λεπτά", "1 ώρα", "45 λεπτά": the wordings the interface already has in both languages
+function _insDuration(d) {
+  const h = Number(d && d.hours) || 0;
+  const m = Number(d && d.rest) || 0;
+  const minutes = m === 1 ? '1 λεπτό' : `${m} λεπτά`;
+  if (!h) return minutes;
+  if (!m) return h === 1 ? '1 ώρα' : `${h} ώρες`;
+  return `${h} ${h === 1 ? 'ώρα' : 'ώρες'} ${minutes}`;
+}
+
+async function loadInsightsStats(jobId) {
+  try {
+    const res = await fetch(`${API}/insights/${encodeURIComponent(jobId)}/stats`);
+    if (!res.ok || insState.jobId !== jobId) return;
+    const s = await res.json();
+    if (insState.jobId === jobId) renderInsightsStats(s);
+  } catch (_) {}
+}
+
+function _insTile(label, value, sub) {
+  return `<div class="ins-tile"><div class="ins-tile-label">${escHtml(label)}</div>`
+    + `<div class="ins-tile-value">${escHtml(value)}</div>`
+    + (sub ? `<div class="ins-tile-sub">${escHtml(sub)}</div>` : '') + '</div>';
+}
+
+function renderInsightsStats(s) {
+  const card = document.getElementById('ins-glance-card');
+  if (!card) return;
+  if (!s || !s.available) {
+    card.style.display = 'none';
+    return;
+  }
+  const d = s.difficulty || {};
+  const detail = d.level
+    ? (d.flesch !== undefined
+      ? `${String(d.words_per_sentence).replace('.', ',')} λέξεις ανά πρόταση · Flesch ${d.flesch}`
+      : `${String(d.words_per_sentence).replace('.', ',')} λέξεις ανά πρόταση`)
+    : '';
+  const tiles = [
+    _insTile('Λέξεις', _insNumber(s.words), s.unit === 'chapter' ? `${_insNumber(s.pages)} ενότητες EPUB` : `${_insNumber(s.pages)} σελίδες με κείμενο`),
+    _insTile('Ανάγνωση', _insDuration(s.reading), 'με 230 λέξεις το λεπτό'),
+    _insTile('Ακρόαση', _insDuration(s.listening), 'με τον κανονικό ρυθμό αφήγησης'),
+    _insTile('Διάλογος', `${Number(s.dialogue) || 0}%`, 'του κειμένου'),
+    _insTile('Διαφορετικές λέξεις', _insNumber(s.different_words), ''),
+  ];
+  if (d.level) tiles.push(_insTile('Δυσκολία', INS_LEVELS[d.level] || d.level, detail));
+  document.getElementById('ins-glance-tiles').innerHTML = tiles.join('');
+
+  const names = Array.isArray(s.names) ? s.names : [];
+  document.getElementById('ins-glance-names').innerHTML = names.length
+    ? '<span class="ins-glance-label">Ονόματα που επανέρχονται</span> '
+      + names.map((n) => `<span class="ins-chip"><span translate="no">${escHtml(n.name)}</span> <small>×${Number(n.count)}</small></span>`).join(' ')
+    : '';
+
+  const rows = Array.isArray(s.chapters) ? s.chapters : [];
+  const box = document.getElementById('ins-glance-chapters-box');
+  if (box) box.style.display = rows.length > 1 ? '' : 'none';
+  const summary = document.getElementById('ins-glance-chapters-title');
+  if (summary) summary.textContent = s.equal_parts ? `Μήκος ανά μέρος (${rows.length})` : `Μήκος κεφαλαίων (${rows.length})`;
+  const most = Math.max(1, ...rows.map((r) => Number(r.words) || 0));
+  // one series: one hue, no legend; every value printed at its bar's tip (the list is its own table view)
+  document.getElementById('ins-glance-bars').innerHTML = rows.map((r) => {
+    const name = `${r.n}. ${r.title || `#${r.n}`}${Array.isArray(r.piece) ? ` (${r.piece[0]}/${r.piece[1]})` : ''}`;
+    const width = Math.max(1, Math.round((Number(r.words) || 0) / most * 100));
+    return `<div class="ins-bar-row" role="listitem">`
+      + `<span class="ins-bar-name" translate="no" title="${escHtml(name)}">${escHtml(name)}</span>`
+      + `<span class="ins-bar-track"><span class="ins-bar" style="width:${width}%"></span></span>`
+      + `<span class="ins-bar-value">${_insNumber(r.words)}</span></div>`;
+  }).join('');
+  card.style.display = '';
+}
+
+// ============================================================
+// 🕸️ The relationship map: the people as points, their relations as lines (data of a "relations" record)
+// ============================================================
+
+// A force layout, the same every time for the same list: people pushed apart, related people pulled together
+function _insLayout(nodes, links, w, h) {
+  const n = nodes.length;
+  const pos = nodes.map((_, i) => ({
+    x: w / 2 + Math.cos(2 * Math.PI * i / n) * w * 0.35,
+    y: h / 2 + Math.sin(2 * Math.PI * i / n) * h * 0.35,
+  }));
+  const k = Math.sqrt((w * h) / Math.max(n, 1)) * 0.7;
+  const index = new Map(nodes.map((node, i) => [node.id, i]));
+  const edges = links.map((l) => [index.get(l.a), index.get(l.b)]).filter(([a, b]) => a !== undefined && b !== undefined);
+  const steps = 300;
+  for (let step = 0; step < steps; step++) {
+    const move = pos.map(() => ({ x: 0, y: 0 }));
+    for (let i = 0; i < n; i++) {
+      for (let j = i + 1; j < n; j++) {
+        let dx = pos[i].x - pos[j].x;
+        let dy = pos[i].y - pos[j].y;
+        const d = Math.max(Math.hypot(dx, dy), 0.01);
+        const f = (k * k) / d;
+        dx /= d; dy /= d;
+        move[i].x += dx * f; move[i].y += dy * f;
+        move[j].x -= dx * f; move[j].y -= dy * f;
+      }
+    }
+    for (const [a, b] of edges) {
+      let dx = pos[a].x - pos[b].x;
+      let dy = pos[a].y - pos[b].y;
+      const d = Math.max(Math.hypot(dx, dy), 0.01);
+      const f = (d * d) / k;
+      dx /= d; dy /= d;
+      move[a].x -= dx * f; move[a].y -= dy * f;
+      move[b].x += dx * f; move[b].y += dy * f;
+    }
+    const heat = (w / 8) * (1 - step / steps) + 1;
+    for (let i = 0; i < n; i++) {
+      move[i].x += (w / 2 - pos[i].x) * 0.02;  // a little pull to the middle keeps groups on the page
+      move[i].y += (h / 2 - pos[i].y) * 0.02;
+      const len = Math.max(Math.hypot(move[i].x, move[i].y), 0.01);
+      pos[i].x += (move[i].x / len) * Math.min(len, heat);
+      pos[i].y += (move[i].y / len) * Math.min(len, heat);
+    }
+  }
+  // the finished picture is scaled into the box (room for the names at both sides): points held at the border
+  // while it formed pressed a group into a row, its labels on top of each other (live finding, Blindsight)
+  const xs = pos.map((p) => p.x);
+  const ys = pos.map((p) => p.y);
+  const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  const side = w < 520 ? 48 : 80;  // a phone keeps more of its width for the points
+  return pos.map((p) => ({
+    x: x1 > x0 ? side + (p.x - x0) / (x1 - x0) * (w - 2 * side) : w / 2,
+    y: y1 > y0 ? 30 + (p.y - y0) / (y1 - y0) * (h - 60) : h / 2,
+  }));
+}
+
+// Whether a box (x, y: its middle) overlaps any of `boxes`
+function _insOverlaps(box, boxes) {
+  return boxes.some((b) => Math.abs(box.x - b.x) * 2 < box.w + b.w && Math.abs(box.y - b.y) * 2 < box.h + b.h);
+}
+
+function renderRelationsMap(rec) {
+  const box = document.getElementById('ins-result-graph');
+  if (!box) return;
+  const data = rec && rec.insight_type === 'relations' ? (rec.data || {}) : {};
+  const links = Array.isArray(data.links) ? data.links : [];
+  const linked = new Set(links.flatMap((l) => [l.a, l.b]));
+  const nodes = (Array.isArray(data.nodes) ? data.nodes : []).filter((p) => linked.has(p.id));
+  if (!nodes.length || !links.length) {
+    box.style.display = 'none';
+    box.innerHTML = '';
+    return;
+  }
+  box.style.display = '';
+  const w = Math.max(300, Math.min(900, box.clientWidth || 640));
+  // a phone gets a taller page than it is wide, so the names have room above and below each other
+  const ratio = w < 520 ? (nodes.length > 8 ? 1.9 : 1.2) : (nodes.length > 12 ? 0.8 : 0.6);
+  const h = Math.round(Math.max(300, Math.min(w < 520 ? 820 : 620, w * ratio)));
+  const pos = _insLayout(nodes, links, w, h);
+  const at = new Map(nodes.map((p, i) => [p.id, pos[i]]));
+  const most = Math.max(1, ...nodes.map((p) => Number(p.degree) || 0));
+  const showLabels = links.length <= 25;  // selective labels: a crowded map keeps them for hover
+  // the names' places first (right of their point, left on the right side of the map; a name that would cover
+  // another goes to its other side); a relation's label that would cover a name or another label is left to the
+  // tooltip and the list under the map
+  const leftOf = new Map();
+  const placed = [];
+  const nameBox = (q, width, left) => ({ x: left ? q.x - width / 2 - 6 : q.x + width / 2 + 6, y: q.y, w: width + 12, h: 18 });
+  nodes.forEach((p) => {
+    const q = at.get(p.id);
+    const width = String(p.name).length * 7 + 6;
+    let left = q.x > w * 0.62;
+    if (_insOverlaps(nameBox(q, width, left), placed) && !_insOverlaps(nameBox(q, width, !left), placed)) left = !left;
+    leftOf.set(p.id, left);
+    placed.push(nameBox(q, width, left));
+  });
+  const lines = links.map((l, i) => {
+    const a = at.get(l.a);
+    const b = at.get(l.b);
+    const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, w: String(l.label || '').length * 6 + 6, h: 14 };
+    const fits = showLabels && l.label && !_insOverlaps(mid, placed);
+    if (fits) placed.push(mid);
+    const label = fits ? `<text class="ins-graph-edge-label" x="${mid.x.toFixed(1)}" y="${mid.y.toFixed(1)}">${escHtml(l.label)}</text>` : '';
+    return `<g class="ins-graph-edge" data-a="${Number(l.a)}" data-b="${Number(l.b)}" data-i="${i}">`
+      + `<line x1="${a.x.toFixed(1)}" y1="${a.y.toFixed(1)}" x2="${b.x.toFixed(1)}" y2="${b.y.toFixed(1)}"/>`
+      + label
+      + `<title>${escHtml(l.label || '')}</title></g>`;
+  }).join('');
+  const points = nodes.map((p) => {
+    const q = at.get(p.id);
+    const r = 5 + 5 * Math.sqrt((Number(p.degree) || 0) / most);
+    const left = leftOf.get(p.id);
+    const tip = p.role ? `${p.name} — ${p.role}` : p.name;
+    return `<g class="ins-graph-node" tabindex="0" data-id="${Number(p.id)}" role="button" aria-label="${escHtml(p.name)}">`
+      + `<circle cx="${q.x.toFixed(1)}" cy="${q.y.toFixed(1)}" r="${r.toFixed(1)}"/>`
+      + `<text x="${(q.x + (left ? -(r + 5) : r + 5)).toFixed(1)}" y="${(q.y + 4).toFixed(1)}" text-anchor="${left ? 'end' : 'start'}">${escHtml(p.name)}</text>`
+      + `<title>${escHtml(tip)}</title></g>`;
+  }).join('');
+  box.innerHTML = `<svg class="ins-graph-svg" viewBox="0 0 ${w} ${h}" width="100%" role="img" translate="no" `
+    + `aria-label="${escHtml(rec.label || '')}">${lines}${points}</svg>`
+    + '<p class="sample-hint">Πατήστε ένα πρόσωπο για να φανούν μόνο οι σχέσεις του· ξανά για όλες. Ο κατάλογος των σχέσεων είναι από κάτω.</p>';
+  const svg = box.querySelector('svg');
+  let chosen = null;
+  const focus = (id) => {
+    chosen = chosen === id ? null : id;
+    const near = new Set([id]);
+    svg.querySelectorAll('.ins-graph-edge').forEach((e) => {
+      const on = chosen === null || Number(e.dataset.a) === chosen || Number(e.dataset.b) === chosen;
+      e.classList.toggle('dim', !on);
+      e.classList.toggle('lit', chosen !== null && on);
+      if (on && chosen !== null) { near.add(Number(e.dataset.a)); near.add(Number(e.dataset.b)); }
+    });
+    svg.querySelectorAll('.ins-graph-node').forEach((g) => g.classList.toggle('dim', chosen !== null && !near.has(Number(g.dataset.id))));
+  };
+  svg.querySelectorAll('.ins-graph-node').forEach((g) => {
+    g.addEventListener('click', () => focus(Number(g.dataset.id)));
+    g.addEventListener('keydown', (ev) => {
+      if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); focus(Number(g.dataset.id)); }
+    });
+  });
 }

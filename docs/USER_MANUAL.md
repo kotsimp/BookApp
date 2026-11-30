@@ -53,9 +53,15 @@ Welcome to the **DocTranslate & AudioBook Generator** user guide. This applicati
    - [Reading Along](#-reading-along)
    - [Understanding Progress: "Audio Parts" vs "Pages"](#understanding-progress-audio-parts-vs-pages)
 5. [Book Insights: Summaries, Synopses & Audio](#5-book-insights-summaries-synopses--audio)
+   - [The Book at a Glance](#-the-book-at-a-glance)
    - [More About the Book](#-more-about-the-book)
+   - [No Spoilers: Only What You Have Read](#-no-spoilers-only-what-you-have-read)
+   - [The Relationship Map](#-the-relationship-map)
+   - [Vocabulary and Anki Cards](#-vocabulary-and-anki-cards)
+   - [Previously in the Series](#-previously-in-the-series)
    - [Ask the Book](#-ask-the-book)
 6. [Session History & Task Management](#6-session-history--task-management)
+   - [Search in Every Book](#-search-in-every-book)
    - [Backup & Restore](#-backup--restore)
 7. [Frequently Asked Questions & Troubleshooting](#7-frequently-asked-questions--troubleshooting)
 
@@ -89,6 +95,12 @@ The **📲 Συσκευές** button in the tab bar opens the link for your read
 **📚 E-reader catalogue (OPDS).** Reading apps such as **KOReader**, **Moon+ Reader**, **Librera** or **Panels** (comics) list your finished translations and download them directly.
 1. Press **🔗 Νέος σύνδεσμος** and copy the link (`http://<server>:8000/opds/…/`).
 2. In the reading app, add it as an OPDS catalogue (KOReader: *Search → OPDS catalog → +*; Moon+ Reader: *My Shelf → Net Library → Add*).
+* **Folders above the books.** The catalogue lists every book, newest first, as it always has. Above them, folders appear when they hold something:
+  * **Σειρές · Series**: one folder per series (📚 Series in Session History), its books in their order, numbered (*1. …, 2. …*). A series with no finished translation is left out.
+  * **Διαβάζω τώρα · Reading now**: the books KOReader or Readest synced a position for (see [Reading-Position Sync](#-reading-position-sync-koreader-readest)), the one read last first, with how far you are (*37% · …*). A book read to the end (98% or more) leaves it.
+  * **Πρόσφατα · Recent**: in a library of more than 30 books, the 30 finished or changed most recently.
+
+  The downloads in a folder are the same as on the first page. A reading app that does not show folders still lists every book as before.
 * Books offer **EPUB**, **PDF** and **Δίγλωσσο EPUB** (the bilingual edition); comics offer **CBZ**, **EPUB** (a picture per page) and **PDF**. Files are made on demand, as the app's own downloads are; a comic's EPUB and CBZ are made in advance when the catalogue is opened, so the download starts at once. Their pages keep the scan's own sharpness (up to 2,560 pixels on the long side), about 1.2 MB a page: a comic of 150 pages is about 180 MB.
 * **The reading app shows PDF or CBZ greyed out, or says the catalogue offers the book only in formats it cannot open:** that app does not open those formats (several iPhone reading apps open only EPUB; KOReader itself runs on Kindle, Kobo, PocketBook, Android and computers, not on the iPhone). Choose **EPUB**, also for comics (a picture per page). On an iPhone you can also download the book in BookApp and choose **Books** in the Share sheet (Apple Books opens PDF and EPUB), or use a reading app that adds OPDS catalogues and opens PDF and CBZ (comic readers such as Panels or Chunky, or KyBook 3).
 * **Readest shows only EPUB:** it offers EPUB on its main button and the other formats (PDF, CBZ, the bilingual EPUB) under the small **▾** next to it (*More formats*). An older Readest without the ▾ shows EPUB only: update it from the App Store.
@@ -622,6 +634,20 @@ Greek texts also get a proofreading pass. If a check fails, the text is regenera
 ### 🎧 Listening
 Press **🎧 Create audio** under any result. The final text is narrated exactly as written, with a Greek or English neural voice matching the text's language. Play it in the page or **⬇️ Download MP3**.
 
+### 📊 The Book at a Glance
+As soon as a book opens in Book Insights (in both modes), the **📊 Το βιβλίο με μια ματιά** card shows figures counted from its text on the server, **with no Gemini request** and no key needed:
+
+| Tile | What it shows |
+|---|---|
+| **Λέξεις** | The words of the book's own text, and how many pages hold text (an EPUB: its sections). |
+| **Ανάγνωση** | About how long it takes to read, at 230 words a minute. |
+| **Ακρόαση** | About how long its audiobook lasts, at the narration's normal pace (about 155 words a minute). |
+| **Διάλογος** | The share of the text that is dialogue: lines that open with a dash and text in quotation marks. |
+| **Διαφορετικές λέξεις** | How many different words the book uses. |
+| **Δυσκολία** | A rough level (Εύκολο, Μέτριο, Απαιτητικό) from the length of its sentences and words; for an English book its Flesch reading ease (higher is easier: 80 and more is easy, below 50 difficult). It measures sentences and syllables, not ideas: *Blindsight* reads as Μέτριο. Greek has no standard formula, so only the lengths count there. |
+
+Below them: **the names that come back most often** (words written with a capital in the middle of a sentence and never in lower case; a Greek name's forms, *Ελένη* and *Ελένης*, are counted as one) and, under **Μήκος κεφαλαίων**, a bar for each chapter with its number of words (the chapters of **📑 Ανά κεφάλαιο**; a book without chapters is shown in equal parts). The figures are guides, not exact counts: a scanned PDF shows them once its pages have been read.
+
 ### 🔎 More About the Book
 The **🔎 Περισσότερα για το βιβλίο** card (Advanced Mode) makes seven more kinds of text. Choose the **text language** first: the book's own, Greek or English. Like the summaries, each result shows on screen, downloads as PDF, DOCX or TXT, can be narrated, and is kept with the book: asking again gives the stored result at once, with no new Gemini requests. Each is checked before you see it (right language, nothing the book does not contain); a result that fails is not shown (the recap, blurb and study guide are first written once more).
 
@@ -642,6 +668,36 @@ The **🔎 Περισσότερα για το βιβλίο** card (Advanced Mode
 
 **Requests:** a short book is one request for each of these. A long book is read in parts of about 45,000 characters (about one request per part), plus one more for the chronological order of the timeline; the blurb, the recap and the study guide use the same section notes as the summaries. With several Gemini keys the parts are read at the same time, two per key (up to six): the same requests and the same result, in much less time (Blindsight's characters: 15 parts in 36 seconds with 6 keys).
 
+The same card also has **🕸️ Χάρτης σχέσεων** and **🗂️ Λεξιλόγιο** (below), **👥 Πρόσωπα ως εκεί** and **🕸️ Σχέσεις ως εκεί** in the row of the story so far, and **📚 Τα προηγούμενα της σειράς** for a book in a series.
+
+### 🛡️ No Spoilers: Only What You Have Read
+Write the page (EPUB: chapter) you have reached in the **🧭 Η ιστορία ως τώρα, έως** row, or press **📍 Από τη θέση ανάγνωσης** when KOReader or Readest has synced your position. Next to **🧭 Ανακεφαλαίωση**:
+* **👥 Πρόσωπα ως εκεί** — the people and terms as you know them at that page: who they are and how they are related **so far**. Only the pages up to there are sent to the AI, so a later death, betrayal or twist cannot show. It is kept apart from the whole book's **👥 Πρόσωπα & όροι**, which the Glossary, the EPUB's Characters page and the series keep using.
+* **🕸️ Σχέσεις ως εκεί** — the relationship map (below) of those people.
+
+In **💬 Ρωτήστε το βιβλίο**, tick **🛡️ Χωρίς spoilers: μόνο από όσα έχω διαβάσει, ως** and write the page (it is filled in from your reading position when there is one). The answer comes only from the pages up to there; when it would lie further on, it says the book has not told it yet. A long book's chapter overview goes along only for the chapters that end by then. Such an answer shows **🛡️ ως τη σελίδα N** next to the question; the same question asked of the whole book is kept as a separate answer, and **🗑️** deletes only the one you press.
+
+### 🕸️ The Relationship Map
+**🕸️ Χάρτης σχέσεων** draws the people of the book as points and their relations as lines, labelled (*αδελφή*, *συνεργάτης*, *αντίπαλος*…). It is made from **👥 Πρόσωπα & όροι**: when that list does not exist yet it is made first (and kept), then **one small request** reads the relations its descriptions state. Only links between two people of the list are kept, one per pair; a label in another language is left out (the notes say how many), the link stays. Bigger points have more relations.
+* **Press a person** (or Tab to it and press Enter) to show only their relations; press again for all.
+* The list of relations is under the map, so it can be read, copied, exported and narrated like every result.
+* A crowded map (more than 25 relations) keeps the labels for when you point at a line.
+* **🕸️ Σχέσεις ως εκεί** draws the map of **👥 Πρόσωπα ως εκεί** instead: only what you have read.
+
+### 🗂️ Vocabulary and Anki Cards
+**🗂️ Λεξιλόγιο** lists the book's hard words and expressions (rare, literary, idiomatic: for a learner of the book's language at an intermediate level), each with its meaning in the **text language** you chose, the sentence of the book it comes in, and its page. In the book's own language, the meaning is a short definition.
+* **Every word is looked for in the book**: one that is not there is left out, a wrong page is corrected, a word written only with a capital (a name) is left out, and a meaning in the wrong language is left out (the notes say how many). Each dictionary form comes once; at most 200 words, spread over the whole book.
+* **The book's own translation:** when the book has been translated into the text language, its translation goes along page by page, and the meaning given is the word the translation used. The notes say how many meanings are words of the translation.
+* **⬇️ Anki (CSV)** downloads the words as a CSV file (UTF-8, comma-separated, no header row): the word (with its dictionary form), its meaning, the sentence, the page. In Anki: *File → Import*, choose the file, then map the fields to the front and back of your cards. Other flash-card apps and spreadsheets open it too.
+* Requests: one per part of about 45,000 characters (24,000 when the translation goes along).
+
+### 📚 Previously in the Series
+For a book placed in a series (**📚 Σειρές**), the **📚 Πριν από αυτό το βιβλίο** box has **📚 Τα προηγούμενα της σειράς**: one text with a section for each earlier book, in order, on what happens in it (its ending included), and a last section on where the story stands now. Use it before starting the next book.
+* It is written from what Book Insights already keeps of each earlier book: an extended or standard synopsis first, else its chapter by chapter, else a summary. So it is usually **one request**.
+* An earlier book with none of these first gets a **synopsis of its own** (a short summary when it is short), made and kept with that book exactly as if you had asked for it there; it then also shows in the box. A comic or a book without readable text is left out (the notes say which).
+* It is kept with this book and given again without requests until the series or the earlier books' texts change.
+* It is offered for every book of a series after the first, even one too short to be summarised itself: it reads the earlier books, not this one.
+
 ### 💬 Ask the Book
 Type a question in **💬 Ρωτήστε το βιβλίο** and press Enter or **💬 Ερώτηση**.
 * The answer comes only from the book's text, with the pages it rests on, for example `(σ. 42)`. When the book does not answer the question, it says so instead of guessing.
@@ -649,6 +705,7 @@ Type a question in **💬 Ρωτήστε το βιβλίο** and press Enter or 
 * It is written in the language of the question (in Advanced Mode, or in the text language you chose in the card above).
 * A book of up to about 350,000 characters (about 200 pages) is sent whole. For a longer one, a small request to a light model first turns the question into search words in the book's own language (a Greek question about an English book shares no word with it), and the pages that hold them are sent, with the pages next to them. When none matches, pages spread over the whole book are sent. A **📑 Ανά κεφάλαιο** made earlier goes along as an overview, which helps questions about the whole story or its ending.
 * Each question is **one large Gemini request**. The same question asked again is answered from the cache.
+* **🛡️ Χωρίς spoilers:** tick it and write the page you have read up to: the answer comes only from those pages (see [No Spoilers](#-no-spoilers-only-what-you-have-read)).
 * The last 30 questions and answers are kept with the book and shown under the box.
 * **🗑️** next to a question deletes it and its answer. With two answers or more, **🗑️ Διαγραφή όλων** above them deletes them all (after you confirm). A deleted question can be asked again; it is answered from the cache without a new request.
 
@@ -677,6 +734,16 @@ The **Session History** panel at the bottom of the page tracks all jobs (with us
 * **Clearing All History:** Click **🗑️ Clear All** (with confirmation) to delete all jobs, books and results while preserving the translation cache. This can't be undone. A backup you made is kept (its file stays ready to download), and your series stay, without the deleted books.
 * **Your work is kept until you delete it:** restarting BookApp never removes jobs, books or results, whatever their age or file name. As history only shrinks when you delete, remove what you no longer need to free disk space.
 * **📚 and 📍 on a book:** its series and place in it, and how far your reading apps have got (see [Reading-Position Sync](#-reading-position-sync-koreader-readest)).
+
+### 🔎 Search in Every Book
+**🔎 Αναζήτηση** (in Session History) finds a word or a phrase in all your books, in the originals and in the translations.
+* **Accents and capitals don't matter:** *φαρο* finds *φάρο*, *ΦΆΡΟΣ* and *Φάρου*.
+* **A word also finds its longer forms:** *φάρ* finds *φάρος* and *φάρου*; *light* finds *lights* and *lighthouse*.
+* **Several words:** a page must hold all of them. **"A phrase in quotes"** (also «…») is found as written, word after word.
+* Results are grouped by book, the most relevant first, with how many pages of each book match, and the lines around the words with the words marked. The first 60 pages are shown.
+* **Press a result** to open the book in the reader at that page, with the words marked (a page of the original opens next to its translation, **Δίπλα-δίπλα**).
+* **The index:** the first search indexes your books, one after another, in the background; the window shows *⏳ Ευρετήριο: 12/40 βιβλία* and fills in the results when it is done. A book that is new, translated again or edited (Review & Edit) is indexed again at the next search; a deleted book leaves the index. Comics are not indexed (their text is part of the pictures); a scanned PDF is, once its pages have been read.
+* With user accounts, you search only your own books. No Gemini request is made: the search runs on the server.
 
 ### 💾 Backup & Restore
 **💾 Αντίγραφο ασφαλείας** (in Session History) puts all your books in one ZIP file: the uploaded originals, the translations and their files, Book Insights, covers, the names lists, your series, your reading positions and the Glossary. Keep it safe, or use it to move your books to another BookApp server (for example from the Ubuntu server to the Synology).
@@ -772,3 +839,12 @@ On an iPhone or iPad a file opened in the page covers BookApp; in the Home Scree
 
 #### ❓ Why does the reader voice stumble on foreign names?
 * Use **AI Polish for Spoken Audio (style="audiobook")**, which phonetically transcribes foreign names into Greek characters (`Keeton` ➔ `Κίτον`, `DNA` ➔ `Ντι-Εν-Έι`) and spells out all numbers in full Greek words.
+
+#### ❓ Can I ask the book a question without spoilers?
+* Yes. In **💬 Ρωτήστε το βιβλίο** tick **🛡️ Χωρίς spoilers** and write the page (EPUB: chapter) you have read up to; only those pages reach the AI. **👥 Πρόσωπα ως εκεί**, **🕸️ Σχέσεις ως εκεί** and **🧭 Ανακεφαλαίωση** do the same. With KOReader or Readest synced, the page is filled in from where you stopped. See [No Spoilers](#-no-spoilers-only-what-you-have-read).
+
+#### ❓ The search finds nothing in a book I just translated.
+* The book is indexed at the first search after it changed: the window shows *⏳ Ευρετήριο* while it works and searches again when it is done. Comics are never indexed (their text is part of the pictures). A scanned PDF is indexed once its pages have been read (by a translation or by Book Insights).
+
+#### ❓ How do I make Anki cards from a book?
+* In Book Insights (Advanced Mode), choose the **Γλώσσα κειμένου** of the meanings (e.g. Ελληνικά for an English book), press **🗂️ Λεξιλόγιο**, then **⬇️ Anki (CSV)**. In Anki: *File → Import*, choose the file and map its four fields (word, meaning, sentence, page) to your note type. When the book has a Greek translation, the meanings are the words that translation used.

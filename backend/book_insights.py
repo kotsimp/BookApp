@@ -152,6 +152,13 @@ _REASON_RULES: List[Tuple["re.Pattern", Callable[["re.Match"], str]]] = [
     (re.compile(r"the guide needs its four sections"),
      lambda m: "Ο οδηγός μελέτης δεν είχε και τις τέσσερις ενότητες."),
     (re.compile(r"no events found"), lambda m: "Δεν βρέθηκαν γεγονότα."),
+    (re.compile(r"no words were found word for word"), lambda m: "Καμία λέξη δεν βρέθηκε αυτούσια στο βιβλίο."),
+    (re.compile(r"not enough people for a map"), lambda m: "Ο κατάλογος προσώπων έχει λιγότερα από δύο πρόσωπα."),
+    (re.compile(r"no relations found between the people"), lambda m: "Δεν βρέθηκαν σχέσεις ανάμεσα στα πρόσωπα."),
+    (re.compile(r"the recap needs a section for each book"),
+     lambda m: "Η ανακεφαλαίωση δεν είχε ενότητα για κάθε βιβλίο."),
+    (re.compile(r"the earlier books have no text to recap"),
+     lambda m: "Τα προηγούμενα βιβλία δεν έχουν κείμενο για ανακεφαλαίωση."),
 ]
 
 
