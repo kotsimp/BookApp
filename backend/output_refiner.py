@@ -325,6 +325,10 @@ def inspect_text_quality(
                 continue
             issues.append(RefinementIssue("grammar", f"Latin characters inside Greek word: '{m.group(0)}'", m.group(0),
                                           "warning", _line_of(text, m.start()), True))
+        fix_foreign = getattr(typography, "fix_foreign_letters_in_greek_words", None)
+        if fix_foreign and fix_foreign(text) != text:  # 'γυναīκα', 'Gατος', 'αـόριστο'
+            issues.append(RefinementIssue("grammar", "A letter of another script inside a Greek word", "", "warning",
+                                          None, True))
         for m in re.finditer(r"(?<![\w])(δε|μη)[ \t]+(?=[κπτξψ]|μπ|ντ|γκ|τσ|τζ|[αεηιουωάέήίόύώ])\w+", text, re.IGNORECASE):
             issues.append(RefinementIssue("grammar", f"Possible final-nu omission: '{m.group(0)}'", m.group(0),
                                           "info", _line_of(text, m.start()), True))

@@ -40,7 +40,9 @@ logger = logging.getLogger(__name__)
 
 EXTRA_VERSION = "1.2"   # bump when prompts/checks change: stored results are made again
 # ...or one kind's own version, so only its stored results are made again (drop these when EXTRA_VERSION moves on)
-KIND_VERSIONS = {"characters": "1.2-c2"}  # c2: the work's own pages only, no authors or quoted writers
+# c2: the work's own pages only, no authors or quoted writers; c3: a book without headings without its title page and
+# notices, descriptions in the output language, named animals among the people, no spelling with a Latin letter
+KIND_VERSIONS = {"characters": "1.2-c3", "characters_so_far": "1.2-c3", "relations": "1.2-c3"}
 
 
 def record_version(insight_type: str) -> str:
@@ -220,6 +222,14 @@ def tidy(text: str, lang: str, unit: str) -> str:
     return _ITALIC_RE.sub(r"\1", text)
 
 
+_MIXED_WORD_RE = re.compile(r"\b(?=\w*[A-Za-z\u00c0-\u024f])(?=\w*[\u0370-\u03ff\u1f00-\u1fff])\w+")
+
+
+def mixed_script(text: str) -> bool:
+    """A word with Latin and Greek letters in it ("Ο Μαύρος Gατος", live finding): no spelling of a name."""
+    return bool(_MIXED_WORD_RE.search(unicodedata.normalize("NFC", text or "")))
+
+
 def _fold(s: str) -> str:
     """For finding a passage of the book: one form for quotes, dashes, accents' composition and spaces."""
     s = unicodedata.normalize("NFC", s or "").replace("­", "")
@@ -386,12 +396,15 @@ _CHARACTERS_TASK = (
     "TASK: from THIS PART of the book, list the PEOPLE who appear (characters, or real persons in non-fiction) and the "
     "KEY TERMS (concepts, places, institutions, invented words) a reader needs. Use ONLY what this part says.\n"
     "Return ONLY a JSON object: {\"people\": [{\"name\": \"the name exactly as written in the text\", "
-    "\"name_out\": \"the name in the output language and script\", \"role\": \"who they are, one sentence\", "
-    "\"relations\": \"their relations to other people, or empty\"}], \"terms\": [{\"term\": \"exactly as written\", "
-    "\"term_out\": \"in the output language\", \"definition\": \"one sentence\"}]}. At most 25 people and 25 terms; "
-    "leave out passing mentions. Leave out the book's author (unless they take part in it, as in a memoir) and people "
-    "who are only quoted or cited (epigraphs, sources). Ships, planets, places, objects and organisations are terms, "
-    "not people. No other text."
+    "\"name_out\": \"the name in the output language and script\", \"role\": \"who they are, one sentence in the "
+    "output language\", \"relations\": \"their relations to other people, in the output language, or empty\"}], "
+    "\"terms\": [{\"term\": \"exactly as written\", \"term_out\": \"in the output language\", \"definition\": \"one "
+    "sentence in the output language\"}]}. Write role, relations and definition in the output language, never in the "
+    "book's own language. At most 25 people and 25 terms; leave out passing mentions. Leave out the book's author "
+    "(unless they take part in it, as in a memoir), people named only on its title, copyright or credits pages "
+    "(publisher, editor, translator, the maker of the e-book) and people who are only quoted or cited (epigraphs, "
+    "sources). A named animal or other being that takes part in the story (a pet, a horse, a robot) is one of the "
+    "people. Ships, planets, places, objects and organisations are terms, not people. No other text."
 )
 
 # Notes and references name the sources, not the people of the book
@@ -561,6 +574,12 @@ async def _characters(ctx: _Ctx) -> Tuple[str, Dict[str, Any]]:
         return _greek_share(text)
 
     entries = kept_people + kept_terms
+    if ctx.lang == "greek":  # a Greek spelling with a Latin letter in it is none: the name shows as written in the
+        for item in entries:  # book, and the Glossary does not take it
+            for k in ("name_out", "term_out"):
+                if mixed_script(item.get(k, "")):
+                    item[k] = ""
+            item["aka"] = [a for a in item.get("aka") or [] if not (len(a) == 2 and mixed_script(a[1]))]
     if ctx.lang == "greek":  # names a Greek description left in Latin letters, in the list's own Greek spelling
         spellings = _greek_spellings(entries)
         for item in entries:
@@ -668,6 +687,33 @@ _NOT_A_CHAPTER_RE = re.compile(
 )
 
 
+# A notice before the work begins (copyright, licence, publication details), accent-free in lower case
+_NOTICE_RE = re.compile(r"\b(?:copyright|all rights reserved|public domain|isbn|e-?book|first published|published by"
+                        r"|printed in|creative commons|project gutenberg|πνευματικα δικαιωματα|με επιφυλαξη"
+                        r"|πρωτη εκδοση)\b")
+FRONT_MATTER_MAX_PAGES = 5
+
+
+def _plain(text: str) -> str:
+    """Accent-free, in lower case: for matching words in Greek and English alike."""
+    return "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.combining(c)).casefold()
+
+
+def front_matter_pages(pages: List[Tuple[int, str]]) -> set:
+    """The pages of a book without chapter headings that come before the work itself: its first page when that is a
+    title page (a few words) and notices (copyright, licence, publication details), up to the first page of the
+    work. The names on them (the author, the maker of the e-book) are no people of the book (live finding: The Black
+    Cat from Elegant Ebooks listed its author and the PDF's maker as its characters)."""
+    found: set = set()
+    for i, (n, text) in enumerate(pages[:FRONT_MATTER_MAX_PAGES]):
+        s = text.strip()
+        if (i == 0 and len(s) < 300) or (len(s) < 2500 and _NOTICE_RE.search(_plain(s))):
+            found.add(n)
+            continue
+        break
+    return found if len(found) < len(pages) else set()
+
+
 def _split_long(c: Dict[str, Any]) -> List[Dict[str, Any]]:
     """A chapter longer than CHAPTER_MAX_CHARS as pieces of about PIECE_CHARS, cut where a page ends (or, in an
     EPUB chapter, where a sentence ends), so its middle is summarised too."""
@@ -754,6 +800,8 @@ def detect_chapters(pages: List[Tuple[int, str]], unit: str,
                 if not (c["title"] and _NOT_A_CHAPTER_RE.match(_toc_key(c["title"])))] or chapters
     chapters = [piece for c in chapters for piece in _split_long(c)]
     if len(chapters) < 2:
+        front = front_matter_pages(pages)  # a title page and a copyright notice are no part of the work
+        pages = [(n, t) for n, t in pages if n not in front]
         total = sum(len(t) for _, t in pages)
         parts = max(2, min(12, round(total / 25_000)))
         per = max(1, -(-len(pages) // parts))
@@ -881,6 +929,8 @@ async def _chapter(ctx: _Ctx) -> Tuple[str, Dict[str, Any]]:
     first, _, rest = text.strip().partition("\n")
     own = re.sub(r"^#+\s*", "", first).strip() if first.lstrip().startswith("#") else ""
     body = rest.strip() if own else text.strip()
+    # "No other headings": one the model added anyway ("## I" under the title: live finding) is left out
+    body = re.sub(r"\n{3,}", "\n\n", "\n".join(ln for ln in body.split("\n") if not re.match(r"\s*#{1,6}\s", ln))).strip()
     w = _words(ctx.lang)
     title = re.sub(r"\s*[(\[][^()\[\]]*[)\]]\s*$", "", own).strip() or c["title"] or f"{w['part']} {c['n']}"
     if c.get("piece"):  # the part's number is ours
@@ -1257,8 +1307,8 @@ _RELATIONS_TASK = (
 
 async def _relations(ctx: _Ctx) -> Tuple[str, Dict[str, Any]]:
     people = [p for p in ((ctx.base or {}).get("data") or {}).get("people") or [] if isinstance(p, dict)]
-    if len(people) < 2:
-        raise InsightsError("ai_output_rejected", "not enough people for a map", http_status=502)
+    if len(people) < 2:  # trying again would not help: the list of people is what it is
+        raise InsightsError("too_few_people", "not enough people for a map", http_status=422)
     names = [str(p.get("name_out") or p.get("name") or "").strip() for p in people]
     listing = [{"id": i, "name": names[i], "role": str(p.get("role") or ""), "relations": str(p.get("relations") or "")}
                for i, p in enumerate(people)]
@@ -1817,7 +1867,9 @@ def glossary_items(record: Dict[str, Any]) -> List[Tuple[str, str]]:
             forms = [(item.get(key), item.get(out_key))] + [tuple(a) for a in item.get("aka") or [] if len(a) == 2]
             for src, dst in forms:  # the name, and its short forms ("Szpindel" of "Isaac Szpindel")
                 src, dst = str(src or "").strip(), str(dst or "").strip()
+                if key == "name" and src and not any(w[:1].isupper() for w in src.split()):
+                    continue  # a person the book never names ("my wife": live finding) is no name to translate so
                 if (src and dst and src.casefold() != dst.casefold() and _greek_share(dst) >= 0.6
-                        and (src, dst) not in pairs):
+                        and not mixed_script(dst) and (src, dst) not in pairs):
                     pairs.append((src, dst))
     return pairs

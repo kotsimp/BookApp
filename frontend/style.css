@@ -1248,6 +1248,17 @@ html:not([lang="en"]) .help-lang[lang="en"] { display: none; }
 .help-body li { margin-bottom: 5px; }
 .help-body strong { color: var(--text-primary); }
 .help-lead { padding: 10px 14px; background: var(--bg-input); border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.help-toc { margin: 12px 0 4px; padding: 10px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm); }
+.help-toc-title { font-weight: 700; color: var(--text-primary); margin-bottom: 6px; }
+.help-toc-group { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-bottom: 8px; }
+.help-toc-group:last-child { margin-bottom: 0; }
+.help-toc a { padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-input);
+  color: var(--text-primary); font-size: 0.84rem; text-decoration: none; }
+.help-toc a:hover, .help-toc a:focus-visible { border-color: var(--border-focus); }
+.help-toc a.help-toc-head { flex-basis: 100%; padding: 0; border: 0; background: none; font-weight: 600; }
+.help-body h3, .help-body h4 { scroll-margin-top: 8px; }
+.help-top { margin-left: 6px; font-size: 0.75rem; text-decoration: none; opacity: 0.55; }
+.help-top:hover, .help-top:focus-visible { opacity: 1; }
 .help-faq details { border: 1px solid var(--border); border-radius: var(--radius-sm); margin-bottom: 8px; background: var(--bg-input); }
 .help-faq summary { cursor: pointer; padding: 10px 14px; font-weight: 600; color: var(--text-primary); }
 .help-faq details[open] summary { border-bottom: 1px solid var(--border); }

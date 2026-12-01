@@ -106,6 +106,29 @@ class TestPdf(TempCase):
             self.assertEqual(text.split()[0], str(n), f"page {n}")
             self.assertNotIn(str(40 + n), text.split(), f"page {n}")
 
+    def test_text_in_a_font_without_its_character_map_is_left_out(self):
+        """Live finding (The Black Cat from Elegant Ebooks): the publisher's logo, in a TrueType font embedded without
+        its character map, came out as '7^WYS`f7Taa]e' and was translated, read aloud and indexed. Glyph numbers carry
+        control characters (glyph 3 is the space); real text never does."""
+        path = self.dir / "logo.pdf"
+        with pymupdf.open() as doc:
+            page = doc.new_page()
+            page.insert_text((72, 100), "THE BLACK CAT", fontname="tibo", fontsize=30)
+            page.insert_text((72, 200), "7^WYS`f\x037Taa]e\x03", fontname="cour", fontsize=30)
+            doc.new_page().insert_text((72, 100), BODY, fontname="tiro", fontsize=11)
+            # a page all in such a font: nothing, and not the garbage by another way
+            doc.new_page().insert_text((72, 100), "7^WYS`f\x037Taa]e\x03", fontname="cour", fontsize=30)
+            # one stray control character in real text: the text stays
+            doc.new_page().insert_text((72, 100), f"{BODY}\n{BODY} \x02 and more.\n{BODY}", fontname="tiro", fontsize=10)
+            doc.save(path)
+        pages = list(parsers.parse_pdf(str(path)))
+        self.assertEqual([p["page"] for p in pages], [1, 2, 4])
+        text = "\n".join(p["text"] for p in pages)
+        self.assertIn("THE BLACK CAT", text)
+        for garbage in ("WYS", "Taa]e", "7^"):
+            self.assertNotIn(garbage, text)
+        self.assertEqual(pages[-1]["text"].count(BODY), 3)
+
     def test_ligatures_and_soft_hyphens(self):
         self.assertEqual(parsers._clean_text(f"e{chr(0xFB03)}cient repre{chr(0xAD)}\nsentation"), "efficient representation")
 

@@ -98,6 +98,15 @@ class TestCleanersKeepCorrectText(unittest.TestCase):
 
     def test_real_corruption_is_still_repaired(self):
         self.assertEqual(typography.clean_script_glitches_and_foreign_artifacts("kαι Aυτό"), "και Αυτό")
+        # live findings (The Black Cat's Book Insights): a letter of another script typed inside a Greek word
+        self.assertEqual(typography.fix_foreign_letters_in_greek_words("Η γυναīκα, ο Gατος, αν και αـόριστο"),
+                         "Η γυναίκα, ο Γατος, αν και αόριστο")
+        from backend.output_refiner import refine_text_content
+        self.assertEqual(refine_text_content("Η γυναīκα του ήταν καλή.", target_lang="greek")[0],
+                         "Η γυναίκα του ήταν καλή.")
+        for fine in ("TNFα και kΩ", "Gamma ακτίνες", "Ο Γιώργος (George) ήρθε", "DNA του", "pH 7", "Lena και Λένα",
+                     "Café στην Αθήνα"):
+            self.assertEqual(typography.fix_foreign_letters_in_greek_words(fine), fine)
         self.assertTrue(typography.is_corrupt_greek_word("ΣΥΡIAKΕΣ"))
 
     def test_heading_case_is_never_half_converted(self):

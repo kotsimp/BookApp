@@ -412,6 +412,39 @@ def format_greek_punctuation(text: str) -> str:
 _SCI_UNIT_RE = re.compile(r"^[μµΔΩαβγλσπρ][A-Za-z]{1,2}\d*$")
 
 
+_GR_LETTER = "\u0370-\u03ff\u1f00-\u1fff"
+_LATIN_ACCENTED_TO_GREEK = str.maketrans({
+    "á": "ά", "à": "ά", "ā": "ά", "é": "έ", "è": "έ", "ē": "έ", "í": "ί", "ì": "ί", "ī": "ί",
+    "ó": "ό", "ò": "ό", "ō": "ό", "ú": "ύ", "ù": "ύ", "ū": "ύ"})
+# Latin letters with no Greek look-alike, written for the Greek letter they stand for
+_LATIN_TRANSLIT_TO_GREEK = {"G": "Γ", "g": "γ", "D": "Δ", "d": "δ", "L": "Λ", "l": "λ", "F": "Φ", "f": "φ"}
+_FOREIGN_IN_GREEK_RE = re.compile(
+    rf"(?<=[{_GR_LETTER}])[\u0640\u200b-\u200d\u2060\ufeff]+(?=[{_GR_LETTER}])"           # tatweel, zero widths
+    rf"|(?<=[{_GR_LETTER}])[áàāéèēíìīóòōúùū](?=[{_GR_LETTER}])"                         # an accented Latin vowel
+    rf"|(?<![\w])[GDLF](?=[{_GR_LETTER}]{{3,}}(?![\w]))"                                 # a word's first letter
+    rf"|(?<=[{_GR_LETTER}]{{2}})[gdlf](?=[{_GR_LETTER}]{{2}})")
+
+
+def fix_foreign_letters_in_greek_words(text: str) -> str:
+    """A letter of another script that a model typed inside a Greek word (live findings, The Black Cat's Book
+    Insights): an Arabic tatweel or a zero-width character ('αـόριστο' -> 'αόριστο'), a Latin vowel with an accent or
+    macron ('γυναīκα' -> 'γυναίκα'), a Latin letter with no Greek look-alike for the one it stands for ('Gατος' ->
+    'Γατος'). Only between Greek letters, or opening a word of Greek letters; the look-alikes are
+    clean_script_glitches_and_foreign_artifacts' own."""
+    if not text:
+        return text
+
+    def fix(m: re.Match) -> str:
+        c = m.group(0)
+        if c in _LATIN_TRANSLIT_TO_GREEK:
+            return _LATIN_TRANSLIT_TO_GREEK[c]
+        if c[0] in "\u0640\u200b\u200c\u200d\u2060\ufeff":
+            return ""
+        return c.translate(_LATIN_ACCENTED_TO_GREEK)
+
+    return _FOREIGN_IN_GREEK_RE.sub(fix, text)
+
+
 def clean_script_glitches_and_foreign_artifacts(text: str) -> str:
     """
     Cleans up subword cross-lingual script bleed, foreign words, and exotic token leaks:
@@ -464,6 +497,7 @@ def clean_script_glitches_and_foreign_artifacts(text: str) -> str:
     text = re.sub(r"(?<=[α-ωΑ-Ωά-ώΆ-Ώ])[\u10D0-\u10FF]+|[\u10D0-\u10FF]+(?=[α-ωΑ-Ωά-ώΆ-Ώ])", "", text)
 
     # 6. Arabic letters leaking into Greek words
+    text = fix_foreign_letters_in_greek_words(text)
     text = re.sub(r"Ταγματάρχه", "Ταγματάρχη", text)
     text = re.sub(r"Α‌هایς", "Άλλοι", text)
 

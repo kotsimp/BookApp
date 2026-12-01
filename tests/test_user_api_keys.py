@@ -504,7 +504,7 @@ class TestRejectedKeys(Base):
                          "API key not valid. Please pass a valid API key.")
         msg = rejected_key_message(f"Gemini API error (400): {GOOGLE_400}")
         self.assertTrue(msg.startswith("❌ Η Google απέρριψε το κλειδί Gemini (API key not valid."), msg)
-        self.assertIn("🔑 Gemini API Key", msg)
+        self.assertIn("🔑 Μηχανή AI & κλειδιά API", msg)
         self.assertIn("has not been used", rejected_key_message(
             f"Gemini API authentication error (403): {GOOGLE_403}"))
         for other in ("Gemini API error (429): RESOURCE_EXHAUSTED", "Gemini API error (500): overloaded",
@@ -641,8 +641,8 @@ assert.strictEqual(el('ai-polish-quota-warning-title').textContent, '❌ Μη έ
 assert.ok(!el('ai-polish-quota-warning-text').innerHTML.includes('Εξαντλήθηκε'), 'no renewal time for a rejected key');
 ctx.updateNavGeminiBadge(all);
 assert.strictEqual(el('nav-gemini-quota-badge').textContent, '❌ Μη έγκυρο κλειδί');
-assert.ok(ctx.isQuotaMessage('❌ Η Google απέρριψε τα κλειδιά Gemini. Βάλτε ένα έγκυρο κλειδί στο 🔑 Gemini API Key για να συνεχιστεί η εργασία.'));
-assert.ok(!ctx.isQuotaMessage('❌ Η Google απέρριψε το κλειδί Gemini (x). Βάλτε ένα έγκυρο κλειδί στο 🔑 Gemini API Key και δοκιμάστε ξανά.'));
+assert.ok(ctx.isQuotaMessage('❌ Η Google απέρριψε τα κλειδιά Gemini. Βάλτε ένα έγκυρο κλειδί στο 🔑 Μηχανή AI & κλειδιά API για να συνεχιστεί η εργασία.'));
+assert.ok(!ctx.isQuotaMessage('❌ Η Google απέρριψε το κλειδί Gemini (x). Βάλτε ένα έγκυρο κλειδί στο 🔑 Μηχανή AI & κλειδιά API και δοκιμάστε ξανά.'));
 // in English
 const i18n = vm.createContext({ console, MutationObserver: class { observe() {} }, CustomEvent: class {},
   localStorage: { getItem: () => null, setItem() {} }, navigator: { language: 'el-GR' },
@@ -656,16 +656,16 @@ assert.strictEqual(en('Το κλειδί της θέσης 3 εξάντλησε 
   'The key in slot 3 has used up its daily limit — available again at 10:00 (in 2 hours 5 minutes).');
 assert.strictEqual(en('⏳ Το κλειδί Gemini της θέσης 2 εξάντλησε το ημερήσιο όριό του· ξανά στις 10:00 π.μ.'),
   '⏳ The Gemini key in slot 2 has used up its daily limit; available again at 10:00 π.μ.');
-assert.strictEqual(en('❌ Η Google απέρριψε το κλειδί Gemini της θέσης 2: βάλτε ένα έγκυρο στο 🔑 Gemini API Key.'),
-  '❌ Google rejected the Gemini key in slot 2: put a valid one in 🔑 Gemini API Key.');
+assert.strictEqual(en('❌ Η Google απέρριψε το κλειδί Gemini της θέσης 2: βάλτε ένα έγκυρο στο 🔑 Μηχανή AI & κλειδιά API.'),
+  '❌ Google rejected the Gemini key in slot 2: put a valid one in 🔑 AI engine & API keys.');
 assert.strictEqual(en('Η Google απέρριψε το κλειδί της θέσης 1 (API key not valid. Please pass a valid API key.): βάλτε στη θέση του ένα έγκυρο κλειδί και πατήστε 💾 Αποθήκευση Pool.'),
   'Google rejected the key in slot 1 (API key not valid. Please pass a valid API key.): put a valid key in its place and press 💾 Save pool.');
-assert.strictEqual(en('❌ Η Google απέρριψε το κλειδί Gemini (API key not valid. Please pass a valid API key.). Βάλτε ένα έγκυρο κλειδί στο 🔑 Gemini API Key και δοκιμάστε ξανά.'),
-  '❌ Google rejected the Gemini key (API key not valid. Please pass a valid API key.). Put a valid key in 🔑 Gemini API Key and try again.');
+assert.strictEqual(en('❌ Η Google απέρριψε το κλειδί Gemini (API key not valid. Please pass a valid API key.). Βάλτε ένα έγκυρο κλειδί στο 🔑 Μηχανή AI & κλειδιά API και δοκιμάστε ξανά.'),
+  '❌ Google rejected the Gemini key (API key not valid. Please pass a valid API key.). Put a valid key in 🔑 AI engine & API keys and try again.');
 for (const t of ['❌ Μη έγκυρο κλειδί', '❌ Μη έγκυρο κλειδί Gemini', 'Κλειδί Google Gemini:',
   '⚠️ Σταμάτησε: η Google απέρριψε το κλειδί Gemini',
-  '❌ Η Google απέρριψε το κλειδί Gemini: βάλτε ένα έγκυρο στο 🔑 Gemini API Key (συνεχίζει μόλις αποθηκευτεί)',
-  '❌ Η Google απέρριψε τα κλειδιά Gemini. Βάλτε ένα έγκυρο κλειδί στο 🔑 Gemini API Key για να συνεχιστεί η εργασία.',
+  '❌ Η Google απέρριψε το κλειδί Gemini: βάλτε ένα έγκυρο στο 🔑 Μηχανή AI & κλειδιά API (συνεχίζει μόλις αποθηκευτεί)',
+  '❌ Η Google απέρριψε τα κλειδιά Gemini. Βάλτε ένα έγκυρο κλειδί στο 🔑 Μηχανή AI & κλειδιά API για να συνεχιστεί η εργασία.',
   'Η Google απέρριψε το κλειδί Gemini σας (μη έγκυρο). Βάλτε ένα έγκυρο κλειδί για να συνεχιστούν οι εργασίες με AI.']) {
   assert.ok(!/[Ͱ-Ͽ]/.test(en(t)), 'no English for: ' + t);
 }

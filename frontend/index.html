@@ -8,8 +8,8 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <link rel="stylesheet" href="style.css?v=2.27.0" />
-  <script src="i18n.js?v=1.23.0"></script>
+  <link rel="stylesheet" href="style.css?v=2.28.0" />
+  <script src="i18n.js?v=1.24.0"></script>
   <script src="theme.js?v=1.0.0"></script>
   <!-- App icon: SVG for Chrome/Firefox/Edge, PNG/ICO for Safari, apple-touch-icon for the iPhone/iPad home screen -->
   <link rel="icon" href="favicon.ico" sizes="48x48" />
@@ -95,9 +95,9 @@
       <span class="tab-icon">❓</span>
       <span class="tab-label">Βοήθεια</span>
     </button>
-    <button class="tab-btn tab-btn-tool" id="btn-settings" onclick="openApiKeyModal()" title="Ρυθμίσεις & Gemini API Key">
+    <button class="tab-btn tab-btn-tool" id="btn-settings" onclick="openApiKeyModal()" title="Μηχανή AI & κλειδιά API">
       <span class="tab-icon">🔑</span>
-      <span class="tab-label">Gemini API Key</span>
+      <span class="tab-label">Μηχανή AI & κλειδιά API</span>
       <span id="nav-gemini-quota-badge" style="display:none; font-size:0.72rem; padding:2px 7px; border-radius:10px; font-weight:600; margin-left:6px"></span>
     </button>
     <button class="tab-btn tab-btn-tool tab-btn-icon-only" id="btn-nav-refresh" onclick="refreshPageApp()" title="Ανανέωση Σελίδας (Refresh)" aria-label="Ανανέωση σελίδας">
@@ -1805,9 +1805,14 @@
 
       <section class="help-lang" lang="el" translate="no">
         <p class="help-lead">Η εφαρμογή μεταφράζει βιβλία και έγγραφα (Αγγλικά ⇄ Ελληνικά), φτιάχνει ηχητικά βιβλία και γράφει περιλήψεις. Οι εργασίες τρέχουν στον διακομιστή: μπορείτε να κλείσετε τη σελίδα και να επιστρέψετε αργότερα.</p>
+        <nav class="help-toc" id="help-el-toc" aria-label="Περιεχόμενα">
+          <div class="help-toc-title">📑 Περιεχόμενα</div>
+          <div class="help-toc-group"><a class="help-toc-head" href="#help-el-guide" onclick="return helpJump(this)">📖 Σύντομος οδηγός</a> <a href="#help-el-g-translate" onclick="return helpJump(this)">🌐 Μετάφραση</a> <a href="#help-el-g-audio" onclick="return helpJump(this)">🎧 Ηχητικό βιβλίο</a> <a href="#help-el-g-insights" onclick="return helpJump(this)">💡 Book Insights</a> <a href="#help-el-g-keys" onclick="return helpJump(this)">🔑 Κλειδιά Gemini</a> <a href="#help-el-g-tokens" onclick="return helpJump(this)">🪙 Τι χρησιμοποιεί AI</a> <a href="#help-el-g-paid" onclick="return helpJump(this)">💳 Claude & OpenAI</a> <a href="#help-el-g-more" onclick="return helpJump(this)">🧰 Επίσης</a></div>
+          <div class="help-toc-group"><a class="help-toc-head" href="#help-el-faq" onclick="return helpJump(this)">💬 Συχνές ερωτήσεις</a> <a href="#help-el-f-translate" onclick="return helpJump(this)">🌐 Μετάφραση</a> <a href="#help-el-f-keys" onclick="return helpJump(this)">🔑 Κλειδιά και ημερήσιο όριο</a> <a href="#help-el-f-insights" onclick="return helpJump(this)">💡 Book Insights και ερωτήσεις</a> <a href="#help-el-f-library" onclick="return helpJump(this)">📚 Βιβλιοθήκη και συσκευές</a> <a href="#help-el-f-account" onclick="return helpJump(this)">🛠️ Λογαριασμός και προβλήματα</a></div>
+        </nav>
 
-        <h3>📖 Σύντομος οδηγός</h3>
-        <h4>🌐 Μετάφραση</h4>
+        <h3 id="help-el-guide">📖 Σύντομος οδηγός</h3>
+        <h4 id="help-el-g-translate">🌐 Μετάφραση <a class="help-top" href="#help-el-toc" onclick="return helpJump(this)" title="Περιεχόμενα" aria-label="Περιεχόμενα">⬆</a></h4>
         <ol>
           <li>Ανεβάστε ένα αρχείο <strong>PDF, DOCX, EPUB</strong> ή κόμικ <strong>CBZ / CBR</strong>. Αν ανεβάσετε πολλά μαζί, μπαίνουν σε ουρά και μεταφράζονται το ένα μετά το άλλο.</li>
           <li><strong>⚡ Απλή λειτουργία:</strong> πατήστε <strong>🌐 Έναρξη μετάφρασης</strong> και η εφαρμογή διαλέγει μόνη της γλώσσα, μορφή και διάταξη.<br/>
@@ -1816,9 +1821,9 @@
           <li>Η κάρτα προόδου δείχνει το βήμα, το ποσοστό και τον χρόνο που απομένει.</li>
           <li>Στο τέλος, το πράσινο κουμπί κατεβάζει το αρχείο και τα μικρά κουμπιά δίνουν τις άλλες μορφές (PDF, DOCX, EPUB, TXT). Με <strong>📖 Ανάγνωση τώρα</strong> το διαβάζετε στον browser και με <strong>✏️ Έλεγχος &amp; διόρθωση</strong> διορθώνετε τη μετάφραση δίπλα στο πρωτότυπο. Το <strong>🔀 Δίγλωσσο</strong> δίνει πρωτότυπο και μετάφραση μαζί, παράγραφο προς παράγραφο.</li>
         </ol>
-        <h4>🎧 Ηχητικό βιβλίο</h4>
+        <h4 id="help-el-g-audio">🎧 Ηχητικό βιβλίο <a class="help-top" href="#help-el-toc" onclick="return helpJump(this)" title="Περιεχόμενα" aria-label="Περιεχόμενα">⬆</a></h4>
         <p>Ανεβάστε PDF, DOCX ή EPUB, διαλέξτε φωνή και ρυθμό αφήγησης και ξεκινήστε. Το ακούτε στο ενσωματωμένο πρόγραμμα αναπαραγωγής ή το κατεβάζετε ως MP3 ή ως M4B με κεφάλαια. Με <strong>📖 Κείμενο</strong> το κείμενο φωτίζεται καθώς ακούγεται· πατήστε μια πρόταση για να πάτε εκεί.</p>
-        <h4>💡 Book Insights</h4>
+        <h4 id="help-el-g-insights">💡 Book Insights <a class="help-top" href="#help-el-toc" onclick="return helpJump(this)" title="Περιεχόμενα" aria-label="Περιεχόμενα">⬆</a></h4>
         <p>Σύντομη περίληψη ή πλήρης σύνοψη ενός βιβλίου με ένα κλικ, και <strong>💬 Ρωτήστε το βιβλίο</strong>. Στην <strong>Προχωρημένη Λειτουργία</strong> διαλέγετε επίσης τύπο, γλώσσα και μορφή, και στο <strong>🔎 Περισσότερα για το βιβλίο</strong> τη <strong>Γλώσσα κειμένου</strong> και ένα από τα παρακάτω:</p>
         <ul>
           <li><strong>👥 Πρόσωπα &amp; όροι</strong>: ποιος είναι ποιος και οι βασικοί όροι, με τη σελίδα όπου πρωτοεμφανίζονται. Ονόματα που δεν υπάρχουν στο βιβλίο αφαιρούνται, όπως και ο συγγραφέας και όσοι μόνο παρατίθενται (π.χ. σε μότο). Με <strong>➕ Ονόματα στο Γλωσσάρι</strong> η ελληνική τους γραφή περνά στο Γλωσσάρι, ώστε η μετάφραση να τα γράφει παντού ίδια.</li>
@@ -1836,11 +1841,11 @@
         </ul>
         <p>Το <strong>📊 Το βιβλίο με μια ματιά</strong> φαίνεται μόλις ανοίξει ένα βιβλίο, και στις δύο λειτουργίες: λέξεις, χρόνος ανάγνωσης και ακρόασης, διάλογος, ονόματα που επανέρχονται, μήκος κεφαλαίων και μια χοντρική ένδειξη δυσκολίας. Μετριούνται από το κείμενο, χωρίς αίτημα Gemini.</p>
         <p>Κάθε αποτέλεσμα φαίνεται στην οθόνη, κατεβαίνει ως PDF, DOCX ή TXT, ακούγεται με <strong>🎧 Δημιουργία ήχου</strong> και κρατιέται με το βιβλίο. Χρειάζεται κλειδί Gemini.</p>
-        <h4>🔑 Κλειδιά Gemini</h4>
-        <p>Η μετάφραση με AI γίνεται με το Google Gemini. Ένα δωρεάν κλειδί φτιάχνεται στο <strong>aistudio.google.com/apikey</strong> και το προσθέτετε στο <strong>🔑 Gemini API Key</strong>. Χωράνε έως 8 κλειδιά, που δουλεύουν εκ περιτροπής.</p>
+        <h4 id="help-el-g-keys">🔑 Κλειδιά Gemini <a class="help-top" href="#help-el-toc" onclick="return helpJump(this)" title="Περιεχόμενα" aria-label="Περιεχόμενα">⬆</a></h4>
+        <p>Η μετάφραση με AI γίνεται με το Google Gemini. Ένα δωρεάν κλειδί φτιάχνεται στο <strong>aistudio.google.com/apikey</strong> και το προσθέτετε στο <strong>🔑 Μηχανή AI &amp; κλειδιά API</strong>. Χωράνε έως 8 κλειδιά, που δουλεύουν εκ περιτροπής.</p>
         <p>Η Google βάζει όριο σε κάθε μοντέλο χωριστά. Όταν σε ένα κλειδί δεν μένει κανένα μοντέλο για σήμερα, το κλειδί εξάντλησε το ημερήσιο όριό του: γίνεται κόκκινο, με την ώρα που ξαναδουλεύει, και ένα μήνυμα το λέει τη στιγμή που συμβαίνει· τα άλλα κλειδιά συνεχίζουν. Αν η Google απορρίψει ένα κλειδί (μη έγκυρο ή ληγμένο), η θέση του δείχνει <strong>❌ Μη έγκυρο κλειδί</strong> με τον λόγο: η αναμονή δεν βοηθά, βάλτε στη θέση του ένα έγκυρο κλειδί και πατήστε <strong>💾 Αποθήκευση Pool</strong>.</p>
         <p>Με λογαριασμούς χρηστών κάθε χρήστης έχει τα δικά του κλειδιά, και οι διαχειριστές επίσης: μόνο εκείνος τα βλέπει και μόνο οι δικές του εργασίες τα χρησιμοποιούν. Όταν εξαντληθεί το όριό τους, περιμένουν μόνο οι δικές του εργασίες· των άλλων συνεχίζουν. Χωρίς δικά σας κλειδιά, οι εργασίες σας γίνονται με τη δωρεάν μετάφραση.</p>
-        <h4>🪙 Τι χρησιμοποιεί Gemini (AI) και τι όχι</h4>
+        <h4 id="help-el-g-tokens">🪙 Τι χρησιμοποιεί Gemini (AI) και τι όχι <a class="help-top" href="#help-el-toc" onclick="return helpJump(this)" title="Περιεχόμενα" aria-label="Περιεχόμενα">⬆</a></h4>
         <p>Ό,τι χρησιμοποιεί Gemini γίνεται με τα δικά σας κλειδιά και μετρά στο ημερήσιο όριό τους: αιτήματα και tokens, που φαίνονται στο <strong>Gemini σήμερα</strong> (στο μενού 👤 και στο παράθυρο των κλειδιών). Όλα τα άλλα δεν το αγγίζουν.</p>
         <p><strong>Με Gemini (χρειάζεται κλειδί):</strong></p>
         <ul>
@@ -1861,12 +1866,12 @@
           <li>Η <strong>🔎 Αναζήτηση</strong>, ο κατάλογος e-reader, ο συγχρονισμός της ανάγνωσης, οι συσκευές, το αντίγραφο ασφαλείας και οι λογαριασμοί.</li>
           <li>Ό,τι έχει ήδη γίνει: μια περίληψη ή μια ερώτηση ξανά, ή ένα κείμενο που έχει ήδη μεταφραστεί, έρχεται από ό,τι κρατήθηκε, χωρίς αίτημα.</li>
         </ul>
-        <h4>💳 Claude και OpenAI (επί πληρωμή)</h4>
+        <h4 id="help-el-g-paid">💳 Claude και OpenAI (επί πληρωμή) <a class="help-top" href="#help-el-toc" onclick="return helpJump(this)" title="Περιεχόμενα" aria-label="Περιεχόμενα">⬆</a></h4>
         <p>Το Gemini είναι δωρεάν και μένει η προεπιλογή. Αν έχετε κλειδί <strong>Claude</strong> (Anthropic) ή <strong>OpenAI</strong>, μπορείτε να το διαλέξετε στο <strong>🔑</strong>, στη <strong>🤖 Μηχανή AI</strong>: βάλτε το κλειδί, διαλέξτε μοντέλο (φαίνεται η τιμή του) και πατήστε <strong>💾 Αποθήκευση μηχανής AI</strong>. Το <strong>🔍 Έλεγχος κλειδιού</strong> είναι δωρεάν.</p>
         <p><strong>Κάθε αίτημα χρεώνεται στον δικό σας λογαριασμό</strong> στην Anthropic ή στην OpenAI: κάθε ομάδα σελίδων μιας μετάφρασης, κάθε αποτέλεσμα των Book Insights, κάθε ερώτηση. Γι' αυτό η εφαρμογή το λέει παντού: σημείωση 💳 δίπλα στη μετάφραση, στο ηχητικό βιβλίο, στα Book Insights και στις ερωτήσεις, 💳 στην πάνω μπάρα, το κόστος σε δολάρια στην εκτίμηση πριν από την Έναρξη, και τι κόστισε μια εργασία όταν τελειώσει. Το 👤 δείχνει πόσα ξοδέψατε σήμερα.</p>
         <p>Η εκτίμηση του κόστους βγαίνει από το <strong>πραγματικό κόστος</strong>: κάθε αίτημα σε μηχανή επί πληρωμής μετριέται (πόσα tokens χρεώθηκαν για πόσο κείμενο). Η <strong>🧪 Δοκιμή πραγματικού κόστους</strong> στέλνει ένα πραγματικό αίτημα, μία σελίδα, αφού σας πει την τιμή του (λίγα λεπτά του δολαρίου), και δείχνει τι κόστισε και πόσο κοστίζουν 100 σελίδες. Ως τότε η εκτίμηση λέει ότι είναι πρόχειρη.</p>
         <p>Τα κόμικ μεταφράζονται πάντα με το Gemini, και η δωρεάν μετάφραση δεν περνά ποτέ σε μηχανή επί πληρωμή. Η <strong>ουρά</strong> κρατά τη μηχανή με την οποία μπήκε κάθε έγγραφο: ό,τι μπήκε με το Gemini μένει στο Gemini, ακόμη κι αν διαλέξετε μετά Claude ή OpenAI, ενώ αν γυρίσετε στο Gemini, ό,τι περιμένει στην ουρά δεν χρεώνεται. Αν η εταιρεία απορρίψει το κλειδί ή τελειώσει το υπόλοιπό σας, η εργασία σταματά με μήνυμα και δεν ξαναδοκιμάζει μόνη της. Για να γυρίσετε στο Gemini, διαλέξτε <strong>✨ Gemini</strong> και αποθηκεύστε.</p>
-        <h4>🧰 Επίσης</h4>
+        <h4 id="help-el-g-more">🧰 Επίσης <a class="help-top" href="#help-el-toc" onclick="return helpJump(this)" title="Περιεχόμενα" aria-label="Περιεχόμενα">⬆</a></h4>
         <ul>
           <li><strong>ΕΛ | EN</strong>: η γλώσσα της εφαρμογής. Το κείμενο των βιβλίων δεν αλλάζει.</li>
           <li><strong>☀️ / 🌙</strong>: φωτεινό θέμα τη μέρα, σκοτεινό τη νύχτα· πατήστε το για να το αλλάξετε.</li>
@@ -1881,36 +1886,12 @@
           <li><strong>📲 Κατάλογος e-reader</strong>: πάνω από τα βιβλία φαίνονται φάκελοι όταν έχουν κάτι: <strong>Σειρές</strong>, <strong>Διαβάζω τώρα</strong> και, σε βιβλιοθήκη με πάνω από 30 βιβλία, <strong>Πρόσφατα</strong>.</li>
         </ul>
 
-        <h3>💬 Συχνές ερωτήσεις</h3>
+        <h3 id="help-el-faq">💬 Συχνές ερωτήσεις</h3>
+        <h4 id="help-el-f-translate">🌐 Μετάφραση <a class="help-top" href="#help-el-toc" onclick="return helpJump(this)" title="Περιεχόμενα" aria-label="Περιεχόμενα">⬆</a></h4>
         <div class="help-faq">
-          <details>
-            <summary>Πώς ρωτάω το βιβλίο χωρίς να μάθω τη συνέχεια;</summary>
-            <p>Στο <strong>💬 Ρωτήστε το βιβλίο</strong> τσεκάρετε <strong>🛡️ Χωρίς spoilers</strong> και γράφετε ως ποια σελίδα (σε EPUB: κεφάλαιο) έχετε διαβάσει. Στο AI στέλνονται μόνο αυτές οι σελίδες, οπότε δεν μπορεί να αποκαλύψει κάτι από τη συνέχεια. Αν το βιβλίο συγχρονίζεται με το KOReader ή το Readest, η σελίδα συμπληρώνεται μόνη της από τη θέση σας. Το ίδιο κάνουν τα <strong>👥 Πρόσωπα ως εκεί</strong>, οι <strong>🕸️ Σχέσεις ως εκεί</strong> και η <strong>🧭 Ανακεφαλαίωση</strong>.</p>
-          </details>
-          <details>
-            <summary>Πώς βρίσκω μια λέξη ή φράση σε όλα τα βιβλία μου;</summary>
-            <p>Στο Ιστορικό πατήστε <strong>🔎 Αναζήτηση</strong>. Ψάχνει στα πρωτότυπα και στις μεταφράσεις, χωρίς τόνους και κεφαλαία· μια λέξη βρίσκει και τις μεγαλύτερες μορφές της (φάρ → φάρος, φάρου) και μια φράση σε εισαγωγικά βρίσκεται ακριβώς. Την πρώτη φορά τα βιβλία μπαίνουν στο ευρετήριο, ένα ένα, και τα αποτελέσματα συμπληρώνονται μόλις τελειώσει. Τα κόμικ δεν περιλαμβάνονται, γιατί το κείμενό τους είναι μέσα στις εικόνες.</p>
-          </details>
-          <details>
-            <summary>Πώς συνεχίζω την ανάγνωση σε άλλη συσκευή;</summary>
-            <p>Στο <strong>📲 Συσκευές</strong> φτιάξτε κωδικό συγχρονισμού. Στο KOReader ανοίξτε ένα βιβλίο, το μενού εργαλείων (🔧), το <strong>Progress sync</strong>, βάλτε τη διεύθυνση ως δικό σας διακομιστή και επιλέξτε <strong>Login</strong> με το όνομα χρήστη και τον κωδικό. Στο Readest βάλτε τα ίδια στο <strong>KOReader Sync</strong>. Συγχρονίζονται τα βιβλία που κατεβάσατε από το BookApp· η θέση σας φαίνεται στο Ιστορικό (📍) και στη «Η ιστορία ως τώρα».</p>
-            <p><strong>Ποια διεύθυνση;</strong> Αυτή με την οποία ανοίγετε το BookApp στον browser, με <strong>/kosync</strong> στο τέλος, π.χ. <strong>http://192.168.1.10:8000/kosync</strong>. Το <strong>📲 Συσκευές</strong> τη δείχνει ακριβώς, αν ανοίξετε το BookApp με τη διεύθυνση του διακομιστή (όχι με localhost). Τη διεύθυνση IP του διακομιστή τη βρίσκετε στο Ubuntu με την εντολή <strong>hostname -I</strong> και στο Synology στο <strong>Πίνακας Ελέγχου → Δίκτυο</strong>· η θύρα είναι η 8000 ή όποια ορίσατε ως BOOKAPP_PORT. Με HTTPS: https://το-domain-σας/kosync. Ο διακομιστής πρέπει να έχει την ενημέρωση και η συσκευή ανάγνωσης να τον βλέπει στο δίκτυο.</p>
-          </details>
-          <details>
-            <summary>Χρειάζομαι κλειδί Gemini;</summary>
-            <p>Όχι απαραίτητα. Χωρίς κλειδί η εφαρμογή χρησιμοποιεί τη δωρεάν μετάφραση της Google και μετά το MyMemory, με χαμηλότερη ποιότητα και μικρά όρια (η Google συχνά αρνείται μεγάλα κείμενα). Με ένα δωρεάν κλειδί Gemini η μετάφραση γίνεται με AI και είναι πολύ καλύτερη. Τα Book Insights χρειάζονται κλειδί. Ποιες λειτουργίες χρησιμοποιούν Gemini και ποιες όχι, το λέει το «🪙 Τι χρησιμοποιεί Gemini (AI) και τι όχι» πιο πάνω.</p>
-          </details>
           <details>
             <summary>Γιατί μια μετάφραση κρατά ώρες;</summary>
             <p>Σχεδόν πάντα λόγω των ορίων του δωρεάν Gemini (αιτήματα ανά λεπτό και ανά ημέρα), όχι λόγω του υπολογιστή ή του διακομιστή. Η Μέγιστη ποιότητα προσθέτει ένα 2ο πέρασμα, περίπου 3–8 δευτερόλεπτα ανά σελίδα. Περισσότερα κλειδιά από διαφορετικούς λογαριασμούς Google επιταχύνουν τη δουλειά.</p>
-          </details>
-          <details>
-            <summary>Τι γίνεται όταν εξαντληθεί το ημερήσιο όριο του Gemini;</summary>
-            <p>Με <strong>⏳ Αναμονή για επαναφορά</strong> (η προεπιλογή) η εργασία σταματά με ασφάλεια εκεί που έφτασε. Το όριο ανανεώνεται κάθε μέρα τα μεσάνυχτα ώρας Καλιφόρνιας (περίπου 10:00 ώρα Ελλάδας). Τότε οι εργασίες της ουράς συνεχίζουν μόνες τους, και μια μεμονωμένη εργασία επίσης, αν η σελίδα της είναι ανοιχτή· αλλιώς πατήστε <strong>▶️ Συνέχιση</strong>. Με <strong>🔄 Αυτόματη μετάβαση σε δωρεάν μοντέλο</strong> η εργασία συνεχίζει αμέσως με τη δωρεάν μηχανή, σε χαμηλότερη ποιότητα. Το παράθυρο των κλειδιών δείχνει τι περιμένει και μέχρι πότε.</p>
-          </details>
-          <details>
-            <summary>Βοηθούν πολλά κλειδιά από τον ίδιο λογαριασμό Google;</summary>
-            <p>Λίγο ή καθόλου. Η Google μετρά τα όρια ανά έργο (project), οπότε τα κλειδιά του ίδιου έργου μοιράζονται το ίδιο όριο. Για περισσότερο όριο προσθέστε κλειδιά από διαφορετικούς λογαριασμούς Google.</p>
           </details>
           <details>
             <summary>Θα χαθεί η μετάφραση αν κλείσω τη σελίδα ή γίνει επανεκκίνηση του διακομιστή;</summary>
@@ -1926,7 +1907,40 @@
           </details>
           <details>
             <summary>Μπορώ να δοκιμάσω πρώτα λίγες σελίδες;</summary>
-            <p>Ναι: με <strong>🧪 Μετάφραση δείγματος</strong> μεταφράζονται μόνο οι σελίδες που ορίζετε (στα EPUB, τα κεφάλαια), με τις ίδιες ρυθμίσεις. Η <strong>📊 Εκτίμηση</strong> λέει πόσα αιτήματα Gemini θέλει το δείγμα και πόσα όλο το βιβλίο. Αν σας αρέσει, πατήστε <strong>🌐 Μετάφραση ολόκληρου του βιβλίου</strong>. Το αρχείο του δείγματος κατεβαίνει με «_sample» στο όνομα.</p>
+            <p>Ναι: με <strong>🧪 Μετάφραση δείγματος</strong> μεταφράζονται μόνο οι σελίδες που ορίζετε (στα EPUB, τα κεφάλαια), με τις ίδιες ρυθμίσεις. Η μετάφραση με AI γίνεται σε ομάδες των περίπου 3 σελίδων, οπότε το δείγμα μπορεί να ξεκινά ή να τελειώνει μία-δυο σελίδες πιο πέρα· η κάρτα λέει ποιες σελίδες μεταφράστηκαν. Η <strong>📊 Εκτίμηση</strong> λέει πόσα αιτήματα Gemini θέλει το δείγμα και πόσα όλο το βιβλίο. Αν σας αρέσει, πατήστε <strong>🌐 Μετάφραση ολόκληρου του βιβλίου</strong>. Το αρχείο του δείγματος κατεβαίνει με «_sample» στο όνομα.</p>
+          </details>
+          <details>
+            <summary>Μεταφράζεται ένα σκαναρισμένο PDF (μόνο εικόνες σελίδων);</summary>
+            <p>Ναι, χωρίς OCR. Μόλις ανέβει, η εφαρμογή ρωτά τι περιέχει και προτείνει μία απάντηση:</p>
+            <p><strong>📖 Βιβλίο:</strong> το Gemini Vision διαβάζει πρώτα το κείμενο κάθε σελίδας (ένα αίτημα ανά σελίδα, σε ελαφρύ μοντέλο) και μετά μεταφράζεται όπως ένα ψηφιακό βιβλίο, σε όποια μορφή θέλετε. Το κείμενο που διαβάστηκε χρησιμεύει και για ηχοβιβλίο και Book Insights, που το διαβάζουν μόνα τους αν χρειαστεί.<br/>
+              <strong>🎨 Κόμικ:</strong> η μετάφραση γράφεται πάνω στις ίδιες τις σελίδες, στα μπαλόνια.<br/>
+              Και τα δύο χρειάζονται κλειδί Gemini.</p>
+          </details>
+          <details>
+            <summary>Ένα όνομα μεταφράζεται κάθε φορά διαφορετικά.</summary>
+            <p>Προσθέστε το στο <strong>📚 Γλωσσάρι</strong> με τη μετάφραση που θέλετε· τηρείται σε όλο το βιβλίο.</p>
+          </details>
+        </div>
+        <h4 id="help-el-f-keys">🔑 Κλειδιά και ημερήσιο όριο <a class="help-top" href="#help-el-toc" onclick="return helpJump(this)" title="Περιεχόμενα" aria-label="Περιεχόμενα">⬆</a></h4>
+        <div class="help-faq">
+          <details>
+            <summary>Χρειάζομαι κλειδί Gemini;</summary>
+            <p>Όχι απαραίτητα. Χωρίς κλειδί η εφαρμογή χρησιμοποιεί τη δωρεάν μετάφραση της Google και μετά το MyMemory, με χαμηλότερη ποιότητα και μικρά όρια (η Google συχνά αρνείται μεγάλα κείμενα). Με ένα δωρεάν κλειδί Gemini η μετάφραση γίνεται με AI και είναι πολύ καλύτερη. Τα Book Insights χρειάζονται κλειδί. Ποιες λειτουργίες χρησιμοποιούν Gemini και ποιες όχι, το λέει το «🪙 Τι χρησιμοποιεί Gemini (AI) και τι όχι» πιο πάνω.</p>
+          </details>
+          <details>
+            <summary>Τι γίνεται όταν εξαντληθεί το ημερήσιο όριο του Gemini;</summary>
+            <p>Με <strong>⏳ Αναμονή για επαναφορά</strong> (η προεπιλογή) η εργασία σταματά με ασφάλεια εκεί που έφτασε. Το όριο ανανεώνεται κάθε μέρα τα μεσάνυχτα ώρας Καλιφόρνιας (περίπου 10:00 ώρα Ελλάδας). Τότε οι εργασίες της ουράς συνεχίζουν μόνες τους, και μια μεμονωμένη εργασία επίσης, αν η σελίδα της είναι ανοιχτή· αλλιώς πατήστε <strong>▶️ Συνέχιση</strong>. Με <strong>🔄 Αυτόματη μετάβαση σε δωρεάν μοντέλο</strong> η εργασία συνεχίζει αμέσως με τη δωρεάν μηχανή, σε χαμηλότερη ποιότητα. Το παράθυρο των κλειδιών δείχνει τι περιμένει και μέχρι πότε.</p>
+          </details>
+          <details>
+            <summary>Βοηθούν πολλά κλειδιά από τον ίδιο λογαριασμό Google;</summary>
+            <p>Λίγο ή καθόλου. Η Google μετρά τα όρια ανά έργο (project), οπότε τα κλειδιά του ίδιου έργου μοιράζονται το ίδιο όριο. Για περισσότερο όριο προσθέστε κλειδιά από διαφορετικούς λογαριασμούς Google.</p>
+          </details>
+        </div>
+        <h4 id="help-el-f-insights">💡 Book Insights και ερωτήσεις <a class="help-top" href="#help-el-toc" onclick="return helpJump(this)" title="Περιεχόμενα" aria-label="Περιεχόμενα">⬆</a></h4>
+        <div class="help-faq">
+          <details>
+            <summary>Πώς ρωτάω το βιβλίο χωρίς να μάθω τη συνέχεια;</summary>
+            <p>Στο <strong>💬 Ρωτήστε το βιβλίο</strong> τσεκάρετε <strong>🛡️ Χωρίς spoilers</strong> και γράφετε ως ποια σελίδα (σε EPUB: κεφάλαιο) έχετε διαβάσει. Στο AI στέλνονται μόνο αυτές οι σελίδες, οπότε δεν μπορεί να αποκαλύψει κάτι από τη συνέχεια. Αν το βιβλίο συγχρονίζεται με το KOReader ή το Readest, η σελίδα συμπληρώνεται μόνη της από τη θέση σας. Το ίδιο κάνουν τα <strong>👥 Πρόσωπα ως εκεί</strong>, οι <strong>🕸️ Σχέσεις ως εκεί</strong> και η <strong>🧭 Ανακεφαλαίωση</strong>.</p>
           </details>
           <details>
             <summary>Μπορώ να κάνω ερωτήσεις για ένα βιβλίο;</summary>
@@ -1944,32 +1958,36 @@
             <summary>Πόσα αιτήματα Gemini χρειάζονται τα Book Insights;</summary>
             <p>Ένα σύντομο βιβλίο θέλει λίγα. Ένα μεγάλο μυθιστόρημα διαβάζεται ενότητα προς ενότητα, οπότε θέλει περισσότερα: π.χ. περίπου 6 για το «Ανά κεφάλαιο» ενός βιβλίου 300 σελίδων. Κάθε ερώτηση στο βιβλίο είναι ένα μεγάλο αίτημα. Με πολλά κλειδιά Gemini οι ενότητες διαβάζονται ταυτόχρονα, δύο ανά κλειδί: ίδια αιτήματα, πολύ λιγότερος χρόνος. Τα αποτελέσματα κρατιούνται με το βιβλίο, οπότε όταν τα ξανανοίγετε δεν ξοδεύεται κανένα αίτημα.</p>
           </details>
+        </div>
+        <h4 id="help-el-f-library">📚 Βιβλιοθήκη και συσκευές <a class="help-top" href="#help-el-toc" onclick="return helpJump(this)" title="Περιεχόμενα" aria-label="Περιεχόμενα">⬆</a></h4>
+        <div class="help-faq">
+          <details>
+            <summary>Πώς βρίσκω μια λέξη ή φράση σε όλα τα βιβλία μου;</summary>
+            <p>Στο Ιστορικό πατήστε <strong>🔎 Αναζήτηση</strong>. Ψάχνει στα πρωτότυπα και στις μεταφράσεις, χωρίς τόνους και κεφαλαία· μια λέξη βρίσκει και τις μεγαλύτερες μορφές της (φάρ → φάρος, φάρου) και μια φράση σε εισαγωγικά βρίσκεται ακριβώς. Την πρώτη φορά τα βιβλία μπαίνουν στο ευρετήριο, ένα ένα, και τα αποτελέσματα συμπληρώνονται μόλις τελειώσει. Τα κόμικ δεν περιλαμβάνονται, γιατί το κείμενό τους είναι μέσα στις εικόνες.</p>
+          </details>
+          <details>
+            <summary>Πώς συνεχίζω την ανάγνωση σε άλλη συσκευή;</summary>
+            <p>Στο <strong>📲 Συσκευές</strong> φτιάξτε κωδικό συγχρονισμού. Στο KOReader ανοίξτε ένα βιβλίο, το μενού εργαλείων (🔧), το <strong>Progress sync</strong>, βάλτε τη διεύθυνση ως δικό σας διακομιστή και επιλέξτε <strong>Login</strong> με το όνομα χρήστη και τον κωδικό. Στο Readest βάλτε τα ίδια στο <strong>KOReader Sync</strong>. Συγχρονίζονται τα βιβλία που κατεβάσατε από το BookApp· η θέση σας φαίνεται στο Ιστορικό (📍) και στη «Η ιστορία ως τώρα».</p>
+            <p><strong>Ποια διεύθυνση;</strong> Αυτή με την οποία ανοίγετε το BookApp στον browser, με <strong>/kosync</strong> στο τέλος, π.χ. <strong>http://192.168.1.10:8000/kosync</strong>. Το <strong>📲 Συσκευές</strong> τη δείχνει ακριβώς, αν ανοίξετε το BookApp με τη διεύθυνση του διακομιστή (όχι με localhost). Τη διεύθυνση IP του διακομιστή τη βρίσκετε στο Ubuntu με την εντολή <strong>hostname -I</strong> και στο Synology στο <strong>Πίνακας Ελέγχου → Δίκτυο</strong>· η θύρα είναι η 8000 ή όποια ορίσατε ως BOOKAPP_PORT. Με HTTPS: https://το-domain-σας/kosync. Ο διακομιστής πρέπει να έχει την ενημέρωση και η συσκευή ανάγνωσης να τον βλέπει στο δίκτυο.</p>
+          </details>
           <details>
             <summary>Μπορώ να διαβάζω τα βιβλία σε e-reader ή tablet;</summary>
             <p>Ναι: στο <strong>📲 Συσκευές</strong> πατήστε <strong>🔗 Νέος σύνδεσμος</strong> και προσθέστε τον ως κατάλογο OPDS σε εφαρμογή όπως το KOReader ή το Moon+ Reader. Βλέπετε τα τελειωμένα βιβλία σας και τα κατεβάζετε ως EPUB, PDF ή δίγλωσσο EPUB (τα κόμικ ως CBZ, EPUB ή PDF). Το EPUB και το CBZ ενός κόμικ φτιάχνονται όταν ανοίγει ο κατάλογος, με την ευκρίνεια των σαρώσεών του (περίπου 1,2 MB τη σελίδα): αν μια λήψη μένει στο «Downloading…», ανοίξτε ξανά τον κατάλογο, περιμένετε ένα λεπτό και κατεβάστε το πάλι. Στο Readest τα άλλα σχήματα (PDF, CBZ, δίγλωσσο EPUB) είναι στο ▾ δίπλα στο κουμπί λήψης. Ο σύνδεσμος είναι μυστικός· ένας νέος σταματά τον παλιό.</p>
-          </details>
-          <details>
-            <summary>Μεταφράζεται ένα σκαναρισμένο PDF (μόνο εικόνες σελίδων);</summary>
-            <p>Ναι, χωρίς OCR. Μόλις ανέβει, η εφαρμογή ρωτά τι περιέχει και προτείνει μία απάντηση:</p>
-            <p><strong>📖 Βιβλίο:</strong> το Gemini Vision διαβάζει πρώτα το κείμενο κάθε σελίδας (ένα αίτημα ανά σελίδα, σε ελαφρύ μοντέλο) και μετά μεταφράζεται όπως ένα ψηφιακό βιβλίο, σε όποια μορφή θέλετε. Το κείμενο που διαβάστηκε χρησιμεύει και για ηχοβιβλίο και Book Insights, που το διαβάζουν μόνα τους αν χρειαστεί.<br/>
-              <strong>🎨 Κόμικ:</strong> η μετάφραση γράφεται πάνω στις ίδιες τις σελίδες, στα μπαλόνια.<br/>
-              Και τα δύο χρειάζονται κλειδί Gemini.</p>
-          </details>
-          <details>
-            <summary>Ένα όνομα μεταφράζεται κάθε φορά διαφορετικά.</summary>
-            <p>Προσθέστε το στο <strong>📚 Γλωσσάρι</strong> με τη μετάφραση που θέλετε· τηρείται σε όλο το βιβλίο.</p>
           </details>
           <details>
             <summary>Πού πηγαίνουν τα αρχεία μου;</summary>
             <p>Τα αρχεία και οι μεταφράσεις μένουν στον διακομιστή όπου τρέχει η εφαρμογή, μέχρι να τα σβήσετε από το Ιστορικό. Για τη μετάφραση το κείμενο στέλνεται στην Google (Gemini ή Google Translate) ή στο MyMemory, και για το ηχητικό βιβλίο στην υπηρεσία φωνής της Microsoft (Edge TTS). Με λογαριασμούς χρηστών, ο καθένας βλέπει μόνο τις δικές του εργασίες και οι διαχειριστές όλες.</p>
           </details>
           <details>
-            <summary>Ξέχασα τον κωδικό μου.</summary>
-            <p>Ένας διαχειριστής πατά <strong>🔑 Επαναφορά κωδικού</strong> στο <strong>👥 Χρήστες</strong> και σας δίνει έναν προσωρινό κωδικό. Τον κωδικό σας τον αλλάζετε από το <strong>👤</strong> πάνω δεξιά.</p>
-          </details>
-          <details>
             <summary>Πώς βάζω την εφαρμογή στην οθόνη του iPhone;</summary>
             <p>Στο Safari πατήστε <strong>Κοινοποίηση</strong> → <strong>Προσθήκη στην οθόνη Αφετηρίας</strong>. Εμφανίζεται με το εικονίδιο της εφαρμογής. Στο iPhone και στο iPad, κάθε αρχείο που κατεβάζετε (μετάφραση, ηχητικό, Book Insights) ανοίγει το φύλλο <strong>Κοινοποίησης</strong>: διαλέξτε <strong>Αποθήκευση στα Αρχεία</strong>, <strong>Βιβλία</strong> κ.λπ. και η εφαρμογή μένει εκεί που ήταν. Αν εμφανιστεί η μπάρα <strong>✅ Το αρχείο είναι έτοιμο</strong>, πατήστε <strong>📤 Αποθήκευση ή κοινοποίηση</strong>.</p>
+          </details>
+        </div>
+        <h4 id="help-el-f-account">🛠️ Λογαριασμός και προβλήματα <a class="help-top" href="#help-el-toc" onclick="return helpJump(this)" title="Περιεχόμενα" aria-label="Περιεχόμενα">⬆</a></h4>
+        <div class="help-faq">
+          <details>
+            <summary>Ξέχασα τον κωδικό μου.</summary>
+            <p>Ένας διαχειριστής πατά <strong>🔑 Επαναφορά κωδικού</strong> στο <strong>👥 Χρήστες</strong> και σας δίνει έναν προσωρινό κωδικό. Τον κωδικό σας τον αλλάζετε από το <strong>👤</strong> πάνω δεξιά.</p>
           </details>
           <details>
             <summary>Μετά από ενημέρωση βλέπω ακόμη την παλιά εμφάνιση.</summary>
@@ -1980,9 +1998,14 @@
 
       <section class="help-lang" lang="en" translate="no">
         <p class="help-lead">The app translates books and documents (English ⇄ Greek), makes audiobooks and writes summaries. Jobs run on the server: you can close the page and come back later.</p>
+        <nav class="help-toc" id="help-en-toc" aria-label="Contents">
+          <div class="help-toc-title">📑 Contents</div>
+          <div class="help-toc-group"><a class="help-toc-head" href="#help-en-guide" onclick="return helpJump(this)">📖 Quick guide</a> <a href="#help-en-g-translate" onclick="return helpJump(this)">🌐 Translation</a> <a href="#help-en-g-audio" onclick="return helpJump(this)">🎧 Audiobook</a> <a href="#help-en-g-insights" onclick="return helpJump(this)">💡 Book Insights</a> <a href="#help-en-g-keys" onclick="return helpJump(this)">🔑 Gemini keys</a> <a href="#help-en-g-tokens" onclick="return helpJump(this)">🪙 What uses AI</a> <a href="#help-en-g-paid" onclick="return helpJump(this)">💳 Claude & OpenAI</a> <a href="#help-en-g-more" onclick="return helpJump(this)">🧰 Also</a></div>
+          <div class="help-toc-group"><a class="help-toc-head" href="#help-en-faq" onclick="return helpJump(this)">💬 Frequently asked questions</a> <a href="#help-en-f-translate" onclick="return helpJump(this)">🌐 Translation</a> <a href="#help-en-f-keys" onclick="return helpJump(this)">🔑 Keys and the daily limit</a> <a href="#help-en-f-insights" onclick="return helpJump(this)">💡 Book Insights and questions</a> <a href="#help-en-f-library" onclick="return helpJump(this)">📚 Library and devices</a> <a href="#help-en-f-account" onclick="return helpJump(this)">🛠️ Account and problems</a></div>
+        </nav>
 
-        <h3>📖 Quick guide</h3>
-        <h4>🌐 Translation</h4>
+        <h3 id="help-en-guide">📖 Quick guide</h3>
+        <h4 id="help-en-g-translate">🌐 Translation <a class="help-top" href="#help-en-toc" onclick="return helpJump(this)" title="Contents" aria-label="Contents">⬆</a></h4>
         <ol>
           <li>Upload a <strong>PDF, DOCX, EPUB</strong> file or a <strong>CBZ / CBR</strong> comic. Several files at once go into a queue and are translated one after another.</li>
           <li><strong>⚡ Basic Mode:</strong> press <strong>🌐 Start Translation</strong> and the app picks the language, format and layout itself.<br/>
@@ -1991,9 +2014,9 @@
           <li>The progress card shows the step, the percentage and the time left.</li>
           <li>When it is done, the green button downloads the file and the small buttons give the other formats (PDF, DOCX, EPUB, TXT). <strong>📖 Read now</strong> opens it in the browser, and <strong>✏️ Review &amp; Edit</strong> lets you correct the translation next to the original. <strong>🔀 Bilingual</strong> gives the original and the translation together, paragraph by paragraph.</li>
         </ol>
-        <h4>🎧 Audiobook</h4>
+        <h4 id="help-en-g-audio">🎧 Audiobook <a class="help-top" href="#help-en-toc" onclick="return helpJump(this)" title="Contents" aria-label="Contents">⬆</a></h4>
         <p>Upload a PDF, DOCX or EPUB, choose a voice and a narration pace, and start. Listen in the built-in player or download it as MP3 or as M4B with chapters. With <strong>📖 Text</strong> the text lights up as it is read; press a sentence to go there.</p>
-        <h4>💡 Book Insights</h4>
+        <h4 id="help-en-g-insights">💡 Book Insights <a class="help-top" href="#help-en-toc" onclick="return helpJump(this)" title="Contents" aria-label="Contents">⬆</a></h4>
         <p>A short summary or a full synopsis of a book in one click, and <strong>💬 Ask the book</strong>. In <strong>Advanced Mode</strong> you also choose the type, language and format, and under <strong>🔎 More about the book</strong> the <strong>Text language</strong> and one of these:</p>
         <ul>
           <li><strong>👥 Characters &amp; terms</strong>: who is who and the key terms, with the page where each first appears. Names the book does not contain are dropped, as are the author and people only quoted (e.g. in epigraphs). <strong>➕ Names to the Glossary</strong> puts their Greek spelling in the Glossary, so a translation writes them the same everywhere.</li>
@@ -2011,11 +2034,11 @@
         </ul>
         <p><strong>📊 The book at a glance</strong> shows as soon as a book opens, in both modes: words, reading and listening time, dialogue, the names that come back, chapter lengths and a rough level of difficulty. They are counted from the text, with no Gemini request.</p>
         <p>Every result shows on screen, downloads as PDF, DOCX or TXT, can be heard with <strong>🎧 Create audio</strong> and is kept with the book. It needs a Gemini key.</p>
-        <h4>🔑 Gemini keys</h4>
-        <p>AI translation uses Google Gemini. A free key is made at <strong>aistudio.google.com/apikey</strong>, and you add it under <strong>🔑 Gemini API Key</strong>. Up to 8 keys fit, and they take turns.</p>
+        <h4 id="help-en-g-keys">🔑 Gemini keys <a class="help-top" href="#help-en-toc" onclick="return helpJump(this)" title="Contents" aria-label="Contents">⬆</a></h4>
+        <p>AI translation uses Google Gemini. A free key is made at <strong>aistudio.google.com/apikey</strong>, and you add it under <strong>🔑 AI engine &amp; API keys</strong>. Up to 8 keys fit, and they take turns.</p>
         <p>Google limits each model separately. When a key has no model left for the day, it has used up its daily limit: it turns red, with the time it works again, and a message says so the moment it happens; the other keys go on. If Google rejects a key (not valid or expired), its slot shows <strong>❌ Invalid key</strong> with the reason: waiting does not help, put a valid key in its place and press <strong>💾 Save pool</strong>.</p>
         <p>With user accounts every user has their own keys, administrators too: only they see them, and only their own jobs use them. When those keys reach their limit, only that user's jobs wait; everyone else's go on. Without keys of your own, your jobs use the free translation.</p>
-        <h4>🪙 What uses Gemini (AI) and what does not</h4>
+        <h4 id="help-en-g-tokens">🪙 What uses Gemini (AI) and what does not <a class="help-top" href="#help-en-toc" onclick="return helpJump(this)" title="Contents" aria-label="Contents">⬆</a></h4>
         <p>Whatever uses Gemini runs on your own keys and counts toward their daily limit: requests and tokens, shown as <strong>Gemini today</strong> (in the 👤 menu and in the key window). Nothing else touches it.</p>
         <p><strong>With Gemini (a key is needed):</strong></p>
         <ul>
@@ -2036,12 +2059,12 @@
           <li><strong>🔎 Search</strong>, the e-reader catalogue, reading sync, devices, backup and accounts.</li>
           <li>Anything already made: a summary or a question asked again, or text already translated, comes from what was kept, with no request.</li>
         </ul>
-        <h4>💳 Claude and OpenAI (paid)</h4>
+        <h4 id="help-en-g-paid">💳 Claude and OpenAI (paid) <a class="help-top" href="#help-en-toc" onclick="return helpJump(this)" title="Contents" aria-label="Contents">⬆</a></h4>
         <p>Gemini is free and stays the default. If you have a <strong>Claude</strong> (Anthropic) or <strong>OpenAI</strong> key, you can pick it in <strong>🔑</strong>, under <strong>🤖 AI engine</strong>: add the key, choose the model (its price is shown) and press <strong>💾 Save AI engine</strong>. <strong>🔍 Check the key</strong> is free.</p>
         <p><strong>Every request is charged to your own account</strong> with Anthropic or OpenAI: every group of pages of a translation, every Book Insights result, every question. That is why the app says so everywhere: a 💳 note next to translation, audiobooks, Book Insights and questions, 💳 in the top bar, the cost in dollars in the estimate before Start, and what a job cost when it ends. 👤 shows what you spent today.</p>
         <p>The cost estimate comes from the <strong>real cost</strong>: every request to a paid engine is measured (how many tokens were billed for how much text). <strong>🧪 Test the real cost</strong> sends one real request, one page, after telling you its price (a few cents), and shows what it cost and what 100 pages cost. Until then the estimate says it is rough.</p>
         <p>Comics are always translated with Gemini, and the free translation never switches to a paid engine. The <strong>queue</strong> keeps the engine each document was added with: what was queued with Gemini stays on Gemini even if you pick Claude or OpenAI afterwards, and if you go back to Gemini, nothing still waiting in the queue is charged. If the company rejects the key or your credit runs out, the job stops with a message and does not retry by itself. To go back to Gemini, choose <strong>✨ Gemini</strong> and save.</p>
-        <h4>🧰 Also</h4>
+        <h4 id="help-en-g-more">🧰 Also <a class="help-top" href="#help-en-toc" onclick="return helpJump(this)" title="Contents" aria-label="Contents">⬆</a></h4>
         <ul>
           <li><strong>ΕΛ | EN</strong>: the app's language. The text of your books does not change.</li>
           <li><strong>☀️ / 🌙</strong>: the light theme by day, the dark one at night; press it to switch.</li>
@@ -2056,36 +2079,12 @@
           <li><strong>📲 E-reader catalogue</strong>: above the books, folders show when they hold something: <strong>Series</strong>, <strong>Reading now</strong> and, in a library of more than 30 books, <strong>Recent</strong>.</li>
         </ul>
 
-        <h3>💬 Frequently asked questions</h3>
+        <h3 id="help-en-faq">💬 Frequently asked questions</h3>
+        <h4 id="help-en-f-translate">🌐 Translation <a class="help-top" href="#help-en-toc" onclick="return helpJump(this)" title="Contents" aria-label="Contents">⬆</a></h4>
         <div class="help-faq">
-          <details>
-            <summary>How do I ask the book without learning what comes next?</summary>
-            <p>In <strong>💬 Ask the book</strong>, tick <strong>🛡️ No spoilers</strong> and write the page (in an EPUB: chapter) you have read up to. Only those pages are sent to the AI, so it cannot give away anything that follows. When the book syncs with KOReader or Readest, the page is filled in from your position. <strong>👥 Characters up to there</strong>, <strong>🕸️ Relations up to there</strong> and <strong>🧭 Recap</strong> work the same way.</p>
-          </details>
-          <details>
-            <summary>How do I find a word or phrase in all my books?</summary>
-            <p>In Session History, press <strong>🔎 Search</strong>. It looks in the originals and the translations, accents and capitals aside; a word also finds its longer forms (light → lights, lighthouse) and a phrase in quotes is found exactly. The first time, the books are indexed one by one, and the results fill in when that is done. Comics are not included, because their text is part of the pictures.</p>
-          </details>
-          <details>
-            <summary>How do I carry on reading on another device?</summary>
-            <p>In <strong>📲 Devices</strong>, make a sync password. In KOReader open a book, the tools menu (🔧), then <strong>Progress sync → Custom sync server</strong>, enter the address and choose <strong>Login</strong> with the user name and the password. In Readest enter the same under <strong>KOReader Sync</strong>. The books you downloaded from BookApp are synced; your position shows in Session History (📍) and in «The story so far».</p>
-            <p><strong>Which address?</strong> The one you open BookApp with in the browser, with <strong>/kosync</strong> at the end, for example <strong>http://192.168.1.10:8000/kosync</strong>. <strong>📲 Devices</strong> shows it exactly when you open BookApp with the server's address (not localhost). The server's IP address: the command <strong>hostname -I</strong> on Ubuntu, <strong>Control Panel → Network</strong> on a Synology; the port is 8000, or the BOOKAPP_PORT you set. With HTTPS: https://your-domain/kosync. The server must have the update, and the reading device must reach it on the network.</p>
-          </details>
-          <details>
-            <summary>Do I need a Gemini key?</summary>
-            <p>Not necessarily. Without a key the app uses Google's free translation and then MyMemory, with lower quality and small limits (Google often refuses long texts). With a free Gemini key the translation is done by AI and is much better. Book Insights need a key. Which features use Gemini and which do not is listed above, under “🪙 What uses Gemini (AI) and what does not”.</p>
-          </details>
           <details>
             <summary>Why does a translation take hours?</summary>
             <p>Almost always because of the free Gemini limits (requests per minute and per day), not because of your computer or server. Maximum quality adds a second pass of about 3–8 seconds per page. More keys from different Google accounts speed it up.</p>
-          </details>
-          <details>
-            <summary>What happens when the Gemini daily limit runs out?</summary>
-            <p>With <strong>⏳ Wait for the reset</strong> (the default) the job stops safely where it got to. The limit renews every day at midnight California time (around 10:00 in Greece). Queued jobs then continue by themselves, and so does a single job if its page is open; otherwise press <strong>▶️ Resume</strong>. With <strong>🔄 Switch to the free model automatically</strong> the job carries on at once with the free engine, at lower quality. The keys window shows what is waiting and until when.</p>
-          </details>
-          <details>
-            <summary>Do several keys from the same Google account help?</summary>
-            <p>Little or not at all. Google counts the limits per project, so keys of the same project share one limit. For more capacity, add keys from different Google accounts.</p>
           </details>
           <details>
             <summary>Is the translation lost if I close the page or the server restarts?</summary>
@@ -2101,7 +2100,40 @@
           </details>
           <details>
             <summary>Can I try a few pages first?</summary>
-            <p>Yes: <strong>🧪 Translate the sample</strong> translates only the pages you choose (chapters, for an EPUB), with the same settings. The <strong>📊 Estimate</strong> says how many Gemini requests the sample needs, and how many the whole book. If you like it, press <strong>🌐 Translate the whole book</strong>. The sample's file downloads with “_sample” in its name.</p>
+            <p>Yes: <strong>🧪 Translate the sample</strong> translates only the pages you choose (chapters, for an EPUB), with the same settings. The AI translation works in groups of about 3 pages, so a sample may begin or end a page or two further; the card says which pages were translated. The <strong>📊 Estimate</strong> says how many Gemini requests the sample needs, and how many the whole book. If you like it, press <strong>🌐 Translate the whole book</strong>. The sample's file downloads with “_sample” in its name.</p>
+          </details>
+          <details>
+            <summary>Can a scanned PDF (only pictures of pages) be translated?</summary>
+            <p>Yes, without OCR. On upload the app asks what it holds and suggests an answer:</p>
+            <p><strong>📖 Book:</strong> Gemini Vision first reads the text of every page (one request per page, on a light model), then it is translated like a digital book, in any format you like. The text read also serves audiobooks and Book Insights, which read it themselves when needed.<br/>
+              <strong>🎨 Comic:</strong> the translation is drawn onto the pages themselves, in the balloons.<br/>
+              Both need a Gemini key.</p>
+          </details>
+          <details>
+            <summary>A name is translated differently each time.</summary>
+            <p>Add it to the <strong>📚 Glossary</strong> with the translation you want; it is kept across the whole book.</p>
+          </details>
+        </div>
+        <h4 id="help-en-f-keys">🔑 Keys and the daily limit <a class="help-top" href="#help-en-toc" onclick="return helpJump(this)" title="Contents" aria-label="Contents">⬆</a></h4>
+        <div class="help-faq">
+          <details>
+            <summary>Do I need a Gemini key?</summary>
+            <p>Not necessarily. Without a key the app uses Google's free translation and then MyMemory, with lower quality and small limits (Google often refuses long texts). With a free Gemini key the translation is done by AI and is much better. Book Insights need a key. Which features use Gemini and which do not is listed above, under “🪙 What uses Gemini (AI) and what does not”.</p>
+          </details>
+          <details>
+            <summary>What happens when the Gemini daily limit runs out?</summary>
+            <p>With <strong>⏳ Wait for the reset</strong> (the default) the job stops safely where it got to. The limit renews every day at midnight California time (around 10:00 in Greece). Queued jobs then continue by themselves, and so does a single job if its page is open; otherwise press <strong>▶️ Resume</strong>. With <strong>🔄 Switch to the free model automatically</strong> the job carries on at once with the free engine, at lower quality. The keys window shows what is waiting and until when.</p>
+          </details>
+          <details>
+            <summary>Do several keys from the same Google account help?</summary>
+            <p>Little or not at all. Google counts the limits per project, so keys of the same project share one limit. For more capacity, add keys from different Google accounts.</p>
+          </details>
+        </div>
+        <h4 id="help-en-f-insights">💡 Book Insights and questions <a class="help-top" href="#help-en-toc" onclick="return helpJump(this)" title="Contents" aria-label="Contents">⬆</a></h4>
+        <div class="help-faq">
+          <details>
+            <summary>How do I ask the book without learning what comes next?</summary>
+            <p>In <strong>💬 Ask the book</strong>, tick <strong>🛡️ No spoilers</strong> and write the page (in an EPUB: chapter) you have read up to. Only those pages are sent to the AI, so it cannot give away anything that follows. When the book syncs with KOReader or Readest, the page is filled in from your position. <strong>👥 Characters up to there</strong>, <strong>🕸️ Relations up to there</strong> and <strong>🧭 Recap</strong> work the same way.</p>
           </details>
           <details>
             <summary>Can I ask questions about a book?</summary>
@@ -2119,32 +2151,36 @@
             <summary>How many Gemini requests do Book Insights need?</summary>
             <p>A short book needs a few. A long novel is read section by section, so it needs more: e.g. about 6 for “Chapter by chapter” on a 300-page book. Each question to the book is one large request. With several Gemini keys the sections are read at the same time, two per key: the same requests in much less time. Results are kept with the book, so opening them again costs no requests.</p>
           </details>
+        </div>
+        <h4 id="help-en-f-library">📚 Library and devices <a class="help-top" href="#help-en-toc" onclick="return helpJump(this)" title="Contents" aria-label="Contents">⬆</a></h4>
+        <div class="help-faq">
+          <details>
+            <summary>How do I find a word or phrase in all my books?</summary>
+            <p>In Session History, press <strong>🔎 Search</strong>. It looks in the originals and the translations, accents and capitals aside; a word also finds its longer forms (light → lights, lighthouse) and a phrase in quotes is found exactly. The first time, the books are indexed one by one, and the results fill in when that is done. Comics are not included, because their text is part of the pictures.</p>
+          </details>
+          <details>
+            <summary>How do I carry on reading on another device?</summary>
+            <p>In <strong>📲 Devices</strong>, make a sync password. In KOReader open a book, the tools menu (🔧), then <strong>Progress sync → Custom sync server</strong>, enter the address and choose <strong>Login</strong> with the user name and the password. In Readest enter the same under <strong>KOReader Sync</strong>. The books you downloaded from BookApp are synced; your position shows in Session History (📍) and in «The story so far».</p>
+            <p><strong>Which address?</strong> The one you open BookApp with in the browser, with <strong>/kosync</strong> at the end, for example <strong>http://192.168.1.10:8000/kosync</strong>. <strong>📲 Devices</strong> shows it exactly when you open BookApp with the server's address (not localhost). The server's IP address: the command <strong>hostname -I</strong> on Ubuntu, <strong>Control Panel → Network</strong> on a Synology; the port is 8000, or the BOOKAPP_PORT you set. With HTTPS: https://your-domain/kosync. The server must have the update, and the reading device must reach it on the network.</p>
+          </details>
           <details>
             <summary>Can I read the books on an e-reader or tablet?</summary>
             <p>Yes: in <strong>📲 Devices</strong> press <strong>🔗 New link</strong> and add it as an OPDS catalogue in an app such as KOReader or Moon+ Reader. You see your finished books and download them as EPUB, PDF or bilingual EPUB (comics as CBZ, EPUB or PDF). A comic's EPUB and CBZ are made when the catalogue opens, as sharp as its scans (about 1.2 MB a page): if a download stays on “Downloading…”, open the catalogue again, wait a minute and download it again. In Readest the other formats (PDF, CBZ, bilingual EPUB) are under the ▾ next to the download button. The link is secret; a new one stops the old.</p>
-          </details>
-          <details>
-            <summary>Can a scanned PDF (only pictures of pages) be translated?</summary>
-            <p>Yes, without OCR. On upload the app asks what it holds and suggests an answer:</p>
-            <p><strong>📖 Book:</strong> Gemini Vision first reads the text of every page (one request per page, on a light model), then it is translated like a digital book, in any format you like. The text read also serves audiobooks and Book Insights, which read it themselves when needed.<br/>
-              <strong>🎨 Comic:</strong> the translation is drawn onto the pages themselves, in the balloons.<br/>
-              Both need a Gemini key.</p>
-          </details>
-          <details>
-            <summary>A name is translated differently each time.</summary>
-            <p>Add it to the <strong>📚 Glossary</strong> with the translation you want; it is kept across the whole book.</p>
           </details>
           <details>
             <summary>Where do my files go?</summary>
             <p>Files and translations stay on the server where the app runs until you delete them from the History. For translation the text is sent to Google (Gemini or Google Translate) or to MyMemory, and for audiobooks to Microsoft's voice service (Edge TTS). With user accounts, everyone sees only their own jobs, and administrators see all of them.</p>
           </details>
           <details>
-            <summary>I forgot my password.</summary>
-            <p>An administrator presses <strong>🔑 Reset password</strong> under <strong>👥 Users</strong> and gives you a temporary password. You change your password from the <strong>👤</strong> button at the top right.</p>
-          </details>
-          <details>
             <summary>How do I put the app on my iPhone home screen?</summary>
             <p>In Safari press <strong>Share</strong> → <strong>Add to Home Screen</strong>. It appears with the app's icon. On an iPhone or iPad, every file you download (a translation, an audiobook, Book Insights) opens the <strong>Share</strong> sheet: choose <strong>Save to Files</strong>, <strong>Books</strong> and so on, and the app stays where it was. If the <strong>✅ The file is ready</strong> bar appears, press <strong>📤 Save or share</strong>.</p>
+          </details>
+        </div>
+        <h4 id="help-en-f-account">🛠️ Account and problems <a class="help-top" href="#help-en-toc" onclick="return helpJump(this)" title="Contents" aria-label="Contents">⬆</a></h4>
+        <div class="help-faq">
+          <details>
+            <summary>I forgot my password.</summary>
+            <p>An administrator presses <strong>🔑 Reset password</strong> under <strong>👥 Users</strong> and gives you a temporary password. You change your password from the <strong>👤</strong> button at the top right.</p>
           </details>
           <details>
             <summary>After an update I still see the old look.</summary>
@@ -2214,7 +2250,7 @@
   <button type="button" class="btn-sm btn-outline" onclick="hideFileReady()" aria-label="Κλείσιμο">✖</button>
 </div>
 
-<script src="app.js?v=2.31.0"></script>
+<script src="app.js?v=2.32.0"></script>
 <script src="insights.js?v=2.18.2"></script>
 <script src="library.js?v=1.1.1"></script>
 <script src="pairing.js?v=2.9.1"></script>

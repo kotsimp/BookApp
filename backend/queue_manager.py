@@ -65,7 +65,7 @@ QUOTA_RETRY_SECONDS = 60.0  # between automatic attempts while the pool claims q
 _quota_paused_at: float = 0.0  # 0 after a restart: try at once
 _owner_quota_paused_at: Dict[str, float] = {}  # user accounts: when a user's documents last stopped for quota
 QUOTA_WAIT_STEP = "⏳ Αναμονή ανανέωσης ορίου Gemini (Αυτόματη συνέχιση μόλις γίνει reset)"
-KEYS_REJECTED_STEP = "❌ Η Google απέρριψε το κλειδί Gemini: βάλτε ένα έγκυρο στο 🔑 Gemini API Key (συνεχίζει μόλις αποθηκευτεί)"
+KEYS_REJECTED_STEP = "❌ Η Google απέρριψε το κλειδί Gemini: βάλτε ένα έγκυρο στο 🔑 Μηχανή AI & κλειδιά API (συνεχίζει μόλις αποθηκευτεί)"
 
 
 def _per_user_keys() -> bool:

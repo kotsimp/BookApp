@@ -429,7 +429,7 @@ def get_gemini_quota_info() -> dict[str, Any]:
             "reset_timestamp": 0.0,
             "reset_time_str": "",
             "cooldown_time_str": "",
-            "message": f"❌ Η Google απέρριψε τα κλειδιά Gemini{why}. Βάλτε ένα έγκυρο κλειδί στο 🔑 Gemini API Key "
+            "message": f"❌ Η Google απέρριψε τα κλειδιά Gemini{why}. Βάλτε ένα έγκυρο κλειδί στο 🔑 Μηχανή AI & κλειδιά API "
                        f"για να συνεχιστεί η εργασία.",
             "pool": pool_status,
         }

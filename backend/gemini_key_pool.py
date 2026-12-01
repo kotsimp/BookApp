@@ -113,7 +113,7 @@ def rejected_key_message(error: Any) -> Optional[str]:
     if not any(marker in text.lower() for marker in _REJECTED_MARKERS):
         return None
     reason = google_error_message(text) or "API key not valid"
-    return (f"❌ Η Google απέρριψε το κλειδί Gemini ({reason}). Βάλτε ένα έγκυρο κλειδί στο 🔑 Gemini API Key "
+    return (f"❌ Η Google απέρριψε το κλειδί Gemini ({reason}). Βάλτε ένα έγκυρο κλειδί στο 🔑 Μηχανή AI & κλειδιά API "
             f"και δοκιμάστε ξανά.")
 
 

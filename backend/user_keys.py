@@ -115,7 +115,7 @@ def migrate_legacy_keys() -> Optional[str]:
         save_settings(settings)
     if admin and moved:
         logger.warning(f"[Keys] User accounts are on: the {moved} key(s) of the shared Gemini pool are now "
-                       f"{admin['username']}'s own keys. Every user adds their own keys in 🔑 Gemini API Key.")
+                       f"{admin['username']}'s own keys. Every user adds their own keys in 🔑 AI engine & API keys.")
         try:
             from backend import auth
             auth.audit("system", "gemini_keys_moved", admin["username"], f"{moved} key(s) of the shared pool")

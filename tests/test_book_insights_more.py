@@ -136,6 +136,8 @@ class FakeGemini:
                        "role": "Ένας καπετάνιος." if greek else "A captain.", "relations": ""}]
             terms = [{"term": "harbour council", "term_out": "λιμενικό συμβούλιο" if greek else "harbour council",
                       "definition": "Η αρχή του λιμανιού." if greek else "The authority of the harbour."}]
+            if self.mode == "mixed_name":  # a Latin letter in a Greek spelling (live finding: "Ο Μαύρος Gατος")
+                people[1]["name_out"] = "Nίκος"
             english = "A harbour pilot from the city who works for the Coast Guard and the Port Authority of Avra."
             if self.mode in ("latin_role", "latin_all"):  # a weaker model left names in Latin script (live finding)
                 people[1]["role"] = english
@@ -438,6 +440,73 @@ class ModuleTests(unittest.TestCase):
         self.assertEqual(stored["text"], rec["text"])
         english = self.make("characters", "english")
         self.assertEqual(im.glossary_items(english), [], "no Greek spellings in an English list")
+
+    def test_a_book_without_headings_leaves_out_its_title_page_and_notice(self):
+        """Live finding (The Black Cat from Elegant Ebooks): with no chapter headings, its title page and copyright
+        page were part of the story, and its author and the e-book's maker were listed as its people."""
+        story = "\n\n".join(" ".join(STORY[(i + j) % len(STORY)] for j in range(5)) for i in range(4))
+        pages = ["THE\nBLACK CAT\nBY\nEDGAR ALLAN POE",
+                 "COPYRIGHT INFORMATION\nShort Story: “The Black Cat”\nAuthor: Edgar Allan Poe, 1809–49\n"
+                 "The original short story is in the public domain in the United States.\n"
+                 "This PDF ebook was created by José Menéndez."] + [story] * 6
+        self.book = write_book("\n".join(f"=== PAGE {n} ===\n{t}" for n, t in enumerate(pages, 1)), self.dir, "cat.txt")
+        pages, unit = im.extract_pages(str(self.book), "txt")
+        self.assertEqual(im.front_matter_pages(pages), {1, 2})
+        parts = im.detect_chapters(pages, unit)
+        self.assertEqual(parts[0]["first"], 3, "the parts begin with the story")
+        self.assertEqual(sum(p["last"] - p["first"] + 1 for p in parts), len(pages) - 2)
+        self.assertTrue({1, 2}.isdisjoint(n for n, _ in im.story_pages(pages, unit)))
+        rec = self.make("characters")
+        sent = "\n".join(c for sp, c in FAKE.calls if "list the PEOPLE" in sp)
+        for left_out in ("Menéndez", "EDGAR ALLAN POE", "public domain"):
+            self.assertNotIn(left_out, sent, left_out)
+        task = next(sp for sp, c in FAKE.calls if "list the PEOPLE" in sp)
+        self.assertIn("never in the book's own language", task)
+        self.assertIn("A named animal or other being that takes part in the story", task)
+        self.assertIn("the maker of the e-book", task)
+        self.assertEqual(rec["version"], "1.2-c3")
+        # the first page of a story is no title page; a Greek notice is one; never the whole book
+        self.assertEqual(im.front_matter_pages([(1, story), (2, story)]), set())
+        self.assertEqual(im.front_matter_pages([(1, "Ο ΜΑΥΡΟΣ ΓΑΤΟΣ"), (2, "© Πνευματικά δικαιώματα: Εκδόσεις Φάρος. "
+                                                                         "Πρώτη έκδοση 2026."), (3, story)]), {1, 2})
+        self.assertEqual(im.front_matter_pages([(1, "THE END")]), set())
+        self.assertEqual(im.front_matter_pages([(1, story), (2, "Copyright 2026")]), set(), "only before the work")
+
+    def test_a_spelling_with_a_latin_letter_is_no_greek_spelling(self):
+        """Live finding: 'The Black Cat' -> 'Ο Μαύρος Gατος' (a Latin G) would have gone to the Glossary and into every
+        later translation."""
+        FAKE.mode = "mixed_name"
+        rec = self.make("characters")
+        nikos = next(p for p in rec["data"]["people"] if p["name"] == "Nikos")
+        self.assertEqual(nikos["name_out"], "", "the name shows as the book writes it")
+        self.assertNotIn("Nikos", [src for src, _ in im.glossary_items(rec)])
+        self.assertIn(("Elena Markou", "Ελένη Μάρκου"), im.glossary_items(rec))
+        rec2 = {"data": {"people": [{"name": "Pluto", "name_out": "Πλούτωνας"}],
+                         "terms": [{"term": "The Black Cat", "term_out": "Ο Μαύρος Gατος"}]}}
+        self.assertEqual(im.glossary_items(rec2), [("Pluto", "Πλούτωνας")])
+        # a person the book never names (live finding: "my wife" -> "Η σύζυγος του αφηγητή") is no Glossary term
+        rec3 = {"data": {"people": [{"name": "my wife", "name_out": "Η σύζυγος του αφηγητή"},
+                                    {"name": "Pluto", "name_out": "Πλούτωνας"}],
+                         "terms": [{"term": "cellar", "term_out": "κελάρι"}]}}
+        self.assertEqual(im.glossary_items(rec3), [("Pluto", "Πλούτωνας"), ("cellar", "κελάρι")])
+        self.assertTrue(im.mixed_script("Ο Μαύρος Gατος"))
+        self.assertTrue(im.mixed_script("Η γυναīκα"))
+        for fine in ("Ο Μαύρος Γάτος", "Pluto", "Πλούτωνας (Pluto)", "Έντγκαρ Άλαν Πόε"):
+            self.assertFalse(im.mixed_script(fine), fine)
+
+    def test_one_chapter_in_detail_has_only_its_title_as_heading(self):
+        """Live finding: the model put '## I' under the chapter's title, against 'No other headings'."""
+        async def answer(ctx, material, prompt, check, temperature=0.3):
+            return "## Η Μαυρόγατα\n## I\n\nΟ αφηγητής θυμάται τα παιδικά του χρόνια.\n\n### Η φωτιά\nΤο σπίτι καίγεται."
+        pages, unit = im.extract_pages(str(self.book), "txt")
+        ctx = im._Ctx(pages=pages, unit=unit, full="", lang="greek", src_lang="english", api_key="k", session=None,
+                      title="t", words=0, chapter=1)
+        with mock.patch.object(im, "_text_call", answer):
+            text, data = run(im._chapter(ctx))
+        self.assertTrue(text.startswith("## 1. Η Μαυρόγατα\nΟ αφηγητής"), text)
+        self.assertEqual(text.count("#"), 2, "only the title's heading")
+        self.assertIn("Το σπίτι καίγεται.", text, "the text under a dropped heading stays")
+        self.assertEqual(data["chapter"]["title"], "Η Μαυρόγατα")
 
     def test_characters_only_from_the_work_itself(self):
         """Live finding (Blindsight): the title page, the contents and the epigraphs put the author and the quoted

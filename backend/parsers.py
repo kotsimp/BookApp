@@ -122,6 +122,26 @@ def _may_number_page(value: int, page_no: int) -> bool:
     return bool(value) and (value < 1000 or abs(value - page_no) <= 300)
 
 
+# A font embedded without its character map (Windows' printer driver names them MSTT31…) gives glyph numbers, not
+# letters: "Elegant Ebooks" on a title page comes out as "7^WYS`f\x037Taa]e", glyph 3 being the space (live finding,
+# The Black Cat from Elegant Ebooks). Real text never holds control characters; a font whose text on a page is 5 % or
+# more of them is not read (else the garbage was translated, read aloud in the audiobook and indexed).
+_GLYPH_CODE_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
+def _glyph_coded_fonts(blocks) -> set:
+    """The fonts of a page's text ('dict' blocks) whose characters are glyph numbers."""
+    counts: dict[str, list[int]] = {}
+    for block in blocks:
+        for line in block.get("lines", []):
+            for span in line.get("spans", []):
+                text = span.get("text", "")
+                c = counts.setdefault(span.get("font", ""), [0, 0])
+                c[0] += len(_GLYPH_CODE_RE.findall(text))
+                c[1] += len(text)
+    return {font for font, (codes, total) in counts.items() if codes and codes >= 0.05 * total}
+
+
 def _page_lines(page) -> list[dict]:
     """The text lines of a page in content order, with position, font size and margin."""
     import pymupdf
@@ -129,9 +149,11 @@ def _page_lines(page) -> list[dict]:
     height = page.rect.height
     out = []
     data = page.get_text("dict", flags=pymupdf.TEXTFLAGS_BLOCKS)
-    for block_no, block in enumerate(data.get("blocks", [])):
+    blocks = data.get("blocks", [])
+    unreadable = _glyph_coded_fonts(blocks)
+    for block_no, block in enumerate(blocks):
         for line in block.get("lines", []):
-            spans = line.get("spans", [])
+            spans = [s for s in line.get("spans", []) if s.get("font", "") not in unreadable]
             text = "".join(s.get("text", "") for s in spans).strip()
             if not text:
                 continue
@@ -287,7 +309,8 @@ def parse_pdf(file_path: str) -> Generator[dict, None, None]:
             page = doc[page_num]
             # Try block extraction with header/footer removal first
             text = _clean_page_blocks(page, lines_of, labels_printed)
-            if not text.strip() and not lines_of(page_num):  # not a page that held only its header and number
+            if (not text.strip() and not lines_of(page_num)  # not a page that held only its header and number
+                    and not _glyph_coded_fonts(page.get_text("dict", flags=pymupdf.TEXTFLAGS_BLOCKS).get("blocks", []))):
                 text = _extract_page_text(page)
             text = _clean_text(text)
             char_count = len(text.strip())

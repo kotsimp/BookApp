@@ -179,7 +179,7 @@ border:1px solid #2a2f4a;border-radius:14px;padding:28px;line-height:1.55}h1{fon
 code{background:#22263d;padding:2px 6px;border-radius:6px}</style></head><body><main>
 <h1>🔒 Αυτή η συσκευή δεν είναι συνδεδεμένη με το BookApp</h1>
 <p>Για να τη χρησιμοποιήσετε, ανοίξτε σε αυτή τη συσκευή έναν <strong>σύνδεσμο σύζευξης</strong>.</p>
-<p>Θα τον βρείτε στον υπολογιστή όπου τρέχει το BookApp: <em>🔑 Gemini API Key → Συσκευές → Δημιουργία συνδέσμου</em>,
+<p>Θα τον βρείτε στον υπολογιστή όπου τρέχει το BookApp: <em>🔑 Μηχανή AI & κλειδιά API → Συσκευές → Δημιουργία συνδέσμου</em>,
 ή στο αρχείο καταγραφής του διακομιστή κατά την εκκίνηση.</p>
 <p style="opacity:.7;font-size:.9em">This device is not paired with BookApp. Open a pairing link created on the computer
 that runs BookApp.</p></main></body></html>"""

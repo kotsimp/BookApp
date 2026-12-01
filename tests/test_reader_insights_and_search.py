@@ -311,6 +311,10 @@ class RelationsTests(_Module):
         with self.assertRaises(bi.InsightsError) as ctx:
             run(im._relations(ctx2))
         self.assertIn("not enough people", str(ctx.exception))
+        # trying again would not help (live finding: The Black Cat names no one but its cat): said plainly, not as a
+        # rejected answer to try again
+        self.assertEqual((ctx.exception.code, ctx.exception.http_status), ("too_few_people", 422))
+        self.assertIn("τουλάχιστον δύο πρόσωπα με όνομα", ctx.exception.to_dict()["message"])
         self.assertEqual(bi.rejection_reasons("not enough people for a map"),
                          ["Ο κατάλογος προσώπων έχει λιγότερα από δύο πρόσωπα."])
 

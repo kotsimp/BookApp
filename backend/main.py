@@ -128,7 +128,7 @@ def _prepare_own_keys() -> None:
         logger.warning(f"[Keys] The shared key pool was not moved yet: {e}")
     if os.environ.get("GEMINI_API_KEY", "").strip():
         logger.warning("[Keys] GEMINI_API_KEY is not used while user accounts are on: every user adds their own "
-                       "keys in 🔑 Gemini API Key.")
+                       "keys in 🔑 AI engine & API keys.")
 
 
 @asynccontextmanager

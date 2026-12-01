@@ -3723,7 +3723,7 @@ function announceGeminiKeyChange(slotInfo) {
     const at = slotInfo.reset_timestamp ? localClock(slotInfo.reset_timestamp) : '';
     toast(`⏳ Το κλειδί Gemini της θέσης ${slotInfo.slot} εξάντλησε το ημερήσιο όριό του· ξανά στις ${at}`, 'error');
   } else if (now === 'rejected') {
-    toast(`❌ Η Google απέρριψε το κλειδί Gemini της θέσης ${slotInfo.slot}: βάλτε ένα έγκυρο στο 🔑 Gemini API Key.`, 'error');
+    toast(`❌ Η Google απέρριψε το κλειδί Gemini της θέσης ${slotInfo.slot}: βάλτε ένα έγκυρο στο 🔑 Μηχανή AI & κλειδιά API.`, 'error');
   }
 }
 
@@ -3813,7 +3813,7 @@ function updateNavGeminiBadge(poolData) {
       navBadge.style.color = 'var(--rose)';
       navBadge.style.border = '1px solid rgba(244,63,94,0.4)';
       navBadge.textContent = '❌ Μη έγκυρο κλειδί';
-      navBadge.title = 'Η Google απέρριψε τα κλειδιά Gemini σας: βάλτε ένα έγκυρο κλειδί στο 🔑 Gemini API Key';
+      navBadge.title = 'Η Google απέρριψε τα κλειδιά Gemini σας: βάλτε ένα έγκυρο κλειδί στο 🔑 Μηχανή AI & κλειδιά API';
     } else if (allExh || avail === 0) {
       navBadge.style.background = 'rgba(244,63,94,0.15)';
       navBadge.style.color = 'var(--rose)';
@@ -4631,6 +4631,14 @@ function openHelpModal() {
   modal.style.display = 'flex';
   const body = modal.querySelector('.modal-body');
   if (body) body.scrollTop = 0;
+}
+
+// The Help's contents: a link scrolls the Help to its section (the page's address stays as it is)
+function helpJump(link) {
+  const id = (link.getAttribute('href') || '').replace(/^#/, '');
+  const target = id && document.getElementById(id);
+  if (target) target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  return false;
 }
 
 function closeHelpModal() {
