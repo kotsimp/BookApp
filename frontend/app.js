@@ -62,7 +62,7 @@ async function migrateBrowserStoredGeminiKeys() {
   const realKeys = legacy.filter(k => typeof k === 'string' && k.trim() && !isMaskedKeyValue(k));
   if (realKeys.length) {
     const merged = [...geminiKeyState.masked];
-    for (const k of realKeys) if (merged.length < 4) merged.push(k);
+    for (const k of realKeys) if (merged.length < GEMINI_SLOT_IDS.length) merged.push(k);
     try {
       const res = await fetch(`${API}/settings`, {
         method: 'POST',

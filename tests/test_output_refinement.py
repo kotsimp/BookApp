@@ -833,7 +833,6 @@ class TestGeminiCallImprovements(unittest.TestCase):
     def setUp(self):
         import backend.ai_polisher as ap
         ap.reset_model_cache()
-        ap._CACHED_API_KEY_HASH = None
 
     def test_timeout_scales_with_payload(self):
         import backend.ai_polisher as ap

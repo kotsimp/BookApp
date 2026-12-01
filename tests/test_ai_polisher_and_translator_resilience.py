@@ -77,7 +77,6 @@ class TestAIPolisherAndTranslatorResilience(unittest.TestCase):
 
     def setUp(self):
         ap.reset_model_cache()
-        ap._CACHED_API_KEY_HASH = None
 
     def tearDown(self):
         ap.reset_model_cache()

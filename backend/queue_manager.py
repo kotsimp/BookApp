@@ -70,8 +70,15 @@ def _per_user_keys() -> bool:
 
 
 def item_key_owner(item: "QueueItem") -> str:
-    """Whose own Gemini keys translate a queued document: who queued it, else the book's owner."""
-    return item.queued_by or (job_owner(item.job_id) or "")
+    """
+    Whose own Gemini keys translate a queued document: who queued it, else the book's owner (also when the account
+    that queued it was deleted meanwhile: its books went to the administrator who deleted it, or are gone).
+    """
+    if item.queued_by:
+        from backend import auth
+        if auth.get_user(item.queued_by) is not None:
+            return item.queued_by
+    return job_owner(item.job_id) or ""
 
 
 def _owner_has_quota(owner: str) -> bool:
@@ -525,7 +532,7 @@ async def _process_queue_loop(
     Each item runs in its own isolated child Task so cancelling a single running item
     never terminates the queue processor loop — it cleanly moves on to the next item.
     """
-    global _queue_paused, _queue_paused_for_quota, _queue_task, _quota_paused_at
+    global _queue_paused, _queue_task
     logger.info("Smart Batch Queue processor started.")
     try:
         while not _queue_paused:
@@ -660,10 +667,11 @@ def resume_quota_waiting_items(
     """
     User accounts: documents waiting for quota go back in line when the quota of the user whose keys translate them
     is available again (one user's documents, after that user saved keys; or anyone's, from the quota monitor, at
-    most every QUOTA_RETRY_SECONDS per user). A queue paused by hand stays paused.
+    most every QUOTA_RETRY_SECONDS per user). A queue paused by hand stays paused; one that a restart left paused
+    goes on, as with shared keys (resume_queue_after_quota).
     """
     global _queue_paused_for_quota
-    if _queue_paused or not any(_waits_for_quota(it) for it in _queue_items):
+    if (_queue_paused and not _queue_paused_for_quota) or not any(_waits_for_quota(it) for it in _queue_items):
         return False
     now = time.time()
     checked: Dict[str, bool] = {}

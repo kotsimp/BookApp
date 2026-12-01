@@ -2549,7 +2549,6 @@ async def get_app_settings():
         "gemini_api_key": mask_api_key(key),
         "gemini_api_keys": [mask_api_key(k) for k in keys],
         "gemini_api_keys_count": len(keys),
-        "own_keys": auth.is_enabled(),
         "pool": pool_status,
         "default_quota_behavior": quota_behavior,
         "final_refinement_enabled": refinement_on,

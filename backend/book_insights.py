@@ -3,7 +3,7 @@ book_insights.py - Book Insights: AI summaries, synopses and their audio version
 
 Reuses existing infrastructure only:
 * Text extraction   -> backend.parsers.parse_document (PDF / DOCX / EPUB / TXT)
-* AI generation     -> backend.ai_polisher._call_gemini_api (4-key pool, rotation, rate limiting,
+* AI generation     -> backend.ai_polisher._call_gemini_api (multi-key pool, rotation, rate limiting,
                        quota circuit breaker, SQLite response cache, output sanitising)
 * Greek post-edit   -> backend.output_refiner.refine_text_content (conservative, local)
 * Export            -> backend.exporter.export_text (PDF / TXT) + python-docx headings (DOCX)

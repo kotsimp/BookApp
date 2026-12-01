@@ -342,14 +342,14 @@ class TestMaxQualityRevision(unittest.TestCase):
             async def close(self): pass
 
         import uuid
-        ap.reset_model_cache(); ap._CACHED_API_KEY_HASH = None
+        ap.reset_model_cache()
         lite_only = _Sess(["gemini-2.5-flash-lite", "gemma-4-31b-it"])
         tok = ap._FULL_MODELS_ONLY.set(True)
         try:
             with self.assertRaises(ap.DailyQuotaExhaustedError):
                 asyncio.run(ap._call_gemini_api(f"x {uuid.uuid4()}", "REAL_KEY_FM", "Sys", session=lite_only, bypass_cache=True))
             self.assertEqual(lite_only.urls, [], "no Lite/Gemma model may be called under the policy")
-            ap.reset_model_cache(); ap._CACHED_API_KEY_HASH = None
+            ap.reset_model_cache()
             mixed = _Sess(["gemini-2.5-flash-lite", "gemini-2.5-flash"])
             asyncio.run(ap._call_gemini_api(f"y {uuid.uuid4()}", "REAL_KEY_FM2", "Sys", session=mixed, bypass_cache=True))
             self.assertTrue(mixed.urls and all("lite" not in u for u in mixed.urls))

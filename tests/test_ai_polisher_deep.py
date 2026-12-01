@@ -74,11 +74,11 @@ class TestAIPolisherDeep(unittest.TestCase):
     def test_model_cache_invalidation(self):
         print("-> 3. Testing Model Cache Invalidation...")
         import backend.ai_polisher as ap
-        ap._CACHED_WORKING_MODEL = "gemini-fake-model"
         ap._CACHED_AVAILABLE_MODELS = ["gemini-fake-model"]
+        ap._MODELS_BY_KEY["fake-key-hash"] = ["gemini-fake-model"]
         reset_model_cache()
-        self.assertIsNone(ap._CACHED_WORKING_MODEL)
         self.assertIsNone(ap._CACHED_AVAILABLE_MODELS)
+        self.assertEqual(ap._MODELS_BY_KEY, {})
         print("   Model cache invalidation: OK")
 
     def test_mock_polish_execution(self):

@@ -40,10 +40,6 @@ const AUTH_ROLE_LABELS = { admin: 'Διαχειριστής', user: 'Χρήστ�
   };
 })();
 
-function authIsRestrictedUser() {
-  return Boolean(authState.enabled && authState.user && authState.user.role !== 'admin');
-}
-
 function authIsAdmin() {
   return Boolean(authState.enabled && authState.user && authState.user.role === 'admin');
 }

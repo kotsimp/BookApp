@@ -148,9 +148,7 @@ STYLE_TEMPERATURES = {
 }
 
 # Cached discoveries to avoid querying Google ModelService on every single page
-_CACHED_WORKING_MODEL: Optional[str] = None
 _CACHED_AVAILABLE_MODELS: Optional[list[str]] = None  # the models of the key used last
-_CACHED_API_KEY_HASH: Optional[str] = None
 _MODELS_BY_KEY: dict[str, list[str]] = {}  # key hash -> its text models: requests take the pool's keys in turn
 _CHECKPOINT_LOCK = threading.RLock()
 
@@ -177,8 +175,7 @@ def update_polish_job_status(job_id: str, **kwargs: Any) -> dict[str, Any]:
 
 def reset_model_cache():
     """Invalidate cached Gemini model discovery list (e.g. when API key changes)."""
-    global _CACHED_WORKING_MODEL, _CACHED_AVAILABLE_MODELS
-    _CACHED_WORKING_MODEL = None
+    global _CACHED_AVAILABLE_MODELS
     _CACHED_AVAILABLE_MODELS = None
     _MODELS_BY_KEY.clear()
     reset_gemini_quota_exhaustion()
@@ -1364,13 +1361,13 @@ async def _get_available_models(api_key: str, session: aiohttp.ClientSession) ->
     if api_key.startswith("AQ.Test") or api_key.startswith("AIzaTest"):
         return ["gemini-flash-latest", "gemini-2.5-flash-lite"]
 
-    global _CACHED_AVAILABLE_MODELS, _CACHED_API_KEY_HASH
+    global _CACHED_AVAILABLE_MODELS
     key_hash = hashlib.sha256(api_key.encode("utf-8")).hexdigest()[:16]
     # each key is listed once: requests take the pool's keys in turn, so a single cached list would be re-read
     # on every request
     known = _MODELS_BY_KEY.get(key_hash)
     if known:
-        _CACHED_AVAILABLE_MODELS, _CACHED_API_KEY_HASH = known, key_hash
+        _CACHED_AVAILABLE_MODELS = known
         return known
 
     url = "https://generativelanguage.googleapis.com/v1beta/models"
@@ -1393,7 +1390,7 @@ async def _get_available_models(api_key: str, session: aiohttp.ClientSession) ->
                 logger.info(f"Discovered {len(valid_models)} valid text Gemini models: {valid_models}")
                 if valid_models:
                     _MODELS_BY_KEY[key_hash] = valid_models
-                _CACHED_AVAILABLE_MODELS, _CACHED_API_KEY_HASH = valid_models, key_hash
+                _CACHED_AVAILABLE_MODELS = valid_models
                 return valid_models
             else:
                 err = await resp.text()
@@ -2163,7 +2160,7 @@ async def _call_gemini_api(
     cache_source = content_text if image is None else f"{content_text}\n#image:{image_hash}"
     from backend.gemini_key_pool import GeminiKeyPool, GeminiRateLimiter, parse_gemini_error, mask_api_key
 
-    # Resolve active key: use provided key or next available key from the 4-key pool
+    # Resolve active key: use provided key or next available key from the pool (up to 8 keys)
     attempted_keys: set[str] = set()
     pool_keys = GeminiKeyPool.get_keys()
     initial_key = (api_key or "").strip()
@@ -2228,8 +2225,6 @@ async def _call_gemini_api(
                                           extra=f"{prompt_hash}:{temperature}{':full' if _FULL_MODELS_ONLY.get() else ''}")
         except Exception:
             pass
-
-    global _CACHED_WORKING_MODEL
 
     # Size-aware pacing & timeout: a fixed 25 s timeout made long batches (up to 16k output tokens) time out on
     # full Flash models and silently fall back to weaker Lite models; a fixed 1.5k-token estimate under-counted TPM.
@@ -2398,9 +2393,6 @@ async def _call_gemini_api(
                                     saw_block = True
                                     last_error = f"Model {model} returned empty text after sanitization."
                                     break
-                                # Cache working model
-                                if "lite" not in m_low and not m_low.startswith("gemma"):
-                                    _CACHED_WORKING_MODEL = model
                                 if meta_out is not None:
                                     meta_out["model"] = model
                                     meta_out["finish_reason"] = finish_reason
@@ -2435,15 +2427,11 @@ async def _call_gemini_api(
                                 raise PermissionError(f"Gemini API authentication error ({resp.status}): {err_text}")
                             elif resp.status == 404:
                                 logger.debug(f"Model {model} returned 404, trying next candidate...")
-                                if _CACHED_WORKING_MODEL == model:
-                                    _CACHED_WORKING_MODEL = None
                                 break
                             elif resp.status in (500, 502, 503, 504):
                                 err_text = await resp.text()
                                 last_error = f"Gemini API error ({resp.status}): {err_text}"
                                 logger.info(f"Model {model} overloaded/unavailable ({resp.status}). Immediately trying next candidate...")
-                                if _CACHED_WORKING_MODEL == model:
-                                    _CACHED_WORKING_MODEL = None
                                 # tried last for a while, so the next requests do not each meet the overload first
                                 _MODEL_SLOW_UNTIL[model] = time.time() + OVERLOADED_MODEL_PENALTY_S
                                 break
@@ -2466,16 +2454,12 @@ async def _call_gemini_api(
                                         f"[Gemini Key Pool] Model '{exh_mod}' reached daily quota limit ({parsed_err.get('quota_value', 'daily')} requests) "
                                         f"on key {mask_api_key(active_key)}. Seamlessly falling back to next candidate model on SAME key..."
                                     )
-                                    if _CACHED_WORKING_MODEL == model:
-                                        _CACHED_WORKING_MODEL = None
                                     break
 
                                 # 2. Model tier restriction (e.g. plan/billing requirement)
                                 if cat == "MODEL_TIER_RESTRICTED":
                                     GeminiKeyPool.mark_model_exhausted(active_key, model, cooldown_seconds=86400.0, reason="Tier restricted")
                                     logger.info(f"Model {model} unavailable on current key tier ({resp.status}). Trying next candidate model on SAME key...")
-                                    if _CACHED_WORKING_MODEL == model:
-                                        _CACHED_WORKING_MODEL = None
                                     break
 
                                 # 3. Transient per-minute rate limit (RPM burst / retryDelay <= 60s)
@@ -2561,14 +2545,10 @@ async def _call_gemini_api(
                         last_error = f"Model {model} timed out after {req_timeout_s:.0f}s."
                         logger.warning(f"Model {model} timed out after {req_timeout_s:.0f}s. Switching immediately to next candidate...")
                         _MODEL_SLOW_UNTIL[model] = time.time() + SLOW_MODEL_PENALTY_S
-                        if _CACHED_WORKING_MODEL == model:
-                            _CACHED_WORKING_MODEL = None
                         break
                     except Exception as e:
                         last_error = str(e)
                         logger.warning(f"Call to {model} failed (attempt {attempt + 1}/{max_attempts}): {e}")
-                        if _CACHED_WORKING_MODEL == model:
-                            _CACHED_WORKING_MODEL = None
                         if attempt < max_attempts - 1:
                             await asyncio.sleep(1.0)
 

@@ -66,21 +66,6 @@ def set_keys(user_id: str, keys: List[str]) -> List[str]:
     return cleaned
 
 
-def delete_keys(user_id: str) -> None:
-    if not user_id:
-        return
-    from backend import auth
-    with auth._db() as c:
-        c.execute("DELETE FROM user_api_keys WHERE user_id = ?", (user_id,))
-
-
-def owners_with_keys() -> List[str]:
-    """Ids of the users who have keys (for the quota monitor)."""
-    from backend import auth
-    with auth._db() as c:
-        return [r["user_id"] for r in c.execute("SELECT DISTINCT user_id FROM user_api_keys").fetchall()]
-
-
 def _first_admin() -> Optional[Dict[str, Any]]:
     from backend import auth
     with auth._db() as c:

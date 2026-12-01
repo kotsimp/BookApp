@@ -339,6 +339,41 @@ class TestQueuePerUser(Base):
         self.assertFalse(qm._queue_paused)
         self.assertEqual(qm.item_key_owner(qm._queue_items[0]), anna)
 
+    def test_restart_paused_queue_resumes_but_a_pause_by_hand_holds(self):
+        anna = self.users("anna")[0]
+        with acting_for_keys(anna):
+            GeminiKeyPool.set_keys([K_ANNA1])
+        waiting, unfinished = self.job(anna, "a.pdf"), self.job(anna, "b.pdf")
+        self.queue(anna, waiting)
+        self.queue(anna, unfinished)
+        qm._queue_items[0].status = "waiting_quota"
+        qm._queue_items[1].status = "running"  # the server stopped while it ran
+        qm._queue_paused_for_quota = True
+        qm.save_queue()
+        qm._queue_items.clear()
+        qm.restore_queue()
+        self.assertTrue(qm._queue_paused, "a restart never starts work by itself...")
+        with mock.patch.object(qm, "start_queue") as start:
+            self.assertTrue(qm.resume_quota_waiting_items(mock.AsyncMock()), "...but quota renewed: it goes on")
+            start.assert_called_once()
+            qm._queue_items[0].status = "waiting_quota"
+            qm.pause_queue()  # by hand
+            qm._owner_quota_paused_at.clear()
+            self.assertFalse(qm.resume_quota_waiting_items(mock.AsyncMock()))
+            with acting_for_keys(anna):
+                self.assertFalse(qm.resume_queue_after_quota(mock.AsyncMock()), "saving keys does not undo a pause")
+            start.assert_called_once()
+
+    def test_documents_of_a_deleted_account_use_the_new_owners_keys(self):
+        admin = self.users("boss", role="admin")[0]
+        anna = self.users("anna")[0]
+        jid = self.job(anna, "a.pdf")
+        item = self.queue(anna, jid)
+        self.assertEqual(qm.item_key_owner(item), anna)
+        auth.delete_user({"id": admin, "username": "boss"}, anna)
+        job_manager.update_job(jid, owner=admin)  # "transfer": the books go to the administrator
+        self.assertEqual(qm.item_key_owner(item), admin)
+
     def test_settings_applied_on_start_use_the_queuers_keys(self):
         anna, ben = self.users("anna", "ben")
         with acting_for_keys(anna):
@@ -378,7 +413,7 @@ class TestOwnKeysHttp(Base):
 
         st, _, js = req("GET", "/api/settings", cookie=anna)
         self.assertEqual(js["gemini_api_keys"], [mask_api_key(K_ANNA1), mask_api_key(K_ANNA2)])
-        self.assertTrue(js["has_gemini_key"] and js["own_keys"])
+        self.assertTrue(js["has_gemini_key"])
         self.assertNotIn("UserKeys", json.dumps(js))  # masked only
         for cookie in (ben, admin):
             st, _, js = req("GET", "/api/settings", cookie=cookie)
