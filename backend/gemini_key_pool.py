@@ -704,6 +704,16 @@ class GeminiKeyPool:
             return time.time() < _MODEL_COOLDOWNS.get((k, m), 0.0)
 
     @staticmethod
+    def earliest_model_reset(key: str, models: List[str]) -> float:
+        """When the first of these models is usable again on this key (a timestamp; 0.0 if none is cooling down)."""
+        k = (key or "").strip()
+        now = time.time()
+        with _pool_lock:
+            until = [_MODEL_COOLDOWNS.get((k, (m or "").strip()), 0.0) for m in models]
+        until = [t for t in until if t > now]
+        return min(until) if until else 0.0
+
+    @staticmethod
     def get_active_models_for_key(key: str, candidate_models: List[str]) -> List[str]:
         """Filters candidate models, returning only those not cooling down for this key."""
         k = (key or "").strip()
@@ -791,13 +801,13 @@ class GeminiKeyPool:
             available = [cand for cand in keys if now >= _KEY_COOLDOWNS.get(cand, 0.0)]
             if available:
                 try:
-                    from backend.ai_polisher import is_gemini_quota_exhausted, reset_gemini_quota_exhaustion
+                    from backend.ai_polisher import is_gemini_quota_exhausted, release_gemini_quota_breaker
                     if is_gemini_quota_exhausted():
                         logger.info(
                             f"[Gemini Key Pool] Cooldown expired for pool keys ({len(available)}/{len(keys)} active). "
                             f"Resetting quota circuit breaker."
                         )
-                        reset_gemini_quota_exhaustion()
+                        release_gemini_quota_breaker()  # keys still spent or rejected stay so
                         return True
                 except Exception:
                     pass

@@ -435,10 +435,9 @@ function renderInsightResult(rec) {
 
 async function copyInsightText() {
   if (!insState.record) return;
-  try {
-    await navigator.clipboard.writeText(insState.record.text);
+  if (await copyToClipboard(insState.record.text)) {
     toast('📋 Αντιγράφηκε.', 'success');
-  } catch (_) {
+  } else {
     toast('Η αντιγραφή δεν επιτρέπεται από τον browser.', 'error');
   }
 }

@@ -360,11 +360,10 @@ async function newSyncPassword() {
 async function copySyncDetail(id) {
   const input = document.getElementById(id);
   if (!input || !input.value) return;
-  try {
-    await navigator.clipboard.writeText(input.value);
-  } catch (_) {  // plain http on a LAN address: no clipboard API
-    input.select();
-    document.execCommand('copy');
+  if (!(await copyToClipboard(input.value))) {
+    selectTextOf(input);
+    toast('Η αντιγραφή δεν επιτρέπεται από τον browser.', 'error');
+    return;
   }
   toast('📋 Αντιγράφηκε.', 'success');
 }

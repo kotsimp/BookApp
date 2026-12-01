@@ -189,6 +189,23 @@ class TestOwnKeys(Base):
             self.assertFalse(ai_polisher.is_gemini_quota_exhausted())
         self.assertNotIn(ai_polisher._OWNER_BREAKERS_SETTING, load_settings())
 
+    def test_a_renewal_releases_the_user_but_keeps_the_other_keys_marks(self):
+        anna, = self.users("anna")
+        k_bad = fake_key("AnnaBad")
+        with acting_for_keys(anna):
+            GeminiKeyPool.set_keys([K_ANNA1, K_ANNA2, k_bad])
+            GeminiKeyPool.mark_key_invalid(k_bad, 400, json.dumps({"error": {"message": "API key not valid."}}))
+            GeminiKeyPool.mark_key_exhausted(K_ANNA2, 3600)
+            GeminiKeyPool.mark_key_exhausted(K_ANNA1, 3600)
+            self.assertTrue(ai_polisher.is_gemini_quota_exhausted())
+            pool_mod._KEY_COOLDOWNS[K_ANNA1] = time.time() - 1  # her first key is renewed
+        GeminiKeyPool.check_cooldowns()  # the monitor
+        with acting_for_keys(anna):
+            self.assertFalse(ai_polisher.is_gemini_quota_exhausted())
+            slots = GeminiKeyPool.get_pool_status()["slots"]
+        self.assertEqual([(s["is_exhausted"], s["is_invalid"]) for s in slots],
+                         [(False, False), (True, False), (True, True)], "still spent and still rejected: still red")
+
     def test_usage_is_counted_for_the_key_owner(self):
         anna, ben = self.users("anna", "ben")
         from backend.request_context import set_current_user, reset_current_user
@@ -667,6 +684,73 @@ process.stdout.write('OK');
         app = (Path(__file__).resolve().parent.parent / "frontend" / "app.js").read_text(encoding="utf-8")
         opener = app.split("async function openApiKeyModal()")[1].split("\n}\n")[0]
         self.assertNotIn("authIsRestrictedUser", opener)
+
+    def test_users_window_says_every_user_has_own_keys(self):
+        index = (Path(__file__).resolve().parent.parent / "frontend" / "index.html").read_text(encoding="utf-8")
+        window = index.split('id="users-modal"')[1].split('id="users-temp-box"')[0]
+        self.assertNotIn("Gemini API keys και ρυθμίσεις", window, "administrators no longer manage everyone's keys")
+        self.assertIn("έχει τα δικά του κλειδιά Gemini API", window)
+        for field in ("users-new-username", "users-new-password"):  # no password manager fills someone else's account
+            tag = window.split(f'id="{field}"')[1].split("/>")[0]
+            self.assertIn('data-lpignore="true"', tag)
+
+    def test_copying_works_over_plain_http(self):
+        """Live finding: opened as http://<server>:port the browser has no clipboard API, so '📋 Copy password' only
+        said that copying was not allowed. Every copy button goes through copyToClipboard, which then uses the copy
+        command of a hidden text field."""
+        import re
+        import shutil
+        import subprocess
+        root = Path(__file__).resolve().parent.parent
+        sources = {n: (root / "frontend" / n).read_text(encoding="utf-8")
+                   for n in ("app.js", "auth.js", "insights.js", "library.js", "pairing.js")}
+        helper = sources["app.js"].split("async function copyToClipboard(text) {")[1].split("\n}\n")[0]
+        for name, src in sources.items():
+            outside = src.replace(helper, "") if name == "app.js" else src
+            self.assertNotIn("navigator.clipboard.writeText", outside, f"{name}: a copy button without the fallback")
+        self.assertEqual(len(re.findall(r"copyToClipboard\(", "".join(sources.values()))) - 1, 6, "six copy buttons")
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node.js not installed")
+        harness = r"""
+const fs = require('fs'); const vm = require('vm'); const assert = require('assert');
+const src = fs.readFileSync('frontend/app.js', 'utf8').replace(/\r\n/g, '\n');
+const fn = src.slice(src.indexOf('async function copyToClipboard('), src.indexOf('\n}\n', src.indexOf('async function copyToClipboard(')) + 3);
+const copied = [];
+const make = (secure, clipboard, execOk) => vm.createContext({
+  window: { isSecureContext: secure }, navigator: { clipboard },
+  document: {
+    activeElement: null, body: { appendChild(n) { n.parentNode = this; }, removeChild(n) { n.parentNode = null; } },
+    createElement: () => ({ value: '', style: {}, setAttribute() {}, focus() {}, select() {}, setSelectionRange() {} }),
+    execCommand(cmd) { if (cmd === 'copy' && execOk) { copied.push('exec'); return true; } return false; },
+  } });
+(async () => {
+  // plain http on a server name: no clipboard API, the copy command copies
+  let ctx = make(false, undefined, true);
+  vm.runInContext(fn, ctx);
+  assert.strictEqual(await vm.runInContext('copyToClipboard("4Dv2-SPxH")', ctx), true);
+  assert.deepStrictEqual(copied, ['exec']);
+  // https: the clipboard API
+  const api = [];
+  ctx = make(true, { writeText: async (t) => api.push(t) }, false);
+  vm.runInContext(fn, ctx);
+  assert.strictEqual(await vm.runInContext('copyToClipboard("abc")', ctx), true);
+  assert.deepStrictEqual(api, ['abc']);
+  // the API refuses (no permission): the copy command still tries
+  ctx = make(true, { writeText: async () => { throw new Error('denied'); } }, true);
+  vm.runInContext(fn, ctx);
+  assert.strictEqual(await vm.runInContext('copyToClipboard("abc")', ctx), true);
+  // nothing works: false (the caller selects the text for Ctrl+C), and never an exception
+  ctx = make(false, undefined, false);
+  vm.runInContext(fn, ctx);
+  assert.strictEqual(await vm.runInContext('copyToClipboard("abc")', ctx), false);
+  assert.strictEqual(await vm.runInContext('copyToClipboard("")', ctx), false);
+  process.stdout.write('OK');
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+        r = subprocess.run([node, "-e", harness], capture_output=True, text=True, encoding="utf-8", timeout=30,
+                           cwd=str(root))
+        self.assertEqual(r.stdout.strip(), "OK", r.stdout + r.stderr)
 
 
 if __name__ == "__main__":

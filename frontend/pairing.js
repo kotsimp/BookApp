@@ -51,11 +51,10 @@ async function createPairingLink() {
 
 async function copyPairingLink() {
   const out = document.getElementById('pairing-link-output');
-  try {
-    await navigator.clipboard.writeText(out.value);
+  if (out && await copyToClipboard(out.value)) {
     toast('📋 Ο σύνδεσμος αντιγράφηκε.', 'success');
-  } catch (_) {
-    out.select();
+  } else {
+    selectTextOf(out);
   }
 }
 

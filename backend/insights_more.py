@@ -186,6 +186,9 @@ def _greek_share(text: str) -> float:
     return sum(1 for ch in letters if "Ͱ" <= ch <= "Ͽ" or "ἀ" <= ch <= "῿") / max(len(letters), 1)
 
 
+LATIN_NAMES = "names and titles must be written in Greek"
+
+
 def language_problems(text: str, lang: str) -> List[str]:
     """Whether `text` (what the model wrote, not quotations of the book) is in the output language."""
     if not text or len(text) < 20:
@@ -195,7 +198,7 @@ def language_problems(text: str, lang: str) -> List[str]:
         if share < 0.6:
             return ["the text is not in Greek"]
         if bi._latin_share_outside_quotes(text) > 0.06:
-            return ["names and titles must be written in Greek"]
+            return ["names and titles must be written in Greek"]  # = LATIN_NAMES
     if lang == "english" and share > 0.2:
         return ["the text is not in English"]
     return []
@@ -1773,12 +1776,16 @@ async def ask_book(
             progress(20, "Αναζήτηση της απάντησης στο βιβλίο…")
         raw = await bi._ai(content, prompt, api_key, session, temperature=0.2)
         answer = tidy(bi.normalize_output(raw, lang), lang, unit)
-        problems = language_problems(answer, lang) + (["prompt text leaked"] if _leak(answer) else [])
+        # An answer quotes the book in its own words and names people as the reader asked: Latin letters in a Greek
+        # answer neither hold it back nor cost a second large request (live finding: "who is the narrator?" was
+        # refused twice). A wrong language or leaked instructions do.
+        problems = [p for p in language_problems(answer, lang) if p != LATIN_NAMES] + (
+            ["prompt text leaked"] if _leak(answer) else [])
         if problems:
             raw = await bi._ai(content, prompt + "\nYOUR PREVIOUS ANSWER WAS REJECTED BECAUSE: "
                                + "; ".join(problems) + ".", api_key, session, temperature=0.1, bypass_cache=True)
             answer = tidy(bi.normalize_output(raw, lang), lang, unit)
-            if language_problems(answer, lang) or _leak(answer):
+            if [p for p in language_problems(answer, lang) if p != LATIN_NAMES] or _leak(answer):
                 raise InsightsError("ai_output_rejected", "; ".join(problems), http_status=502)
     finally:
         if owns_session:

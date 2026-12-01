@@ -202,12 +202,12 @@ function _showTempPassword(username, password) {
 
 async function copyTempPassword() {
   if (!authState.tempPassword) return;
-  try {
-    await navigator.clipboard.writeText(authState.tempPassword);
+  if (await copyToClipboard(authState.tempPassword)) {
     toast('📋 Αντιγράφηκε.', 'success');
-  } catch (_) {
-    toast('Η αντιγραφή δεν επιτρέπεται από τον browser — επιλέξτε τον κωδικό και αντιγράψτε τον.', 'info');
+    return;
   }
+  selectTextOf(document.querySelector('#users-temp-text .auth-temp-code'));
+  toast('Ο κωδικός επιλέχθηκε: πατήστε Ctrl+C (ή Αντιγραφή) για να τον αντιγράψετε.', 'info');
 }
 
 async function openUsersModal() {

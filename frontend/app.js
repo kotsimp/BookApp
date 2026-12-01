@@ -2331,21 +2331,7 @@ async function copyTranslatedText() {
       return;
     }
 
-    if (typeof navigator !== 'undefined' && navigator.clipboard && navigator.clipboard.writeText) {
-      await navigator.clipboard.writeText(textToCopy);
-    } else if (typeof document !== 'undefined') {
-      try {
-        const ta = document.createElement('textarea');
-        ta.value = textToCopy;
-        ta.style.position = 'fixed';
-        ta.style.left = '-9999px';
-        if (document.body && document.body.appendChild) document.body.appendChild(ta);
-        if (ta.focus) ta.focus();
-        if (ta.select) ta.select();
-        if (document.execCommand) document.execCommand('copy');
-        if (document.body && document.body.removeChild) document.body.removeChild(ta);
-      } catch (_) {}
-    }
+    await copyToClipboard(textToCopy);
 
     if (btn) {
       btn.innerHTML = '✅ Αντιγράφηκε!';
@@ -3161,6 +3147,57 @@ function toast(msg, type = 'info') {
 
 function escHtml(str) {
   return String(str ?? '').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g, '&#39;');
+}
+
+// Copies text; true when it was copied. Browsers offer the clipboard API only on https:// and localhost, and BookApp
+// is often opened over plain http (http://<server>:8000): there a hidden text field and the browser's own copy
+// command still work, as long as the click is the user's.
+async function copyToClipboard(text) {
+  const value = String(text ?? '');
+  if (!value) return false;
+  try {
+    if (window.isSecureContext && navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(value);
+      return true;
+    }
+  } catch (_) { /* not allowed here: the copy command below */ }
+  let ta = null;
+  let copied = false;
+  const previous = document.activeElement;
+  try {
+    ta = document.createElement('textarea');
+    ta.value = value;
+    ta.setAttribute('readonly', '');
+    ta.setAttribute('aria-hidden', 'true');
+    ta.style.cssText = 'position:fixed;top:0;left:0;width:1px;height:1px;opacity:0;pointer-events:none;';
+    document.body.appendChild(ta);
+    ta.focus({ preventScroll: true });
+    ta.select();
+    ta.setSelectionRange(0, value.length);  // iPhone / iPad
+    copied = !!document.execCommand('copy');
+  } catch (_) {
+    copied = false;
+  }
+  try { if (ta && ta.parentNode) ta.parentNode.removeChild(ta); } catch (_) {}
+  try { if (previous && previous.focus) previous.focus({ preventScroll: true }); } catch (_) {}
+  return copied;
+}
+
+// Selects an element's text on the page, so Ctrl+C (or a long press) copies it when copying itself was refused
+function selectTextOf(el) {
+  if (!el) return;
+  try {
+    if (el.select) {
+      el.focus({ preventScroll: true });
+      el.select();
+      return;
+    }
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    const sel = window.getSelection();
+    sel.removeAllRanges();
+    sel.addRange(range);
+  } catch (_) {}
 }
 
 // ── Translation Editor ──────────────────────────────────────
@@ -4653,11 +4690,10 @@ async function newOpdsLink() {
 async function copyOpdsLink() {
   const input = document.getElementById('opds-link');
   if (!input || !input.value) return;
-  try {
-    await navigator.clipboard.writeText(input.value);
-  } catch (_) {  // plain http on a LAN address: no clipboard API
-    input.select();
-    document.execCommand('copy');
+  if (!(await copyToClipboard(input.value))) {
+    selectTextOf(input);
+    toast('Η αντιγραφή δεν επιτρέπεται από τον browser.', 'error');
+    return;
   }
   toast('📋 Ο σύνδεσμος αντιγράφηκε.', 'success');
 }

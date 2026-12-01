@@ -13,6 +13,7 @@ Welcome to the **DocTranslate & AudioBook Generator** user guide. This applicati
    - [Reading-Position Sync (KOReader, Readest)](#-reading-position-sync-koreader-readest)
    - [Signing In & Your Account](#-signing-in--your-account)
    - [Managing Users (Administrators)](#-managing-users-administrators)
+   - [What Uses Gemini (AI Tokens) and What Is Free](#-what-uses-gemini-ai-tokens-and-what-is-free)
 2. [Operating Modes: Basic Mode vs Advanced Mode](#2-operating-modes-basic-mode-vs-advanced-mode)
 3. [Document Translation](#3-document-translation)
    - [Supported File Formats](#supported-file-formats)
@@ -84,7 +85,7 @@ The **ΕΛ | EN** switch at the top right (next to Refresh and Theme, and on the
 * Product and format names stay as they are in both languages (AI Polish, Smart Batch Queue, Gemini, PDF, EPUB…), and so do technical details quoted inside a message (an HTTP code, a model's error text).
 
 ### ❓ Help: Guide & FAQ
-The **❓ Help** button in the tab bar opens a short guide (translation, audiobooks, Book Insights, Gemini keys) and answers to frequently asked questions: whether you need a Gemini key, why a translation can take hours, what happens when the daily Gemini limit runs out, whether several keys from one Google account help, what survives closing the page or a server restart, how accurate the time left is, what Maximum quality does, trying a few pages first, asking questions about a book, reading on an e-reader, translating a scanned PDF (no OCR needed, but a Gemini key is), names translated inconsistently, where your files go, a forgotten password, the iPhone home screen and an old look after an update. It shows in the interface language (ΕΛ | EN). Close it with ✕, Esc or a click outside.
+The **❓ Help** button in the tab bar opens a short guide (translation, audiobooks, Book Insights, Gemini keys, what uses Gemini and what is free) and answers to frequently asked questions: whether you need a Gemini key, why a translation can take hours, what happens when the daily Gemini limit runs out, whether several keys from one Google account help, what survives closing the page or a server restart, how accurate the time left is, what Maximum quality does, trying a few pages first, asking questions about a book, reading on an e-reader, translating a scanned PDF (no OCR needed, but a Gemini key is), names translated inconsistently, where your files go, a forgotten password, the iPhone home screen and an old look after an update. It shows in the interface language (ΕΛ | EN). Close it with ✕, Esc or a click outside.
 
 ### ☀️ / 🌙 Light by Day, Dark at Night
 The interface is light from sunrise to sunset and dark at night, by itself (the times follow the date; on Greek time they are those of Athens). The **Theme** button at the top right still switches it whenever you like: your choice holds until the next sunrise or sunset, and then the automatic theme takes over again. Hover over the button to see until when your choice lasts.
@@ -139,7 +140,7 @@ If your administrator has switched on user accounts, BookApp first shows a sign-
 ### 👥 Managing Users (Administrators)
 
 Administrators see the **👥 Χρήστες** button next to their name:
-* **Create a user:** type a username, choose *Χρήστης* or *Διαχειριστής* and press **➕ Δημιουργία**. Leave the password field empty to get a temporary password, shown once with a **📋 Αντιγραφή** button. Give it to the person; they choose their own at the first sign-in.
+* **Create a user:** type a username, choose *Χρήστης* or *Διαχειριστής* and press **➕ Δημιουργία**. Leave the password field empty to get a temporary password, shown once with a **📋 Αντιγραφή κωδικού** button. Give it to the person; they choose their own at the first sign-in. The button copies also when BookApp is opened over plain `http://` (for example `http://192.168.1.10:8000`), where browsers offer no clipboard to web pages; if a browser still refuses, the password is selected so that Ctrl+C (or a long press) copies it.
 * **⭐ Κάνε διαχειριστή:** the user gets exactly your rights (users, settings, all jobs). Gemini API keys are not among them: every user, administrators too, has their own, and nobody sees another person's keys. **⬇️ Αφαίρεση δικαιωμάτων διαχειριστή** turns an administrator back into a user.
 * **🔑 Επαναφορά κωδικού:** a new temporary password; the user is signed out everywhere.
 * **⏸️ Απενεργοποίηση / ✅ Ενεργοποίηση:** blocks or restores sign-in; disabling signs the user out at once.
@@ -148,6 +149,31 @@ Administrators see the **👥 Χρήστες** button next to their name:
 * There is always at least one active administrator: the app refuses to demote, disable or delete the last one, and you cannot disable or delete your own account.
 * **Session History** has a filter for administrators: *Οι εργασίες μου* (default, including jobs from before accounts were switched on), *Όλοι οι χρήστες*, or one user. With the filter on someone else's jobs, **🗑️ Clear All** deletes only those.
 * **📜 Ιστορικό ενεργειών διαχείρισης** at the bottom lists who created, promoted, reset, disabled or deleted which account.
+
+### 🪙 What Uses Gemini (AI Tokens) and What Is Free
+Everything that uses Google Gemini runs on **your own keys** and counts toward their free daily limit: Google counts requests per model per day, and tokens (pieces of text) per minute. **Gemini σήμερα** (*Gemini today*) in the 👤 menu and in the 🔑 key window shows your requests and tokens of the day; administrators see every user's in 👥 Users. Everything else in BookApp never touches your keys or your limit.
+
+| Feature | Uses Gemini? | How much, and what to know |
+|---|---|---|
+| Translation with **✨ AI Polish (Gemini)**, or **✨ Μετάφραση βιβλίου με AI (1 κλικ)** in Basic Mode | ✅ Yes | One request per group of pages (a DOCX or EPUB kept in its own format: per group of paragraphs), and one or two at the start for the book's names and terms. The line above Start estimates the number ([Gemini Request Estimate](#-gemini-request-estimate)). |
+| **🏆 Μέγιστη ποιότητα** (*Maximum quality*) | ✅ Yes | A second pass over the whole book with the full models: about as many requests again. |
+| **✨ AI Polish** of a text, or of a finished translation in **✏️ Έλεγχος & διόρθωση** | ✅ Yes | One request per group of pages. |
+| **✨ AI Polish για εκφώνηση** in the audiobook | ✅ Yes | The text is polished for listening before the voices read it. |
+| Comics | ✅ Partly | Balloons drawn inside the picture are read by **Gemini Vision**, 3 pages per request. Balloons with real text are translated by the free engine; with a key Gemini also polishes their dialogue. Without a key, pages whose balloons are only pictures stay untranslated, and the job lists them. |
+| Scanned PDF (page images only) | ✅ Yes | **Gemini Vision** reads every page once (one request per page). The text is kept, so translation, audiobook and Book Insights do not read it again. |
+| **💡 Book Insights**: summaries and synopses, 👥 characters & terms, 📑 chapter by chapter, one chapter in detail, 🧭 the story so far, characters so far, back-cover blurb, quotes, study guide, timeline, 🕸️ relationship map, 🗂️ vocabulary, 📚 previously in the series | ✅ Yes | Each result is kept with the book and shown again without a request. *Previously in the series* may first make a synopsis of an earlier book. |
+| **💬 Ρωτήστε το βιβλίο** (*Ask the book*) | ✅ Yes | One large request per question; a long book first needs one small request for search words. The same question asked again comes from the cache. |
+| The free translation **when Google refuses** and you have a key | ✅ Only then | Gemini translates those parts instead; the finished job says which engine translated. Without a key: MyMemory, then a clear message. |
+| Free translation (Google's free web service, MyMemory) | ❌ No | Free online services; MyMemory has a daily limit of its own. |
+| Audiobook voices (Microsoft Edge neural voices), two voices, MP3 / M4B with chapters and cover | ❌ No | Free; they need an internet connection. |
+| **🎧 Δημιουργία ήχου** of a Book Insights result | ❌ No | The same Edge voices. |
+| **📊 Το βιβλίο με μια ματιά** (*The book at a glance*) | ❌ No | Counted on the server from the text. |
+| Genre and language detection, the Gemini request estimate | ❌ No | |
+| **🔍 Τελικός αυτόματος έλεγχος ποιότητας** and the Greek typography pass | ❌ No | Corrections made on the server. |
+| Glossary, its suggestions, the names of a book series, the EPUB's 👥 Characters page | ❌ No | The Characters page is built from 👥 Characters & terms you already made (that list used Gemini once). |
+| **✏️ Έλεγχος & διόρθωση**, the bilingual edition, the reader, every download and export (PDF, DOCX, EPUB, TXT, MP3, M4B) | ❌ No | |
+| 🔎 Search in every book, the e-reader catalogue, reading-position sync, 📲 devices, 💾 backup and restore, user accounts | ❌ No | |
+| Anything already made | ❌ No | Text translated before, an insight already made, a question already asked: given again from the cache and counted as *cached*, not as a request. |
 
 ---
 
@@ -441,6 +467,8 @@ Under **AI Polish** you can tick **🏆 Μέγιστη ποιότητα**. After
 * **Auto-Resume on Save:** If a translation was waiting on quota, clicking **«💾 Save Pool»** with new keys immediately resumes the job automatically without requiring a manual resume click!
 * **A spent or rejected key is shown in red, with a message:**
   * **Daily limit used up:** the key's slot turns red, `⏳ Όριο (10:00)`, with the time it works again. The window lists every such key (*The key in slot 3 has used up its daily limit — available again at 10:00 (in 2 hours)*), and a red notice pops up the moment it happens, also with the window closed (the page checks every 30 seconds; every 5 seconds while the window is open). The other keys go on working.
+  * **When a key counts as used up:** Google limits each model separately, so a key's models reach their limits one by one (the slot shows `🟡 Active · 3 models at their limit` meanwhile). Once no model of the key is left for the day (each reached its limit, or Google does not offer it to the key), the key is used up and turns red until its first model is renewed; until then it is not asked again. A job set to **wait** stops at its checkpoint (*⚠️ Stopped: the Gemini API daily limit is used up*) and is listed in the window as waiting for the renewal; one set to continue with the free engine goes on with it.
+  * A key that renews does not clear the others: a key still used up, or one Google rejected, stays red.
   * **Rejected by Google** (not valid, expired, or not allowed to use the Gemini API): the slot shows `❌ Μη έγκυρο κλειδί` in red, with Google's reason (for example *API key not valid*). Waiting does not help: put a valid key in that slot and press **💾 Save Pool**. A job that met the rejected key says so (*❌ Google rejected the Gemini key (…). Put a valid key in 🔑 Gemini API Key and try again*) instead of Google's raw answer. When every key you have was rejected, the home page and the top bar say so (no countdown), and your waiting jobs and queued documents continue as soon as you save a valid key.
   * Once nothing is spent or rejected any more, the colours go back to green.
 * **Navbar Pool Status Indicator:**
@@ -710,6 +738,7 @@ Type a question in **💬 Ρωτήστε το βιβλίο** and press Enter or 
 * The answer comes only from the book's text, with the pages it rests on, for example `(σ. 42)`. When the book does not answer the question, it says so instead of guessing.
 * The box has a card of its own, in both modes.
 * It is written in the language of the question (in Advanced Mode, or in the text language you chose in the card above).
+* A Greek answer about a book in another language may quote the book's own words, or keep a name the way the book writes it (for example *Siri Keeton*): it is still shown. Only an answer in the wrong language is asked again and, if it stays so, not shown.
 * A book of up to about 350,000 characters (about 200 pages) is sent whole. For a longer one, a small request to a light model first turns the question into search words in the book's own language (a Greek question about an English book shares no word with it), and the pages that hold them are sent, with the pages next to them. When none matches, pages spread over the whole book are sent. A **📑 Ανά κεφάλαιο** made earlier goes along as an overview, which helps questions about the whole story or its ending.
 * Each question is **one large Gemini request**. The same question asked again is answered from the cache.
 * **🛡️ Χωρίς spoilers:** tick it and write the page you have read up to: the answer comes only from those pages (see [No Spoilers](#-no-spoilers-only-what-you-have-read)).

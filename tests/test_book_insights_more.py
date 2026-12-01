@@ -194,6 +194,11 @@ class FakeGemini:
             return json.dumps({"events": list(reversed(events))}, ensure_ascii=False)
         if "answer a reader's question" in sp:
             page = (re.findall(r"\[\[(\d+)\]\]", content) or ["1"])[0]
+            if self.mode == "quoted_narrator":  # the book's own English words and its narrator's name (live finding)
+                return (f"Ο αφηγητής είναι ο Siri Keeton, που μιλά σε πρώτο πρόσωπο από τις πρώτες γραμμές του "
+                        f"βιβλίου: \"Imagine you are Siri Keeton\" (σ. {page}). Περιγράφει τι βλέπει και τι σκέφτεται ο "
+                        f"ίδιος, χωρίς να εξηγεί ακόμη ποιος είναι ή πού βρίσκεται. Ως τη σελίδα αυτή το βιβλίο δεν "
+                        f"λέει τίποτα άλλο γι' αυτόν.")
             ref = "σ." if greek else "p."
             body = GR_LINES[0] if greek else EN_LINES[0]
             boat = "Το σκάφος λεγόταν *Γκάνετ*." if greek else "The boat was called *Gannet*."
@@ -664,6 +669,28 @@ class ModuleTests(unittest.TestCase):
         self.assertEqual(im.list_questions(self.out), [])
         self.assertFalse((self.out / "insights" / "qa.json").exists())
         self.assertEqual(im.delete_questions(self.out), 0, "nothing to delete is no error")
+
+    def test_an_answer_quoting_the_book_in_english_is_shown(self):
+        """Live finding: "ποιος ειναι ο αφηγητης?" up to page 3 was refused twice ("names and titles stayed in Latin
+        letters"): the answer quoted the book's English words and its narrator's name. It is shown, in one request."""
+        FAKE.mode = "quoted_narrator"
+        try:
+            asked = len(FAKE.calls)
+            rec = run(im.ask_book(str(self.book), "txt", "ποιος ειναι ο αφηγητης?", "auto", "fake-key",
+                                  job_output_dir=self.out, until=1))
+        finally:
+            FAKE.mode = "ok"
+        self.assertEqual(rec["language"], "greek")
+        self.assertIn("Siri Keeton", rec["answer"])
+        self.assertEqual(rec["pages"], [1])
+        self.assertEqual(len(FAKE.calls) - asked, 1, "no second large request")
+        FAKE.mode = "wrong_lang"  # an answer in the wrong language is still refused
+        try:
+            with self.assertRaises(bi.InsightsError) as ctx:
+                run(im.ask_book(str(self.book), "txt", "Ποιος είναι ο Νίκος;", "auto", "fake-key"))
+        finally:
+            FAKE.mode = "ok"
+        self.assertEqual(ctx.exception.code, "ai_output_rejected")
 
     def test_relevant_pages_of_a_long_book(self):
         pages = [(n, ("Weather notes about clouds and rain. " * 40)) for n in range(1, 60)]

@@ -2072,7 +2072,10 @@ body.auth-on:not(.auth-admin) .auth-admin-only { display: none !important; }
 .auth-summary { display: grid; gap: 4px; }
 .auth-form-stack { display: grid; gap: 8px; margin-top: 8px; }
 .auth-modal-actions { display: flex; gap: 10px; justify-content: flex-end; flex-wrap: wrap; margin-top: 16px; }
-.auth-create-row { display: grid; grid-template-columns: 1.2fr 0.8fr 1.2fr auto; gap: 8px; align-items: center; }
+/* two rows (name + role, temporary password + Create): each field is wide enough for its whole hint */
+.auth-create-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 8px; align-items: center; }
+.auth-create-row > select, .auth-create-row > .btn { width: 100%; }
+.auth-create-hint { margin-top: 4px; font-size: 0.78rem; }
 .auth-notice {
   margin-top: 12px;
   padding: 10px 12px;

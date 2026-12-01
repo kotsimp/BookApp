@@ -287,7 +287,10 @@ def _store_owner_breaker(owner: str, until: float) -> None:
 
 
 def release_quota_breakers_with_usable_keys() -> bool:
-    """User accounts: resets the circuit breaker of every user who has a usable own key again (quota monitor)."""
+    """
+    User accounts: lifts the circuit breaker of every user who has a usable own key again (quota monitor). Only the
+    breaker: that user's other keys that are still spent or rejected stay so, instead of being tried in vain again.
+    """
     from backend.gemini_key_pool import GeminiKeyPool
     from backend.request_context import acting_for_keys
     _load_owner_breakers()
@@ -299,7 +302,7 @@ def release_quota_breakers_with_usable_keys() -> bool:
         with acting_for_keys(owner):
             if GeminiKeyPool.get_keys() and GeminiKeyPool.get_active_key():
                 logger.info("[Gemini Key Pool] A user's own key is usable again: resetting that user's quota breaker.")
-                reset_gemini_quota_exhaustion()
+                _store_owner_breaker(owner, 0.0)
                 released = True
     return released
 
@@ -356,12 +359,28 @@ def trip_gemini_quota_exhaustion(cooldown_seconds: float = 3600.0) -> None:
         pass
 
 
-def reset_gemini_quota_exhaustion() -> None:
-    """Reset the circuit breaker (e.g. if the user enters a new API key)."""
+def release_gemini_quota_breaker() -> None:
+    """
+    Lifts only the circuit breaker (a key's cooldown ended): the keys that are still spent or rejected stay marked, so
+    they are neither tried in vain nor shown as active.
+    """
     global _GEMINI_DAILY_QUOTA_EXHAUSTED_UNTIL
     owner = _breaker_owner()
-    if owner is not None:  # user accounts: this user's breaker and the cooldowns of this user's own keys
+    if owner is not None:
         _store_owner_breaker(owner, 0.0)
+        return
+    _GEMINI_DAILY_QUOTA_EXHAUSTED_UNTIL = 0.0
+    try:
+        from backend.settings_manager import delete_setting
+        delete_setting("gemini_quota_exhausted_until")
+    except Exception:
+        pass
+
+
+def reset_gemini_quota_exhaustion() -> None:
+    """Reset the circuit breaker and every key's cooldown (e.g. if the user enters a new API key): all are tried again."""
+    release_gemini_quota_breaker()
+    if _breaker_owner() is not None:  # user accounts: the cooldowns of this user's own keys
         try:
             from backend.gemini_key_pool import GeminiKeyPool, _KEY_COOLDOWNS, _pool_lock
             with _pool_lock:
@@ -370,12 +389,6 @@ def reset_gemini_quota_exhaustion() -> None:
         except Exception:
             pass
         return
-    _GEMINI_DAILY_QUOTA_EXHAUSTED_UNTIL = 0.0
-    try:
-        from backend.settings_manager import delete_setting
-        delete_setting("gemini_quota_exhausted_until")
-    except Exception:
-        pass
     try:
         from backend.gemini_key_pool import _KEY_COOLDOWNS, _pool_lock
         with _pool_lock:
@@ -2147,6 +2160,47 @@ async def polish_text_with_gemini(
 polish_text = polish_text_with_gemini
 
 
+def _mark_key_spent_if_no_model_left(key: str, ranked: list[str], not_found: set[str]) -> bool:
+    """
+    A key with no usable model left (each reached its daily limit or is not offered to it) is spent until the first of
+    its models is renewed: Google's free tier names a model in every daily-limit answer, never the key itself, so
+    without this the key would stay 'active' and every request would ask its models in vain.
+    """
+    from backend.gemini_key_pool import GeminiKeyPool
+    if not ranked or [m for m in GeminiKeyPool.get_active_models_for_key(key, ranked) if m not in not_found]:
+        return False
+    until = GeminiKeyPool.earliest_model_reset(key, ranked)
+    if until <= time.time():
+        return False
+    GeminiKeyPool.mark_key_exhausted(key, until - time.time(), reason="every model reached its daily limit")
+    return True
+
+
+def _daily_limit_stop(cooldown_sec: float, keys_tried: int) -> DailyQuotaExhaustedError:
+    """Every key is spent: trips the breaker until the first key is ready again; returns the error to raise."""
+    from backend.gemini_key_pool import GeminiKeyPool
+    cooldown_to_trip = cooldown_sec
+    try:
+        pool_st = GeminiKeyPool.get_pool_status()
+        if pool_st.get("total_keys", 0) > 0:
+            earliest_ts = pool_st.get("earliest_reset_timestamp", 0.0)
+            if earliest_ts > time.time():
+                cooldown_to_trip = max(5.0, earliest_ts - time.time())
+    except Exception:
+        pass
+    trip_gemini_quota_exhaustion(cooldown_to_trip)
+    q_info = get_gemini_quota_info()
+    logger.warning(
+        f"Gemini daily quota exhausted. All {keys_tried} pool keys exhausted. Tripping circuit breaker for {int(cooldown_to_trip)}s."
+    )
+    return DailyQuotaExhaustedError(
+        f"⚠️ Εξαντλήθηκε το ημερήσιο όριο του Gemini API (Free Tier). "
+        f"Η πρόοδος αποθηκεύτηκε σε checkpoint στο δίσκο. "
+        f"Έτοιμο ξανά στις {q_info['reset_time_str']} (απομένουν ~{q_info['cooldown_time_str']}). "
+        f"Παρακαλούμε περιμένετε ή αλλάξτε API Key στις Ρυθμίσεις (Settings)."
+    )
+
+
 async def _call_gemini_api(
     content_text: str,
     api_key: str,
@@ -2341,7 +2395,10 @@ async def _call_gemini_api(
                     current_key = better_key
                     continue
 
+            # only a call that may use every model can tell that the key itself is spent
+            whole_key = not exclude_models and not _FULL_MODELS_ONLY.get()
             if not candidates:
+                spent = whole_key and _mark_key_spent_if_no_model_left(active_key, ranked, set())
                 if allow_pool_rotation:
                     next_pool_key = GeminiKeyPool.get_active_key(exclude_keys=attempted_keys)
                     if next_pool_key:
@@ -2351,11 +2408,14 @@ async def _call_gemini_api(
                         )
                         current_key = next_pool_key
                         continue
+                if spent:
+                    raise _daily_limit_stop(3600.0, len(attempted_keys))
                 raise DailyQuotaExhaustedError("All Gemini candidate models are in cooldown across configured keys.")
 
             last_error = None
             saw_truncation = False
             saw_block = False
+            not_found: set[str] = set()  # models this key is not offered (404): they do not keep it 'active'
             headers = {
                 "Content-Type": "application/json",
                 "x-goog-api-key": active_key,
@@ -2445,6 +2505,7 @@ async def _call_gemini_api(
                                 raise PermissionError(f"Gemini API authentication error ({resp.status}): {err_text}")
                             elif resp.status == 404:
                                 logger.debug(f"Model {model} returned 404, trying next candidate...")
+                                not_found.add(model)
                                 break
                             elif resp.status in (500, 502, 503, 504):
                                 err_text = await resp.text()
@@ -2463,9 +2524,18 @@ async def _call_gemini_api(
                                 if cat == "QUOTA_EXCEEDED_DAILY_MODEL":
                                     exh_mod = parsed_err.get("model") or model
                                     cooldown_mod = parsed_err.get("retry_delay_sec") or 86400.0
+                                    if re.search(r"limit:\s*0(?![\d.])", err_text.lower()):
+                                        # a daily limit of zero: not in this key's plan today, whatever the retry says
+                                        cooldown_mod = 86400.0
                                     GeminiKeyPool.mark_model_exhausted(
                                         active_key, exh_mod, cooldown_seconds=cooldown_mod, reason=err_text[:120]
                                     )
+                                    if exh_mod != model:
+                                        # Google names the model behind an alias (gemini-pro-latest -> gemini-3.1-pro):
+                                        # the alias waits too, or every request would ask it in vain
+                                        GeminiKeyPool.mark_model_exhausted(
+                                            active_key, model, cooldown_seconds=cooldown_mod, reason=err_text[:120]
+                                        )
                                     from backend.gemini_key_pool import record_model_daily_limit
                                     record_model_daily_limit(exh_mod, parsed_err.get("quota_value"))
                                     logger.warning(
@@ -2507,27 +2577,7 @@ async def _call_gemini_api(
                                     current_key = next_pool_key
                                     switched_key = True
                                     break
-
-                                cooldown_to_trip = cooldown_sec
-                                try:
-                                    pool_st = GeminiKeyPool.get_pool_status()
-                                    if pool_st.get("total_keys", 0) > 0:
-                                        earliest_ts = pool_st.get("earliest_reset_timestamp", 0.0)
-                                        if earliest_ts > time.time():
-                                            cooldown_to_trip = max(5.0, earliest_ts - time.time())
-                                except Exception:
-                                    pass
-                                trip_gemini_quota_exhaustion(cooldown_to_trip)
-                                q_info = get_gemini_quota_info()
-                                logger.warning(
-                                    f"Gemini daily quota exhausted ({resp.status}). All {len(attempted_keys)} pool keys exhausted. Tripping circuit breaker for {int(cooldown_sec)}s."
-                                )
-                                raise DailyQuotaExhaustedError(
-                                    f"⚠️ Εξαντλήθηκε το ημερήσιο όριο του Gemini API (Free Tier). "
-                                    f"Η πρόοδος αποθηκεύτηκε σε checkpoint στο δίσκο. "
-                                    f"Έτοιμο ξανά στις {q_info['reset_time_str']} (απομένουν ~{q_info['cooldown_time_str']}). "
-                                    f"Παρακαλούμε περιμένετε ή αλλάξτε API Key στις Ρυθμίσεις (Settings)."
-                                )
+                                raise _daily_limit_stop(cooldown_sec, len(attempted_keys))
                             else:
                                 err_text = await resp.text()
                                 if resp.status == 400 and "thinkingConfig" in req_payload.get("generationConfig", {}):
@@ -2581,6 +2631,9 @@ async def _call_gemini_api(
             if saw_block:
                 raise _ContentBlockedError(last_error or "Gemini content blocked/empty across all candidates.")
 
+            # Every model of this key at its daily limit (or not offered to it): the key is spent until the first renewal
+            spent = whole_key and _mark_key_spent_if_no_model_left(active_key, ranked, not_found)
+
             # If all candidates on this key failed, attempt failover to next key in pool
             if allow_pool_rotation:
                 next_pool_key = GeminiKeyPool.get_active_key(exclude_keys=attempted_keys)
@@ -2591,6 +2644,8 @@ async def _call_gemini_api(
                     )
                     current_key = next_pool_key
                     continue
+            if spent:
+                raise _daily_limit_stop(3600.0, len(attempted_keys))
 
             raise RuntimeError(last_error or "All Gemini candidate models failed.")
     finally:

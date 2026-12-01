@@ -8,8 +8,8 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <link rel="stylesheet" href="style.css?v=2.22.0" />
-  <script src="i18n.js?v=1.17.0"></script>
+  <link rel="stylesheet" href="style.css?v=2.23.0" />
+  <script src="i18n.js?v=1.18.0"></script>
   <script src="theme.js?v=1.0.0"></script>
   <!-- App icon: SVG for Chrome/Firefox/Edge, PNG/ICO for Safari, apple-touch-icon for the iPhone/iPad home screen -->
   <link rel="icon" href="favicon.ico" sizes="48x48" />
@@ -1478,18 +1478,20 @@
     </div>
     <div class="modal-body">
       <p class="auth-muted" style="margin-bottom:12px">
-        Οι <strong>χρήστες</strong> βλέπουν μόνο τις δικές τους εργασίες. Οι <strong>διαχειριστές</strong> διαχειρίζονται χρήστες,
-        Gemini API keys και ρυθμίσεις και βλέπουν όλες τις εργασίες. Πρέπει να υπάρχει πάντα τουλάχιστον ένας ενεργός διαχειριστής.
+        Οι <strong>χρήστες</strong> βλέπουν μόνο τις δικές τους εργασίες. Οι <strong>διαχειριστές</strong> διαχειρίζονται χρήστες
+        και ρυθμίσεις και βλέπουν όλες τις εργασίες. Κάθε χρήστης, και κάθε διαχειριστής, έχει τα δικά του κλειδιά Gemini API. Πρέπει να υπάρχει πάντα τουλάχιστον ένας ενεργός διαχειριστής.
       </p>
+      <!-- data-*ignore: password managers (LastPass, 1Password, Bitwarden) leave these fields alone: they create someone else's account -->
       <div class="auth-create-row">
-        <input type="text" id="users-new-username" class="form-input" placeholder="Όνομα χρήστη (π.χ. maria)" autocomplete="off" autocapitalize="off" spellcheck="false" />
+        <input type="text" id="users-new-username" class="form-input" placeholder="Όνομα χρήστη" autocomplete="off" autocapitalize="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore />
         <select id="users-new-role" class="form-select">
           <option value="user">Χρήστης</option>
           <option value="admin">Διαχειριστής</option>
         </select>
-        <input type="text" id="users-new-password" class="form-input" placeholder="Προσωρινός κωδικός (κενό = αυτόματος)" autocomplete="off" spellcheck="false" />
+        <input type="text" id="users-new-password" class="form-input" placeholder="Προσωρινός κωδικός" autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore />
         <button type="button" class="btn btn-primary" id="users-create-btn" onclick="createUserAccount()">➕ Δημιουργία</button>
       </div>
+      <div class="auth-muted auth-create-hint">Αν αφήσετε κενό τον προσωρινό κωδικό, δημιουργείται αυτόματα.</div>
       <div id="users-temp-box" class="auth-notice" style="display:none">
         <div id="users-temp-text"></div>
         <button type="button" class="btn btn-sm btn-secondary" style="margin-top:8px" onclick="copyTempPassword()">📋 Αντιγραφή κωδικού</button>
@@ -1777,8 +1779,29 @@
         <p>Κάθε αποτέλεσμα φαίνεται στην οθόνη, κατεβαίνει ως PDF, DOCX ή TXT, ακούγεται με <strong>🎧 Δημιουργία ήχου</strong> και κρατιέται με το βιβλίο. Χρειάζεται κλειδί Gemini.</p>
         <h4>🔑 Κλειδιά Gemini</h4>
         <p>Η μετάφραση με AI γίνεται με το Google Gemini. Ένα δωρεάν κλειδί φτιάχνεται στο <strong>aistudio.google.com/apikey</strong> και το προσθέτετε στο <strong>🔑 Gemini API Key</strong>. Χωράνε έως 8 κλειδιά, που δουλεύουν εκ περιτροπής.</p>
-        <p>Ένα κλειδί που εξάντλησε το ημερήσιο όριό του γίνεται κόκκινο, με την ώρα που ξαναδουλεύει, και ένα μήνυμα το λέει τη στιγμή που συμβαίνει· τα άλλα κλειδιά συνεχίζουν. Αν η Google απορρίψει ένα κλειδί (μη έγκυρο ή ληγμένο), η θέση του δείχνει <strong>❌ Μη έγκυρο κλειδί</strong> με τον λόγο: η αναμονή δεν βοηθά, βάλτε στη θέση του ένα έγκυρο κλειδί και πατήστε <strong>💾 Αποθήκευση Pool</strong>.</p>
+        <p>Η Google βάζει όριο σε κάθε μοντέλο χωριστά. Όταν σε ένα κλειδί δεν μένει κανένα μοντέλο για σήμερα, το κλειδί εξάντλησε το ημερήσιο όριό του: γίνεται κόκκινο, με την ώρα που ξαναδουλεύει, και ένα μήνυμα το λέει τη στιγμή που συμβαίνει· τα άλλα κλειδιά συνεχίζουν. Αν η Google απορρίψει ένα κλειδί (μη έγκυρο ή ληγμένο), η θέση του δείχνει <strong>❌ Μη έγκυρο κλειδί</strong> με τον λόγο: η αναμονή δεν βοηθά, βάλτε στη θέση του ένα έγκυρο κλειδί και πατήστε <strong>💾 Αποθήκευση Pool</strong>.</p>
         <p>Με λογαριασμούς χρηστών κάθε χρήστης έχει τα δικά του κλειδιά, και οι διαχειριστές επίσης: μόνο εκείνος τα βλέπει και μόνο οι δικές του εργασίες τα χρησιμοποιούν. Όταν εξαντληθεί το όριό τους, περιμένουν μόνο οι δικές του εργασίες· των άλλων συνεχίζουν. Χωρίς δικά σας κλειδιά, οι εργασίες σας γίνονται με τη δωρεάν μετάφραση.</p>
+        <h4>🪙 Τι χρησιμοποιεί Gemini (AI) και τι όχι</h4>
+        <p>Ό,τι χρησιμοποιεί Gemini γίνεται με τα δικά σας κλειδιά και μετρά στο ημερήσιο όριό τους: αιτήματα και tokens, που φαίνονται στο <strong>Gemini σήμερα</strong> (στο μενού 👤 και στο παράθυρο των κλειδιών). Όλα τα άλλα δεν το αγγίζουν.</p>
+        <p><strong>Με Gemini (χρειάζεται κλειδί):</strong></p>
+        <ul>
+          <li>Η μετάφραση με <strong>✨ AI Polish (Gemini)</strong> ή με <strong>✨ Μετάφραση βιβλίου με AI</strong>: ένα αίτημα για κάθε ομάδα σελίδων, και στην αρχή ένα ή δύο για τα ονόματα και τους όρους του βιβλίου.</li>
+          <li>Η <strong>🏆 Μέγιστη ποιότητα</strong>: ένα δεύτερο πέρασμα σε όλο το βιβλίο.</li>
+          <li>Το <strong>✨ AI Polish</strong> ενός κειμένου ή μιας έτοιμης μετάφρασης, και το <strong>✨ AI Polish για εκφώνηση</strong> του ηχητικού βιβλίου.</li>
+          <li>Τα κόμικ: τα μπαλόνια που είναι μέρος της εικόνας τα διαβάζει το Gemini Vision· με κλειδί επιμελείται και τους διαλόγους.</li>
+          <li>Το σκαναρισμένο PDF: το Gemini Vision διαβάζει κάθε σελίδα μία φορά (ένα αίτημα ανά σελίδα).</li>
+          <li>Όλα τα <strong>💡 Book Insights</strong>: περιλήψεις και σύνοψη, πρόσωπα, κεφάλαια, η ιστορία ως τώρα, οπισθόφυλλο, αποσπάσματα, οδηγός μελέτης, χρονολόγιο, χάρτης σχέσεων, λεξιλόγιο, τα προηγούμενα της σειράς, και κάθε ερώτηση στο <strong>💬 Ρωτήστε το βιβλίο</strong>.</li>
+          <li>Η δωρεάν μετάφραση μόνο όταν η Google αρνείται και έχετε κλειδί: τότε μεταφράζει το Gemini, και η εργασία το λέει.</li>
+        </ul>
+        <p><strong>Χωρίς Gemini (δωρεάν):</strong></p>
+        <ul>
+          <li>Η δωρεάν μετάφραση (Google, MyMemory) χωρίς κλειδί.</li>
+          <li>Οι φωνές του ηχητικού βιβλίου (Microsoft Edge), οι δύο φωνές, το M4B με κεφάλαια και εξώφυλλο, και η <strong>🎧 Δημιουργία ήχου</strong> στα Book Insights.</li>
+          <li>Το <strong>📊 Το βιβλίο με μια ματιά</strong>, η αναγνώριση είδους και γλώσσας, η εκτίμηση των αιτημάτων και ο <strong>🔍 Τελικός αυτόματος έλεγχος ποιότητας</strong>.</li>
+          <li>Το Γλωσσάρι και οι προτάσεις του, τα ονόματα των σειρών, η σελίδα «Πρόσωπα» του EPUB (από τα πρόσωπα που έχετε ήδη φτιάξει), ο <strong>✏️ Έλεγχος &amp; διόρθωση</strong>, το δίγλωσσο κείμενο και όλες οι λήψεις.</li>
+          <li>Η <strong>🔎 Αναζήτηση</strong>, ο κατάλογος e-reader, ο συγχρονισμός της ανάγνωσης, οι συσκευές, το αντίγραφο ασφαλείας και οι λογαριασμοί.</li>
+          <li>Ό,τι έχει ήδη γίνει: μια περίληψη ή μια ερώτηση ξανά, ή ένα κείμενο που έχει ήδη μεταφραστεί, έρχεται από ό,τι κρατήθηκε, χωρίς αίτημα.</li>
+        </ul>
         <h4>🧰 Επίσης</h4>
         <ul>
           <li><strong>ΕΛ | EN</strong>: η γλώσσα της εφαρμογής. Το κείμενο των βιβλίων δεν αλλάζει.</li>
@@ -1811,7 +1834,7 @@
           </details>
           <details>
             <summary>Χρειάζομαι κλειδί Gemini;</summary>
-            <p>Όχι απαραίτητα. Χωρίς κλειδί η εφαρμογή χρησιμοποιεί τη δωρεάν μετάφραση της Google και μετά το MyMemory, με χαμηλότερη ποιότητα και μικρά όρια (η Google συχνά αρνείται μεγάλα κείμενα). Με ένα δωρεάν κλειδί Gemini η μετάφραση γίνεται με AI και είναι πολύ καλύτερη. Τα Book Insights χρειάζονται κλειδί.</p>
+            <p>Όχι απαραίτητα. Χωρίς κλειδί η εφαρμογή χρησιμοποιεί τη δωρεάν μετάφραση της Google και μετά το MyMemory, με χαμηλότερη ποιότητα και μικρά όρια (η Google συχνά αρνείται μεγάλα κείμενα). Με ένα δωρεάν κλειδί Gemini η μετάφραση γίνεται με AI και είναι πολύ καλύτερη. Τα Book Insights χρειάζονται κλειδί. Ποιες λειτουργίες χρησιμοποιούν Gemini και ποιες όχι, το λέει το «🪙 Τι χρησιμοποιεί Gemini (AI) και τι όχι» πιο πάνω.</p>
           </details>
           <details>
             <summary>Γιατί μια μετάφραση κρατά ώρες;</summary>
@@ -1926,8 +1949,29 @@
         <p>Every result shows on screen, downloads as PDF, DOCX or TXT, can be heard with <strong>🎧 Create audio</strong> and is kept with the book. It needs a Gemini key.</p>
         <h4>🔑 Gemini keys</h4>
         <p>AI translation uses Google Gemini. A free key is made at <strong>aistudio.google.com/apikey</strong>, and you add it under <strong>🔑 Gemini API Key</strong>. Up to 8 keys fit, and they take turns.</p>
-        <p>A key that has used up its daily limit turns red, with the time it works again, and a message says so the moment it happens; the other keys go on. If Google rejects a key (not valid or expired), its slot shows <strong>❌ Invalid key</strong> with the reason: waiting does not help, put a valid key in its place and press <strong>💾 Save pool</strong>.</p>
+        <p>Google limits each model separately. When a key has no model left for the day, it has used up its daily limit: it turns red, with the time it works again, and a message says so the moment it happens; the other keys go on. If Google rejects a key (not valid or expired), its slot shows <strong>❌ Invalid key</strong> with the reason: waiting does not help, put a valid key in its place and press <strong>💾 Save pool</strong>.</p>
         <p>With user accounts every user has their own keys, administrators too: only they see them, and only their own jobs use them. When those keys reach their limit, only that user's jobs wait; everyone else's go on. Without keys of your own, your jobs use the free translation.</p>
+        <h4>🪙 What uses Gemini (AI) and what does not</h4>
+        <p>Whatever uses Gemini runs on your own keys and counts toward their daily limit: requests and tokens, shown as <strong>Gemini today</strong> (in the 👤 menu and in the key window). Nothing else touches it.</p>
+        <p><strong>With Gemini (a key is needed):</strong></p>
+        <ul>
+          <li>Translation with <strong>✨ AI Polish (Gemini)</strong> or <strong>✨ Translate the book with AI</strong>: one request for each group of pages, and one or two at the start for the book's names and terms.</li>
+          <li><strong>🏆 Maximum quality</strong>: a second pass over the whole book.</li>
+          <li><strong>✨ AI Polish</strong> of a text or of a finished translation, and <strong>✨ AI Polish for Spoken Audio</strong> in the audiobook.</li>
+          <li>Comics: balloons that are part of the picture are read by Gemini Vision; with a key it also polishes the dialogue.</li>
+          <li>A scanned PDF: Gemini Vision reads each page once (one request per page).</li>
+          <li>Every <strong>💡 Book Insights</strong> result: summaries and synopsis, characters, chapters, the story so far, blurb, quotes, study guide, timeline, relationship map, vocabulary, previously in the series, and every question in <strong>💬 Ask the book</strong>.</li>
+          <li>The free translation only when Google refuses and you have a key: Gemini translates instead, and the job says so.</li>
+        </ul>
+        <p><strong>Without Gemini (free):</strong></p>
+        <ul>
+          <li>The free translation (Google, MyMemory) without a key.</li>
+          <li>The audiobook voices (Microsoft Edge), two voices, M4B with chapters and cover, and <strong>🎧 Create audio</strong> in Book Insights.</li>
+          <li><strong>📊 The book at a glance</strong>, the genre and language detection, the estimate of requests and the <strong>🔍 Final automatic quality check</strong>.</li>
+          <li>The Glossary and its suggestions, series names, the EPUB's Characters page (from characters you already made), <strong>✏️ Review &amp; Edit</strong>, the bilingual text and every download.</li>
+          <li><strong>🔎 Search</strong>, the e-reader catalogue, reading sync, devices, backup and accounts.</li>
+          <li>Anything already made: a summary or a question asked again, or text already translated, comes from what was kept, with no request.</li>
+        </ul>
         <h4>🧰 Also</h4>
         <ul>
           <li><strong>ΕΛ | EN</strong>: the app's language. The text of your books does not change.</li>
@@ -1960,7 +2004,7 @@
           </details>
           <details>
             <summary>Do I need a Gemini key?</summary>
-            <p>Not necessarily. Without a key the app uses Google's free translation and then MyMemory, with lower quality and small limits (Google often refuses long texts). With a free Gemini key the translation is done by AI and is much better. Book Insights need a key.</p>
+            <p>Not necessarily. Without a key the app uses Google's free translation and then MyMemory, with lower quality and small limits (Google often refuses long texts). With a free Gemini key the translation is done by AI and is much better. Book Insights need a key. Which features use Gemini and which do not is listed above, under “🪙 What uses Gemini (AI) and what does not”.</p>
           </details>
           <details>
             <summary>Why does a translation take hours?</summary>
@@ -2101,10 +2145,10 @@
   <button type="button" class="btn-sm btn-outline" onclick="hideFileReady()" aria-label="Κλείσιμο">✖</button>
 </div>
 
-<script src="app.js?v=2.27.0"></script>
-<script src="insights.js?v=2.18.0"></script>
-<script src="library.js?v=1.1.0"></script>
-<script src="pairing.js?v=2.9.0"></script>
-<script src="auth.js?v=1.1.1"></script>
+<script src="app.js?v=2.28.0"></script>
+<script src="insights.js?v=2.18.1"></script>
+<script src="library.js?v=1.1.1"></script>
+<script src="pairing.js?v=2.9.1"></script>
+<script src="auth.js?v=1.1.2"></script>
 </body>
 </html>
