@@ -554,6 +554,141 @@ class TestGlossaryAndNames(Base):
                 db_delete_job(job.job_id)
 
 
+class TestSeriesNames(Base):
+    """A series in another direction (French -> Greek, English -> French ...): the names go on from book to book, with
+    the user's corrections, told to the AI (never put into the finished text, never into the Glossary)."""
+
+    def setUp(self):
+        super().setUp()
+        from backend import series
+        self.series = series
+        self.td = tempfile.TemporaryDirectory()
+        self.out = Path(self.td.name)
+        self.sid = series.create("", f"Tales {os.urandom(4).hex()}")["id"]
+
+    def tearDown(self):
+        self.series.delete("", self.sid)
+        self.td.cleanup()
+        super().tearDown()
+
+    def book(self, names, source, target):
+        from backend import book_names
+        jid = os.urandom(8).hex()
+        book_names.save(self.out / jid, [{"source": s, "target": t, "origin": "translation"} for s, t in names.items()],
+                        source, target)
+        self.series.place("", jid, self.sid)
+        return jid
+
+    def test_the_names_of_the_same_direction(self):
+        from backend import main
+        self.book({"Pluton": "Πλούτων", "Montrésor": "Μοντρεζόρ"}, "french", "greek")
+        self.book({"Pluto": "Πλούτων"}, "english", "greek")
+        self.book({"Pluton": "Πλούτωνας"}, "french", "greek")  # the book nearest before wins
+        self.series.place("", "current", self.sid)
+        wanted = {"Montrésor": "Μοντρεζόρ", "Pluton": "Πλούτωνας"}
+        self.assertEqual(self.series.series_names("current", self.out, "french", "greek"), wanted)
+        self.assertEqual(self.series.series_names("current", self.out, "fr", "el"), wanted)
+        self.assertEqual(self.series.series_names("current", self.out, "english", "french"), {}, "another direction")
+        self.assertEqual(self.series.series_terms("current", self.out), {"Pluto": "Πλούτων"}, "English -> Greek as before")
+        with mock.patch.object(main, "OUTPUT_DIR", self.out):
+            self.assertEqual(main._series_names("current", "french", "greek"), wanted)
+
+    def test_told_to_the_ai_and_its_register_follows(self):
+        from backend import book_names
+        self.assertEqual(book_names.align_with_series("- Pluto -> Pluton (the cat)\n- the cellar -> la cave",
+                                                      {"Pluto": "Plouton"}),
+                         "- Pluto -> Plouton (the cat)\n- the cellar -> la cave")
+        pages = [{"page": 1, "text": "Pluto slept by the fire, and the black cat was always with me. " * 6, "total": 1}]
+        french = "Pluton dormait près du feu, et le chat noir était toujours avec moi. " * 6
+
+        def run(target, answer):
+            systems = []
+
+            async def call(_content, _key, system, *_a, **_k):
+                systems.append(system)
+                return answer
+            token = book_names.use_series_names({"Pluto": "Plouton", "Montresor": "Montrésor"})
+            try:
+                with tempfile.TemporaryDirectory() as td:
+                    job = job_manager.create_job("", "book.docx", "docx")
+                    try:
+                        with mock.patch.object(ai_polisher, "_call_gemini_api", call), \
+                                mock.patch("backend.parsers.parse_document", return_value=pages), \
+                                mock.patch("backend.glossary.load_glossary", return_value={}):
+                            asyncio.run(ai_polisher.translate_and_polish_direct_with_gemini(
+                                job_id=job.job_id, file_path=str(Path(td) / "book.docx"), file_type="docx",
+                                source_lang="english", target_lang=target, output_path=str(Path(td) / "out.txt"),
+                                api_key=KEY, quota_behavior="fallback"))
+                    finally:
+                        job_manager._jobs.pop(job.job_id, None)
+                        db_delete_job(job.job_id)
+            finally:
+                book_names.reset_series_names(token)
+            return "\n".join(systems)
+        told = run("french", french)
+        self.assertIn("NAMES OF THIS SERIES", told)
+        self.assertIn("- Pluto -> Plouton", told)
+        self.assertNotIn("Montresor", told, "only the names this book has")
+        greek = run("greek", "Ο Πλούτων κοιμόταν δίπλα στη φωτιά, και η μαύρη γάτα ήταν πάντα μαζί μου. " * 6)
+        self.assertNotIn("NAMES OF THIS SERIES", greek, "English -> Greek: the Glossary carries them, as before")
+
+    def test_a_book_keeps_its_names_and_your_corrections(self):
+        from backend import book_names, main
+        out = self.out / "book1"
+        out.mkdir()
+        (out / "book_original.txt").write_text("Pluto slept. Pluto ate. Pluto played by the fire.", encoding="utf-8")
+        translated = "Pluton dormait. Pluton mangeait. Pluton jouait près du feu."
+        (out / "book_translated_french.txt").write_text(translated, encoding="utf-8")
+        book_names.record_dossier("- Pluto -> Pluton (the cat)\n- Montresor -> Montrésor", out)
+        job = job_manager.create_job("", "book.txt", "txt")
+        try:
+            job_manager.update_job(job.job_id, source_lang="english", target_lang="french")
+            with mock.patch("backend.glossary_learning.add") as suggest:
+                main._learn_from_translation(job.job_id, out, comic=False)
+                self.assertEqual([(n["source"], n["target"]) for n in book_names.load(out)["names"]],
+                                 [("Pluto", "Pluton")], "the names the translation used (Montresor is not in it)")
+                changes = main._learn_from_edit(job_manager.get_job(job.job_id), out, translated,
+                                                translated.replace("Pluton", "Plouton"))
+            self.assertFalse(suggest.called, "no Glossary suggestion: the Glossary is English <-> Greek")
+            self.assertEqual(changes, [{"source": "Pluto", "before": "Pluton", "after": "Plouton"}])
+            self.assertEqual(book_names.load(out)["names"], [{"source": "Pluto", "target": "Plouton", "origin": "edit"}])
+            self.series.place("", job.job_id, self.sid)
+            self.series.place("", "next", self.sid)
+            with mock.patch.object(main, "OUTPUT_DIR", self.out):
+                (self.out / job.job_id).mkdir()
+                for f in out.iterdir():
+                    shutil.copy(f, self.out / job.job_id / f.name)
+                self.assertEqual(main._series_names("next", "english", "french"), {"Pluto": "Plouton"},
+                                 "the next book of the series writes it as corrected")
+        finally:
+            job_manager._jobs.pop(job.job_id, None)
+            db_delete_job(job.job_id)
+
+    def test_names_of_any_direction(self):
+        from backend.book_names import fits
+        for src, dst, pair in (("Pluto", "Плутон", ("english", "russian")), ("Pluto", "Pluton", ("english", "french")),
+                               ("Pluton", "Πλούτων", ("french", "greek")), ("Плутон", "Pluto", ("russian", "english"))):
+            self.assertTrue(fits(src, dst, *pair), (src, dst, pair))
+        for src, dst, pair in (("Edgar", "Edgar", ("english", "french")), ("Pluto", "Pluto", ("english", "russian")),
+                               ("Πλούτων", "Pluton", ("french", "greek"))):
+            self.assertFalse(fits(src, dst, *pair), (src, dst, pair))
+        self.assertTrue(fits("Pluto", "Πλούτων", "english", "greek"), "English -> Greek as before")
+
+    def test_a_french_comic_into_greek_goes_without_the_glossary(self):
+        import pymupdf
+        from backend import comic_translator as ct
+        for source, used in (("french", False), ("english", True)):
+            with pymupdf.open() as doc:
+                page = doc.new_page(width=300, height=300)
+                page.insert_text((40, 80), "Bonjour Pluton", fontsize=11)
+                blocks = [b for b in page.get_text("blocks") if b[4].strip()]
+                with mock.patch.object(ct, "_translate_with_retry", mock.AsyncMock(return_value="Γεια σου Πλούτων")), \
+                        mock.patch.object(ct, "apply_glossary", side_effect=lambda t, *_a, **_k: t) as glossary:
+                    asyncio.run(ct._translate_page_vector(page, ct._cluster_text_into_balloons(blocks), source, "greek",
+                                                          ct._get_comic_font_path()))
+            self.assertEqual(glossary.called, used, source)
+
+
 class TestFreeEngine(Base):
 
     def test_codes_and_untranslated_answers(self):

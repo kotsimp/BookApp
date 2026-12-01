@@ -40,6 +40,10 @@ _EDGE_CHARS = "*_`\"'«»“”‘’ "
 
 # The job a translation runs for: where record_dossier() keeps its register (set by backend.main for each run)
 _DOSSIER_SINK: contextvars.ContextVar[Optional[Path]] = contextvars.ContextVar("bookapp_dossier_sink", default=None)
+# A translation from or into French, German, Spanish, Italian, Portuguese or Russian: the names the earlier books of
+# its series were translated with, in the same direction ({original name: its spelling}; backend.series.series_names).
+# English <-> Greek carries them in the Glossary instead (backend.glossary.use_job_terms).
+_SERIES_NAMES: contextvars.ContextVar[Dict[str, str]] = contextvars.ContextVar("bookapp_series_names", default={})
 
 
 def is_greek_lang(lang: Optional[str]) -> bool:
@@ -140,6 +144,43 @@ def rendered_as_name(text: str) -> bool:
     return bool(words) and words[-1][:1].isupper() and capitals * 2 >= len(words)
 
 
+def use_series_names(names: Dict[str, str]) -> contextvars.Token:
+    """For the translation running in this context (its tasks and threads inherit it)."""
+    return _SERIES_NAMES.set({k: v for k, v in (names or {}).items()
+                              if isinstance(k, str) and isinstance(v, str) and k.strip() and v.strip()})
+
+
+def reset_series_names(token: contextvars.Token) -> None:
+    _SERIES_NAMES.reset(token)
+
+
+def series_names() -> Dict[str, str]:
+    return dict(_SERIES_NAMES.get())
+
+
+def _pair_fits(src: str, dst: str, source_lang: Optional[str], target_lang: Optional[str]) -> bool:
+    """Any direction (French -> Greek, English -> Russian, Spanish -> French): the original's name in its alphabet,
+    the translation's in the target's, and written another way (a name left as it is decides nothing)."""
+    from backend import languages
+    if src.casefold() == dst.casefold():
+        return False
+    source_script, target_script = languages.script(source_lang), languages.script(target_lang)
+    in_src, in_dst = languages.script_counts(src), languages.script_counts(dst)
+    if not in_dst[target_script] or not in_src[source_script]:
+        return False
+    if source_script != target_script:
+        return not in_dst[source_script] and not in_src[target_script]
+    return True
+
+
+def fits(src: str, dst: str, source_lang: Optional[str], target_lang: Optional[str]) -> bool:
+    """A pair of the book's names: English <-> Greek as always (_script_fits), any other direction by alphabet."""
+    from backend import languages
+    if languages.involves_new(source_lang, target_lang):
+        return _pair_fits(src, dst, source_lang, target_lang)
+    return _script_fits(src, dst, is_greek_lang(target_lang))
+
+
 def _script_fits(src: str, dst: str, target_greek: bool) -> bool:
     """English -> Greek in a translation into Greek, Greek -> English in one into English."""
     if target_greek:
@@ -161,14 +202,14 @@ def occurs(name: str, keys: set) -> bool:
     return all(_name_key(w) in keys for w in long_words)
 
 
-def names_used(dossier: str, original: str, translated: str, target_lang: str) -> List[Tuple[str, str]]:
+def names_used(dossier: str, original: str, translated: str, target_lang: str,
+               source_lang: Optional[str] = None) -> List[Tuple[str, str]]:
     """The dossier's names that the original has and the translation writes as the dossier says."""
-    greek = is_greek_lang(target_lang)
     src_keys = text_keys(original) if original else None
     dst_keys = text_keys(translated)
     found = []
     for src, dst in parse_dossier(dossier):
-        if (not _script_fits(src, dst, greek) or not name_like(src) or not rendered_as_name(dst)
+        if (not fits(src, dst, source_lang, target_lang) or not name_like(src) or not rendered_as_name(dst)
                 or dst.endswith(("-", "‐"))):
             continue
         if src_keys is not None and not occurs(src, src_keys):
@@ -237,7 +278,7 @@ def refresh(out_dir: Path, translated: str, source_lang: str, target_lang: str) 
     same_language = (old.get("target_lang") or "") == (target_lang or "").lower()
     kept = [n for n in old["names"] if same_language and n.get("origin") in ("edit", "comic")]
     taken = {n["source"].casefold() for n in kept}
-    found = names_used(saved_dossier(out_dir), original_text(out_dir), translated, target_lang)
+    found = names_used(saved_dossier(out_dir), original_text(out_dir), translated, target_lang, source_lang)
     names = kept + [{"source": s, "target": t, "origin": "translation"} for s, t in found if s.casefold() not in taken]
     return save(out_dir, names, source_lang, target_lang)
 
@@ -245,11 +286,10 @@ def refresh(out_dir: Path, translated: str, source_lang: str, target_lang: str) 
 def save_comic_names(out_dir: Path, chosen: Dict[str, str], source_lang: str, target_lang: str) -> None:
     """A graphic novel's names (one spelling each, chosen across its pages): its text is part of the pictures."""
     try:
-        greek = is_greek_lang(target_lang)
         names = [{"source": " ".join(s.split()), "target": " ".join(t.split()), "origin": "comic"}
                  for s, t in (chosen or {}).items()
                  if isinstance(s, str) and isinstance(t, str) and s.strip() and t.strip()
-                 and s.casefold() != t.casefold() and _script_fits(s, t, greek) and name_like(s)]
+                 and s.casefold() != t.casefold() and fits(s, t, source_lang, target_lang) and name_like(s)]
         old = [n for n in load(out_dir)["names"] if n.get("origin") == "edit"]
         save(out_dir, old + names, source_lang, target_lang)
     except Exception as e:  # never fails the translation
@@ -336,3 +376,47 @@ def learn_from_edit(out_dir: Path, old_text: str, new_text: str, source_lang: st
 def english_greek(source: str, target: str, target_lang: str) -> Tuple[str, str]:
     """A pair as the Glossary keeps it, English -> Greek, whichever way the book was translated."""
     return (source, target) if is_greek_lang(target_lang) else (target, source)
+
+
+# ---------------------------------------------------------------------------
+# A series in another direction (French -> Greek, English -> Russian ...): its names go into the prompt
+# ---------------------------------------------------------------------------
+
+MAX_SERIES_NAMES_IN_PROMPT = 80
+
+
+def align_with_series(dossier: str, names: Dict[str, str]) -> str:
+    """The AI's register of names with the series' spelling wherever it names the same person or place (as
+    backend.glossary.align_dossier does with the Glossary for English <-> Greek): two spellings of one name would
+    leave the choice to the model."""
+    if not dossier or not names:
+        return dossier
+    from backend.glossary import _DOSSIER_LINE_RE
+    wanted_of = {k.casefold(): v for k, v in names.items()}
+    lines = []
+    for line in dossier.split("\n"):
+        m = _DOSSIER_LINE_RE.match(line)
+        if m:
+            source = re.split(r"\s*[(\[]", _clean(m.group(2)), maxsplit=1)[0].strip()
+            wanted = wanted_of.get(source.casefold())
+            if wanted:
+                rest = m.group(4)
+                old = _clean(re.split(r"\s*[(\[]|\s+[—–-]\s|[,;:/]", rest, maxsplit=1)[0])
+                if old and old.casefold() != wanted.casefold():
+                    line = m.group(1) + m.group(2) + m.group(3) + rest.replace(old, wanted, 1)
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def series_names_block(names: Dict[str, str], text: str) -> str:
+    """The prompt's list of the series' names that this text has (none: ""). Told to the AI only: the finished text
+    is never changed word for word, which would break the cases of Russian, German or Greek."""
+    if not names or not text:
+        return ""
+    keys = text_keys(text)
+    present = [(s, t) for s, t in names.items() if occurs(s, keys)][:MAX_SERIES_NAMES_IN_PROMPT]
+    if not present:
+        return ""
+    lines = "\n".join(f"- {s} -> {t}" for s, t in present)
+    return ("\n\n--- NAMES OF THIS SERIES (the earlier books wrote them so: keep these spellings, in the cases and "
+            f"forms the sentence needs) ---\n{lines}\n")

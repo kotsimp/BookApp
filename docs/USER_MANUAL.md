@@ -334,9 +334,16 @@ An EPUB says its language (e-readers hyphenate and pick fonts by it), and so doe
 **Audiobooks.** Voices of every language (see [Available Neural Voices](#available-neural-voices--live-auditions)),
 with **🔊 Preview** in their own language and two voices for narrator and dialogue.
 
+**Names of a series, in every language.** In a 📚 series, each book is translated with the names its earlier books
+used in the **same direction** (a French series into Greek: the French → Greek books before it), with your corrections
+from **✏️ Review & Edit**: write a name another way everywhere in the editor, and the book and the next books of the
+series keep the new spelling. The names are told to the AI, which writes them in the case each sentence needs; the
+finished text is never changed word for word. A book's names are kept when the AI made a register of them, that is for
+books of about 18,000 characters (some 8 pages) and more, as for English ⇄ Greek.
+
 **English ⇄ Greek only** (made for those two languages):
-* The **Glossary**, what it learns from your translations and edits, and a series' names (a French or Russian
-  translation neither uses nor teaches them).
+* The **Glossary** and what it learns from your translations and edits (its suggestions). A French or Russian
+  translation neither uses nor teaches it; its names go on in the series instead (above).
 * The EPUB's **👥 Characters** page and the **✍️ Greek editorial typography** (Greek text only).
 * **Book Insights** read books in all eight languages. In Advanced Mode they write in Greek or English, as you choose;
   in Basic Mode in the book's own language (a French book's summary in French).

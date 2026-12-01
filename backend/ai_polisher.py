@@ -2926,12 +2926,18 @@ async def translate_and_polish_direct_with_gemini(
         if entity_dossier:
             # the Glossary's (and the series') spellings win; the register is kept with the book (the checkpoint
             # that holds it is deleted when the translation is done)
-            from backend.book_names import record_dossier
+            from backend.book_names import align_with_series, record_dossier, series_names
             from backend.glossary import align_dossier
             if _languages.glossary_pair(source_lang, target_lang):  # the Glossary is English <-> Greek
                 entity_dossier = align_dossier(entity_dossier, style, target_lang)
+            else:  # another direction: the series' spellings of the same direction
+                entity_dossier = align_with_series(entity_dossier, series_names())
             record_dossier(entity_dossier, out_dir)
             system_instruction += dossier_header("translation", target_lang) + f"{entity_dossier}\n"
+        if not _languages.glossary_pair(source_lang, target_lang):
+            # the names of the series' earlier books (same direction) that this book has: told to the AI only
+            from backend.book_names import series_names, series_names_block
+            system_instruction += series_names_block(series_names(), full_original)
 
         # Inject matching glossary terms (style-aware: excludes IT/DevOps terms for literature); the Glossary is
         # English <-> Greek, so a translation from or into another language goes without it

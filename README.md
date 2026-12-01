@@ -67,7 +67,7 @@ Everything that uses Google Gemini runs on your own keys and counts toward their
 | 🏆 Maximum quality (a second pass over the whole book) | Audiobook voices (Microsoft Edge), two voices, MP3 / M4B with chapters and cover, 🎧 audio of an insight |
 | ✨ AI Polish of a text or a finished translation, ✨ AI Polish for spoken audio | 📊 The book at a glance, genre and language detection, the request estimate |
 | Comics: Gemini Vision for balloons drawn inside the picture, dialogue polish with a key | 🔍 Final automatic quality check, Greek typography |
-| Scanned PDFs: Gemini Vision reads each page once | Glossary and its suggestions, book series names, the EPUB's Characters page |
+| Scanned PDFs: Gemini Vision reads each page once | Glossary and its suggestions, book series names (every language), the EPUB's Characters page |
 | All 💡 Book Insights and every 💬 Ask the book question | ✏️ Review & Edit, bilingual edition, reader, every download and export |
 | The free engine only when Google refuses and you have a key | 🔎 Search, e-reader catalogue, reading sync, devices, backup, user accounts |
 

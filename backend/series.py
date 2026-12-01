@@ -8,6 +8,10 @@ While a book of a series is translated, the names its earlier books were transla
 the user's corrections included, then the Greek names of their 👥 Characters & terms) are added to the Glossary for
 that run (backend.glossary.use_job_terms): the AI is told to write them the same way, and its own register of names
 is brought in line (backend.glossary.align_dossier). The user's Glossary still wins.
+
+A translation from or into French, German, Spanish, Italian, Portuguese or Russian takes the names of the earlier books
+translated in the same direction (series_names): they go into the AI's prompt and its register of names
+(backend.book_names.series_names_block, align_with_series), not into the Glossary, which is English <-> Greek.
 """
 
 import json
@@ -263,3 +267,31 @@ def series_terms(job_id: str, outputs: Path, owner: Optional[str] = None) -> Dic
         merged[en] = gr
         folded[en.casefold()] = en
     return dict(list(merged.items())[-MAX_TERMS:])
+
+
+def series_names(job_id: str, outputs: Path, source_lang: Optional[str], target_lang: Optional[str],
+                 owner: Optional[str] = None) -> Dict[str, str]:
+    """A translation from or into French, German, Spanish, Italian, Portuguese or Russian: the names its earlier books
+    were translated with in the same direction ({original name: its spelling}, the user's corrections included; the
+    book nearest before this one wins). They go into the AI's prompt (backend.book_names.series_names_block), never
+    into the Glossary, which is English <-> Greek."""
+    from backend import languages
+    from backend.book_names import load
+    pair = (languages.normalize(source_lang), languages.normalize(target_lang))
+    found: Dict[str, str] = {}
+    for jid in earlier_books(job_id, owner):
+        out_dir = Path(outputs) / jid
+        if not out_dir.is_dir():
+            continue
+        try:
+            names = load(out_dir)
+            if (languages.normalize(names.get("source_lang")), languages.normalize(names.get("target_lang"))) != pair:
+                continue  # another direction: its spellings are no help (an English edition of a French series)
+            for n in names["names"]:
+                folded = next((k for k in found if k.casefold() == n["source"].casefold()), None)
+                if folded is not None:
+                    found.pop(folded)
+                found[n["source"]] = n["target"]
+        except Exception as e:  # one unreadable book never stops the next one's translation
+            logger.debug(f"Series names of {jid} skipped: {e}")
+    return dict(list(found.items())[-MAX_TERMS:])

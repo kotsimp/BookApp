@@ -803,7 +803,9 @@ async def _translate_page_vector(
                 ready = await _translator.failover_in_batches([b["text"] for b in clusters if b["text"]],
                                                               source_lang, target_lang)
             tr = ready.get(orig) or await _translate_with_retry(orig, source_lang, target_lang)
-            tr = apply_glossary(tr, target_lang, style="comic", translated=True)
+            from backend import languages as _languages
+            if _languages.glossary_pair(source_lang, target_lang):  # the Glossary is English <-> Greek
+                tr = apply_glossary(tr, target_lang, style="comic", translated=True)
             tr = sanitize_comic_dialogue(tr, target_lang, source_text=orig) or orig  # never an erased balloon
             translated_balloons.append(tr)
             page_dialogues.append(tr)
@@ -2011,7 +2013,13 @@ async def translate_comic_document(
             last_vision_error = ""
             # One spelling per name: the glossary decides, otherwise the earlier pages (see _harmonize_comic_names)
             glossary_names: Dict[str, str] = {}
-            if target_lang.lower().startswith(("gr", "el")):
+            from backend import languages as _languages
+            if _languages.involves_new(source_lang, target_lang):
+                # French, German, ... on either side: no Glossary (English <-> Greek), the series' names of the
+                # same direction instead
+                from backend.book_names import series_names
+                glossary_names = {_comic_caps(" ".join(k.split())): v.strip() for k, v in series_names().items()}
+            elif target_lang.lower().startswith(("gr", "el")):
                 try:
                     from backend.glossary import load_glossary
                     glossary_names = {_comic_caps(" ".join(k.split())): v.strip()

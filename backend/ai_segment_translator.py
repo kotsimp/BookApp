@@ -115,12 +115,17 @@ async def translate_segments_with_gemini(
         if len(full_text) > 18000:
             dossier = await _extract_entity_dossier(full_text, api_key, session=session, target_lang=target_lang)
             if dossier:
-                from backend.book_names import record_dossier
+                from backend.book_names import align_with_series, record_dossier, series_names
                 from backend.glossary import align_dossier
                 if not new_pair:  # the Glossary's (and the series') spellings: English <-> Greek
                     dossier = align_dossier(dossier, style, target_lang)
+                else:  # another direction: the series' spellings of the same direction
+                    dossier = align_with_series(dossier, series_names())
                 record_dossier(dossier)  # kept with the book of the running translation
                 system += dossier_header("translation", target_lang) + dossier + "\n"
+        if new_pair:  # the names of the series' earlier books (same direction) that this book has: for the AI only
+            from backend.book_names import series_names, series_names_block
+            system += series_names_block(series_names(), full_text)
         glossary = {} if new_pair else (load_glossary(style=style) or {})  # the Glossary is English <-> Greek
         low = full_text.lower()
         matched = [(k, v) for k, v in glossary.items() if k.lower() in low][:50] if greek else []

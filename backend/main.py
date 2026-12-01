@@ -1119,9 +1119,16 @@ async def _run_translation(job_id, file_path, file_type, source_lang, target_lan
     doc_pages = 0                         # the document's page count: a sample shows its own while it runs
     page_range = None
     # the book's register of names is kept with it; the earlier books of its series lend it their names
-    from backend import book_names, glossary as glossary_mod
+    from backend import book_names, glossary as glossary_mod, languages
     names_ctx = book_names.begin_job(Path(output_path).parent)
-    terms_ctx = glossary_mod.use_job_terms(_series_terms(job_id))
+    if languages.involves_new(source_lang, target_lang):
+        # French, German, ... on either side: the series' names of the same direction, for the prompt; the Glossary
+        # (English <-> Greek) lends none
+        terms_ctx = glossary_mod.use_job_terms({})
+        series_ctx = book_names.use_series_names(_series_names(job_id, source_lang, target_lang))
+    else:
+        terms_ctx = glossary_mod.use_job_terms(_series_terms(job_id))
+        series_ctx = book_names.use_series_names({})
     try:
         job = get_job(job_id)
         if not job:
@@ -1429,6 +1436,7 @@ async def _run_translation(job_id, file_path, file_type, source_lang, target_lan
             update_job(job_id, status="error", error=rejected_key_message(e) or err_str, gemini_usage=dict(usage))
     finally:
         glossary_mod.reset_job_terms(terms_ctx)
+        book_names.reset_series_names(series_ctx)
         book_names.end_job(names_ctx)
         usage_cm.__exit__(None, None, None)
         update_job(job_id, gemini_usage=dict(usage))
@@ -1450,6 +1458,20 @@ def _series_terms(job_id: str) -> dict:
         return {}
 
 
+def _series_names(job_id: str, source_lang: str, target_lang: str) -> dict:
+    """The names of the earlier books of the book's series translated in the same direction (a translation from or
+    into French, German, ...; never stops a translation)."""
+    from backend import series
+    try:
+        names = series.series_names(job_id, OUTPUT_DIR, source_lang, target_lang)
+        if names:
+            logger.info(f"[{job_id}] {len(names)} name(s) from the earlier books of its series.")
+        return names
+    except Exception as e:
+        logger.warning(f"[{job_id}] Names of the series not read: {e}")
+        return {}
+
+
 def _learn_from_translation(job_id: str, out_dir: Path, comic: bool) -> None:
     """After a translation: the names it used are kept with the book and offered for the Glossary."""
     from backend import glossary_learning
@@ -1461,7 +1483,14 @@ def _learn_from_translation(job_id: str, out_dir: Path, comic: bool) -> None:
         owner = job.owner or current_user_id()  # a book from before accounts: the administrator who translated it
         from backend import languages
         if not languages.glossary_pair(job.source_lang, job.target_lang):
-            return  # the Glossary is English <-> Greek: a French or Russian translation's names are no pairs of it
+            # the Glossary is English <-> Greek: a French or Russian translation's names are no pairs of it, but they
+            # are kept with the book for the next book of its series (a comic keeps its own as it is translated)
+            texts = [] if comic else _translated_texts(job, out_dir)
+            if texts:
+                from backend import book_names
+                book_names.refresh(out_dir, texts[0].read_text(encoding="utf-8", errors="replace"),
+                                   job.source_lang, job.target_lang)
+            return
         if comic:
             glossary_learning.learn_from_comic(owner, job_id, title, out_dir, job.target_lang)
             return
@@ -2651,7 +2680,15 @@ def _learn_from_edit(job, out_dir: Path, before: str, after: str) -> list:
     """A name the user wrote another way everywhere: kept with the book, offered for the Glossary (never fails a save)."""
     from backend import glossary_learning, languages
     if not languages.glossary_pair(job.source_lang, job.target_lang):
-        return []  # the Glossary is English <-> Greek
+        # the Glossary is English <-> Greek: a French or Russian book keeps the new spelling for itself and the next
+        # book of its series, without a Glossary suggestion
+        try:
+            from backend import book_names
+            changes = book_names.learn_from_edit(out_dir, before, after, job.source_lang, job.target_lang)
+            return [{"source": s, "before": b, "after": a} for s, b, a in changes]
+        except Exception as e:
+            logger.warning(f"[{job.job_id}] Names of the edit not learnt: {e}")
+            return []
     try:
         changes = glossary_learning.learn_from_edit(job.owner or current_user_id(), job.job_id,
                                                     Path(job.file_name or job.job_id).stem, out_dir, before, after,
