@@ -674,6 +674,144 @@ class TestFiles(Base):
 
 
 # ===========================================================================
+# Short lines left in the original language; French and Russian typography
+# ===========================================================================
+
+HEADING = "Copyright and Terms of Use for This Edition"
+HEADING_FR = "Droits d'auteur et conditions d'utilisation de cette édition"
+
+
+def direct_with_heading(call, source="english", target="french"):
+    """A page-based AI translation of two pages, the first opening with a heading; returns the text."""
+    pages = [{"page": 1, "text": HEADING + "\n\n" + english(1, 3), "total": 2},
+             {"page": 2, "text": english(2, 3), "total": 2}]
+    with tempfile.TemporaryDirectory() as td:
+        out = Path(td) / "book.txt"
+        job = job_manager.create_job("", "book.docx", "docx")
+        try:
+            with mock.patch.object(ai_polisher, "_call_gemini_api", call), \
+                    mock.patch("backend.parsers.parse_document", return_value=pages), \
+                    mock.patch("backend.glossary.load_glossary", return_value={}):
+                asyncio.run(ai_polisher.translate_and_polish_direct_with_gemini(
+                    job_id=job.job_id, file_path=str(Path(td) / "book.docx"), file_type="docx",
+                    source_lang=source, target_lang=target, output_path=str(out), api_key=KEY,
+                    quota_behavior="fallback"))
+            return out.read_text(encoding="utf-8")
+        finally:
+            job_manager._jobs.pop(job.job_id, None)
+            db_delete_job(job.job_id)
+
+
+class TestCopiedLines(Base):
+    """Live finding: a German copyright heading stayed in English; the batch checks catch passages of 25 words."""
+
+    def test_finding_them(self):
+        original = (f"=== PAGE 1 ===\nTHE BLACK CAT AND OTHER TALES\n{HEADING}\nEdgar Allan Poe\n"
+                    f"{SAMPLES['english']}\nThe Black Cat and Other Tales")
+        translated = (f"=== PAGE 1 ===\nLE CHAT NOIR ET AUTRES CONTES\n{HEADING}\nEdgar Allan Poe\n"
+                      f"{SAMPLES['french']}\nTitre original : The Black Cat and Other Tales")
+        self.assertEqual(ai_polisher.find_copied_lines(translated, original),
+                         [HEADING, "Titre original : The Black Cat and Other Tales"],
+                         "the heading, and a title kept on purpose (the repair keeps it); not the names")
+        self.assertEqual(ai_polisher.find_copied_lines(
+            "a casa de campo ficava perto do rio e as crianças brincavam no jardim a tarde toda",
+            "la casa de campo estaba cerca del río y los niños jugaban en el jardín toda la tarde"), [],
+            "Spanish -> Portuguese: shared words are no copy")
+        self.assertTrue(ai_polisher.copied_segment(HEADING, HEADING))
+        self.assertFalse(ai_polisher.copied_segment(HEADING_FR, HEADING))
+        self.assertFalse(ai_polisher.copied_segment("Edgar Allan Poe", "Edgar Allan Poe"), "a name")
+
+    def test_translated_again_in_place(self):
+        asked = []
+
+        async def call(content, _key, system, *_a, **_k):
+            asked.append(system)
+            if "was left in English" in system:
+                return f"1. {HEADING_FR}"
+            return to_french(body(content))  # the heading comes back as it was
+        text = direct_with_heading(call)
+        self.assertIn(HEADING_FR, text)
+        self.assertNotIn(HEADING, text)
+        self.assertEqual(sum(1 for s in asked if "was left in English" in s), 1, "one small request")
+
+    def test_a_line_kept_on_purpose_stays(self):
+        async def call(content, _key, system, *_a, **_k):
+            if "was left in English" in system:
+                return f"1. {HEADING}"
+            return to_french(body(content))
+        self.assertIn(HEADING, direct_with_heading(call))
+
+    def test_english_and_greek_as_before(self):
+        asked = []
+
+        async def call(content, _key, system, *_a, **_k):
+            asked.append(system)
+            return LINE.sub(r"Το πρωί \1 ο καπετάνιος μέτρησε τις βάρκες στο ήσυχο λιμάνι πριν από το πρωινό.",
+                            body(content))
+        direct_with_heading(call, "english", "greek")
+        self.assertFalse(any("was left in" in s for s in asked), "no request English -> Greek did not make before")
+
+    def test_in_place_documents_too(self):
+        from backend.ai_segment_translator import translate_segments_with_gemini
+        sentence = SAMPLES["english"]
+
+        async def call(content, _key, system, *_a, **_k):
+            if "was left in English" in system:
+                return f"1. {HEADING_FR}"
+            return f"⟦1⟧ {HEADING}\n\n⟦2⟧ {SAMPLES['french']}"
+
+        async def free(_t):
+            raise AssertionError("the free engine is not needed")
+        with mock.patch.object(ai_polisher, "_call_gemini_api", call):
+            got = asyncio.run(translate_segments_with_gemini([HEADING, sentence], "english", "french", KEY,
+                                                             fallback_translate=free))
+        self.assertEqual(got[0], HEADING_FR)
+        self.assertIn("récit", got[1])
+
+
+class TestTypography(Base):
+
+    def test_french_spacing(self):
+        from backend.typography import format_french_typography as fr
+        nb = " "
+        cases = {
+            "Vraiment? Oui! Mais; non: si.": f"Vraiment{nb}? Oui{nb}! Mais{nb}; non{nb}: si.",
+            "Il dit : « Bonjour » puis «Adieu».": f"Il dit{nb}: «{nb}Bonjour{nb}» puis «{nb}Adieu{nb}».",
+            "« Vraiment ? »": f"«{nb}Vraiment{nb}?{nb}»",
+            "Quoi ?! Fin :": f"Quoi{nb}?! Fin{nb}:",
+            # never inside times, addresses, code, parentheses or emoticons
+            "À 10:30, voir http://ex.fr?id=3 ou a=b;c (!) :)": "À 10:30, voir http://ex.fr?id=3 ou a=b;c (!) :)",
+        }
+        for given, wanted in cases.items():
+            self.assertEqual(fr(given), wanted, given)
+            self.assertEqual(fr(wanted), wanted, "idempotent")
+
+    def test_russian_quotation_marks(self):
+        from backend.typography import format_russian_quotes as ru
+        self.assertEqual(ru('Он сказал: "Да", и ушёл.'), "Он сказал: «Да», и ушёл.")
+        self.assertEqual(ru("Это “книга “в книге” внутри”."), "Это «книга „в книге“ внутри».")
+        for left in ('Рост 5" и 7" дюймов', 'Уже «так» "и" так', '"Нет"сказал', 'Один "раз'):
+            self.assertEqual(ru(left), left, "not unambiguous: as it is")
+
+    def test_only_french_and_russian(self):
+        from backend.typography import format_target_typography as typo
+        for lang in ("english", "greek", "german", "spanish"):
+            self.assertEqual(typo('He said: "Yes"? No!', lang), 'He said: "Yes"? No!', lang)
+        self.assertIn(" ?", typo("Oui?", "fr"))
+        self.assertEqual(typo('"Да"', "russian"), "«Да»")
+
+    def test_applied_to_translations(self):
+        text, _ = translate_direct(lambda t: to_french(t).replace("petit déjeuner.", "petit déjeuner ? « Oui ! »"))
+        self.assertIn("déjeuner ? « Oui ! »", text)
+        from backend.format_preserver import _postprocess_translated_fragment
+        self.assertEqual(_postprocess_translated_fragment("Oui?", "french", glossary=False), "Oui ?")
+        self.assertEqual(_postprocess_translated_fragment("Yes?", "english", glossary=False), "Yes?")
+        from backend.comic_translator import sanitize_comic_dialogue
+        self.assertEqual(sanitize_comic_dialogue("Quoi? Non!", "french"), "Quoi ? Non !")
+        self.assertEqual(sanitize_comic_dialogue('"Нет!"', "russian"), "«Нет!»")
+
+
+# ===========================================================================
 # The page (Node)
 # ===========================================================================
 

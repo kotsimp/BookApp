@@ -8,8 +8,8 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <link rel="stylesheet" href="style.css?v=2.31.0" />
-  <script src="i18n.js?v=1.26.0"></script>
+  <link rel="stylesheet" href="style.css?v=2.32.0" />
+  <script src="i18n.js?v=1.27.0"></script>
   <script src="theme.js?v=1.0.0"></script>
   <!-- App icon: SVG for Chrome/Firefox/Edge, PNG/ICO for Safari, apple-touch-icon for the iPhone/iPad home screen -->
   <link rel="icon" href="favicon.ico" sizes="48x48" />
@@ -54,7 +54,7 @@
     </div>
     <h1>AI Book Companion</h1>
     <div class="hero-subtitle">DocTranslate &amp; AudioBook · AI translation, audiobooks and book insights</div>
-    <p>Translate whole books between <strong>English &amp; Greek</strong> and turn them into audiobooks with neural voices; get to know every book through summaries, characters and questions. Files up to 250 MB each.</p>
+    <p>Translate whole books between <strong>English, Greek and six more languages</strong> and turn them into audiobooks with neural voices; get to know every book through summaries, characters and questions. Files up to 250 MB each.</p>
   </header>
 
   <!-- ── Global Mode Switcher: Basic vs Advanced ── -->
@@ -109,6 +109,19 @@
   <!-- ════════════════════════════════════
        TAB 1: TRANSLATE
        ════════════════════════════════════ -->
+  <!-- 🔇 Microsoft's voices do not answer (administrators; everyone without user accounts): backend/voice_health.py -->
+  <div id="voice-health-banner" class="voice-health-banner" role="alert" hidden>
+    <span class="voice-health-icon" aria-hidden="true">🔇</span>
+    <div class="voice-health-text">
+      <strong>Οι φωνές της Microsoft δεν απαντούν.</strong>
+      <span id="voice-health-detail">Τα audiobooks δεν μπορούν να φτιαχτούν μέχρι να επανέλθει η υπηρεσία ή να ενημερωθεί το edge-tts.</span>
+    </div>
+    <div class="voice-health-actions">
+      <button type="button" class="btn btn-sm btn-outline" id="voice-health-check-btn" onclick="checkVoicesNow()">🔄 Έλεγχος τώρα</button>
+      <button type="button" class="btn btn-sm btn-outline" onclick="dismissVoiceHealth()" aria-label="Κλείσιμο" title="Κλείσιμο">✕</button>
+    </div>
+  </div>
+
   <section id="tab-translate" class="tab-content active" role="tabpanel" aria-labelledby="btn-translate">
 
     <!-- Global Gemini Quota Banner on Initial Page -->
@@ -1860,6 +1873,7 @@
           <li>Η γλώσσα ενός βιβλίου αναγνωρίζεται στο ανέβασμα, και όταν δεν είναι ενεργοποιημένη. Στην Απλή λειτουργία μεταφράζεται στα Ελληνικά (ένα ελληνικό στα Αγγλικά).</li>
           <li>Ένα βιβλίο σε <strong>άλλη γλώσσα</strong> (Ολλανδικά, Πολωνικά, Τουρκικά, Ουκρανικά, Αραβικά…) παίρνει μια σημείωση κάτω από το αρχείο. Δεν μπλοκάρεται: η εφαρμογή το παίρνει για την πιο κοντινή της γλώσσα (Ολλανδικά για Αγγλικά, Ουκρανικά για Ρωσικά). Η μετάφραση με AI συχνά βγαίνει, αλλά οι έλεγχοί της και οι φωνές είναι φτιαγμένοι για τις οκτώ γλώσσες: ελέγξτε το αποτέλεσμα.</li>
           <li>Όλα λειτουργούν όπως στα Αγγλικά ⇄ Ελληνικά: AI Polish, Μέγιστη ποιότητα, δείγμα, ουρά, επεξεργασία, δίγλωσση έκδοση, όλες οι μορφές αρχείων.</li>
+          <li>Μια σύντομη γραμμή που έμεινε στη γλώσσα του πρωτοτύπου (επικεφαλίδα, λεζάντα) μεταφράζεται ξανά στο τέλος. Στα Γαλλικά μπαίνει το αδιάσπαστο κενό πριν από ; : ! ? και μέσα στα « », στα Ρωσικά τα εισαγωγικά «».</li>
           <li>Το <strong>Γλωσσάρι</strong> και η σελίδα «Πρόσωπα» του EPUB ισχύουν μόνο για Αγγλικά ⇄ Ελληνικά. Τα Book Insights διαβάζουν βιβλία σε όλες τις γλώσσες· στην Προχωρημένη λειτουργία γράφουν στα Ελληνικά ή στα Αγγλικά, στην Απλή στη γλώσσα του βιβλίου.</li>
         </ul>
         <h4 id="help-el-g-insights">💡 Book Insights <a class="help-top" href="#help-el-toc" onclick="return helpJump(this)" title="Περιεχόμενα" aria-label="Περιεχόμενα">⬆</a></h4>
@@ -1893,6 +1907,7 @@
           <li>Το <strong>✨ AI Polish</strong> ενός κειμένου ή μιας έτοιμης μετάφρασης, και το <strong>✨ AI Polish για εκφώνηση</strong> του ηχητικού βιβλίου.</li>
           <li>Τα κόμικ: τα μπαλόνια που είναι μέρος της εικόνας τα διαβάζει το Gemini Vision· με κλειδί επιμελείται και τους διαλόγους.</li>
           <li>Το σκαναρισμένο PDF: το Gemini Vision διαβάζει κάθε σελίδα μία φορά (ένα αίτημα ανά σελίδα).</li>
+          <li>Σελίδες PDF με κείμενο σε γραμματοσειρά που δεν διαβάζεται (π.χ. ένα λογότυπο): όταν η εργασία χρησιμοποιεί AI, το Gemini Vision τις διαβάζει από την εικόνα τους μία φορά (ένα ελαφρύ αίτημα ανά σελίδα).</li>
           <li>Όλα τα <strong>💡 Book Insights</strong>: περιλήψεις και σύνοψη, πρόσωπα, κεφάλαια, η ιστορία ως τώρα, οπισθόφυλλο, αποσπάσματα, οδηγός μελέτης, χρονολόγιο, χάρτης σχέσεων, λεξιλόγιο, τα προηγούμενα της σειράς, και κάθε ερώτηση στο <strong>💬 Ρωτήστε το βιβλίο</strong>.</li>
           <li>Η δωρεάν μετάφραση μόνο όταν η Google αρνείται και έχετε κλειδί: τότε μεταφράζει το Gemini, και η εργασία το λέει.</li>
         </ul>
@@ -2029,6 +2044,14 @@
             <p>Ένας διαχειριστής πατά <strong>🔑 Επαναφορά κωδικού</strong> στο <strong>👥 Χρήστες</strong> και σας δίνει έναν προσωρινό κωδικό. Τον κωδικό σας τον αλλάζετε από το <strong>👤</strong> πάνω δεξιά.</p>
           </details>
           <details>
+            <summary>Μια κόκκινη ειδοποίηση λέει «🔇 Οι φωνές της Microsoft δεν απαντούν».</summary>
+            <p>Ο διακομιστής ελέγχει μία φορά τη μέρα ότι οι φωνές του ηχητικού βιβλίου απαντούν (κάθε ώρα όσο δεν απαντούν). Μέχρι να επανέλθουν, ηχητικά βιβλία δεν φτιάχνονται· τα μέρη που αφηγήθηκαν ήδη κρατούνται για τη <strong>Συνέχιση</strong>. Συνήθως είναι πρόβλημα της Microsoft για λίγες ώρες: πατήστε <strong>🔄 Έλεγχος τώρα</strong> αργότερα, και η ειδοποίηση φεύγει μόλις απαντήσουν. Αν κρατήσει, ο διαχειριστής ενημερώνει την εφαρμογή (μια νεότερη έκδοση του edge-tts). Την ειδοποίηση τη βλέπουν οι διαχειριστές (όλοι, χωρίς λογαριασμούς χρηστών).</p>
+          </details>
+          <details>
+            <summary>Το λογότυπο ή η σελίδα τίτλου ενός PDF χάνεται ή βγαίνει με περίεργους χαρακτήρες.</summary>
+            <p>Το PDF γράφει αυτό το κείμενο με γραμματοσειρά που δεν δίνει γράμματα (π.χ. <code>7^WYS`f7Taa]e</code>), οπότε η εφαρμογή το αφήνει έξω. Με AI (κλειδί Gemini και AI Polish) διαβάζει πρώτα αυτές τις σελίδες από την εικόνα τους, και οι λέξεις τους κρατιούνται· η εκτίμηση πριν από τη μετάφραση τις μετρά.</p>
+          </details>
+          <details>
             <summary>Μετά από ενημέρωση βλέπω ακόμη την παλιά εμφάνιση.</summary>
             <p>Πατήστε <strong>🔄</strong> στη γραμμή των καρτελών. Αν δεν αρκεί, ανανεώστε με <strong>Ctrl+F5</strong> (στο κινητό κλείστε και ανοίξτε ξανά την καρτέλα).</p>
           </details>
@@ -2062,6 +2085,7 @@
           <li>A book's language is recognised on upload, also when it is not turned on. In Basic mode it is translated into Greek (a Greek one into English).</li>
           <li>A book in <strong>another language</strong> (Dutch, Polish, Turkish, Ukrainian, Arabic…) gets a note under the file. It is not blocked: the app takes it for its closest language (Dutch for English, Ukrainian for Russian). An AI translation often still works, but its checks and the voices are made for the eight languages: check the result.</li>
           <li>Everything works as for English ⇄ Greek: AI Polish, Maximum quality, samples, the queue, editing, the bilingual edition, every file format.</li>
+          <li>A short line left in the original language (a heading, a caption) is translated again at the end. French gets its no-break space before ; : ! ? and inside « », Russian its «» quotation marks.</li>
           <li>The <strong>Glossary</strong> and the EPUB's Characters page apply to English ⇄ Greek only. Book Insights read books in every language; in Advanced mode they write in Greek or English, in Basic mode in the book's own language.</li>
         </ul>
         <h4 id="help-en-g-insights">💡 Book Insights <a class="help-top" href="#help-en-toc" onclick="return helpJump(this)" title="Contents" aria-label="Contents">⬆</a></h4>
@@ -2095,6 +2119,7 @@
           <li><strong>✨ AI Polish</strong> of a text or of a finished translation, and <strong>✨ AI Polish for Spoken Audio</strong> in the audiobook.</li>
           <li>Comics: balloons that are part of the picture are read by Gemini Vision; with a key it also polishes the dialogue.</li>
           <li>A scanned PDF: Gemini Vision reads each page once (one request per page).</li>
+          <li>PDF pages with text in a font that cannot be read (a logo, say): when the work uses AI, Gemini Vision reads them from their picture once (one light request per page).</li>
           <li>Every <strong>💡 Book Insights</strong> result: summaries and synopsis, characters, chapters, the story so far, blurb, quotes, study guide, timeline, relationship map, vocabulary, previously in the series, and every question in <strong>💬 Ask the book</strong>.</li>
           <li>The free translation only when Google refuses and you have a key: Gemini translates instead, and the job says so.</li>
         </ul>
@@ -2231,6 +2256,14 @@
             <p>An administrator presses <strong>🔑 Reset password</strong> under <strong>👥 Users</strong> and gives you a temporary password. You change your password from the <strong>👤</strong> button at the top right.</p>
           </details>
           <details>
+            <summary>A red banner says "🔇 Microsoft's voices do not answer".</summary>
+            <p>The server checks once a day that the audiobook voices answer (every hour while they do not). Until they are back, audiobooks cannot be made; parts already narrated are kept for <strong>Resume</strong>. It is usually a problem on Microsoft's side for a few hours: press <strong>🔄 Check now</strong> later, and the banner goes as soon as they answer. If it lasts, the administrator updates the app (a newer edge-tts). Administrators see the banner (everyone, without user accounts).</p>
+          </details>
+          <details>
+            <summary>A PDF's logo or title page goes missing or comes out as strange characters.</summary>
+            <p>The PDF writes that text in a font that gives no letters (such as <code>7^WYS`f7Taa]e</code>), so the app leaves it out. With AI (a Gemini key and AI Polish) it first reads those pages from their picture, and their words are kept; the estimate before a translation counts them.</p>
+          </details>
+          <details>
             <summary>After an update I still see the old look.</summary>
             <p>Press <strong>🔄</strong> in the tab bar. If that is not enough, reload with <strong>Ctrl+F5</strong> (on a phone, close the tab and open it again).</p>
           </details>
@@ -2298,7 +2331,7 @@
   <button type="button" class="btn-sm btn-outline" onclick="hideFileReady()" aria-label="Κλείσιμο">✖</button>
 </div>
 
-<script src="app.js?v=2.34.0"></script>
+<script src="app.js?v=2.35.0"></script>
 <script src="languages.js?v=1.1.0"></script>
 <script src="insights.js?v=2.18.2"></script>
 <script src="library.js?v=1.1.1"></script>

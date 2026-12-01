@@ -33,6 +33,8 @@ RUN pip install --no-cache-dir -r requirements.txt
 COPY backend /app/backend
 COPY frontend /app/frontend
 COPY config /app/config
+# Administrator tools (scripts/load_test.py: docker exec bookapp python scripts/load_test.py)
+COPY scripts /app/scripts
 
 # Create persistent and runtime directories
 RUN mkdir -p /app/data /app/config /app/temp/uploads /app/temp/outputs

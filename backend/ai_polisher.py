@@ -1501,6 +1501,9 @@ async def polish_text_with_gemini(
 
     def _postprocess(s: str) -> str:
         if not is_greek_target:
+            if new_target:  # French spacing, Russian quotation marks (English as it was)
+                from backend.typography import format_target_typography
+                return format_target_typography(s, target_lang)
             return s
         from backend.typography import format_greek_typography
         from backend.glossary import apply_glossary
@@ -3249,12 +3252,21 @@ async def translate_and_polish_direct_with_gemini(
     final_text = sanitize_ai_output(final_text, source_text=full_original)
     if _languages.glossary_pair(source_lang, target_lang):  # the Glossary is English <-> Greek
         final_text = apply_glossary(final_text, target_lang, style=style, translated=True)
+    if _languages.involves_new(source_lang, target_lang) and not api_key.startswith(("AQ.Test", "AIzaTest")) \
+            and find_copied_lines(final_text, full_original):
+        # a heading or a caption of a few words left in the original language: translated again (English <-> Greek
+        # keeps its own checks)
+        update_job(job_id, current_step="Translating lines left in the original language...", progress=94)
+        final_text, _kept = await repair_copied_lines(final_text, full_original, api_key, source_lang, target_lang)
     if target_lang.lower() in ("greek", "el"):
         from backend.typography import format_greek_typography
         final_text = format_greek_typography(final_text)
         if not api_key.startswith(("AQ.Test", "AIzaTest")) and _exotic_greek_tokens(final_text, full_original):
             update_job(job_id, current_step="Correcting words with letters of another alphabet...", progress=94)
             final_text, _left = await repair_mixed_script_words(final_text, api_key, source_text=full_original)
+    elif _languages.is_new(target_lang):  # French spacing, Russian quotation marks
+        from backend.typography import format_target_typography
+        final_text = format_target_typography(final_text, target_lang)
 
     Path(output_path).write_text(final_text, encoding="utf-8")
     update_job(job_id, progress=95, current_step="Finalizing AI translated document...", output_path=output_path)
@@ -3330,6 +3342,146 @@ async def repair_mixed_script_words(
     if fixes:
         logger.info(f"Repaired {len(fixes)} word(s) with letters of another alphabet.")
     return text, [t for t in tokens if t not in fixes]
+
+
+# ---------------------------------------------------------------------------
+# Short lines left in the original language (a heading, a caption, a copyright line): translations from or into
+# French, German, Spanish, Italian, Portuguese, Russian. The batch checks catch whole passages (25 words and more);
+# a line of a few words slips through them (live finding: a German copyright heading left in English).
+# ---------------------------------------------------------------------------
+
+_LINE_WORD_RE = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)*")
+_PAGE_MARKER_LINE_RE = re.compile(r"^\s*={3,}\s*PAGE\s+\d+\s*={3,}\s*$")
+COPIED_LINE_MIN_WORDS = 4
+COPIED_LINE_MAX_WORDS = 40
+COPIED_LINE_SHARE = 0.7
+REPAIR_LINES_MAX = 150
+
+
+def _ordinary_words(line: str) -> list[str]:
+    """A line's words in lower case, without numbers, single letters or names (a capital inside the line); in a line
+    written in capitals or Title Case every word counts."""
+    words = [w for w in _LINE_WORD_RE.findall(line or "") if len(w) >= 2]
+    if not words:
+        return []
+    titled = sum(1 for w in words if w[:1].isupper()) >= 0.6 * len(words)
+    return [w.lower() for i, w in enumerate(words) if titled or i == 0 or not w[:1].isupper()]
+
+
+def _longest_common_run(a: list[str], b: list[str]) -> int:
+    best = 0
+    prev = [0] * (len(b) + 1)
+    for x in a:
+        cur = [0] * (len(b) + 1)
+        for j, y in enumerate(b, 1):
+            if x == y:
+                cur[j] = prev[j - 1] + 1
+                if cur[j] > best:
+                    best = cur[j]
+        prev = cur
+    return best
+
+
+def _copies(words: list[str], source_words: list[str]) -> bool:
+    """Mostly the source's words, in its order: 4 words or more, and 70 % of the line."""
+    if not COPIED_LINE_MIN_WORDS <= len(words) <= COPIED_LINE_MAX_WORDS:
+        return False
+    run = _longest_common_run(words, source_words)
+    return run >= COPIED_LINE_MIN_WORDS and run >= COPIED_LINE_SHARE * len(words)
+
+
+def copied_segment(translated: str, source: str) -> bool:
+    """A translated segment (DOCX/EPUB in place) that is mostly its source left as it was."""
+    return _copies(_ordinary_words(translated), _ordinary_words(source))
+
+
+def find_copied_lines(translated: str, original: str) -> list[str]:
+    """The lines of a translation (once each) that are mostly a line of the original left as it was. Names, numbers
+    and lines of fewer than 4 words stay out; a title kept on purpose is found too, and the repair keeps it."""
+    index: dict[str, set[int]] = {}
+    source_words: list[list[str]] = []
+    for line in (original or "").splitlines():
+        if not line.strip() or _PAGE_MARKER_LINE_RE.match(line):
+            continue
+        words = _ordinary_words(line)
+        if words:
+            for w in set(words):
+                index.setdefault(w, set()).add(len(source_words))
+            source_words.append(words)
+    if not index:
+        return []
+    found: list[str] = []
+    seen: set[str] = set()
+    for raw in (translated or "").splitlines():
+        line = raw.strip()
+        if not line or line in seen or _PAGE_MARKER_LINE_RE.match(line):
+            continue
+        seen.add(line)
+        words = _ordinary_words(line)
+        if not COPIED_LINE_MIN_WORDS <= len(words) <= COPIED_LINE_MAX_WORDS:
+            continue
+        known = [w for w in words if w in index]
+        if len(known) < COPIED_LINE_SHARE * len(words):
+            continue
+        shared = Counter(i for w in set(known) for i in index[w])
+        if any(_copies(words, source_words[i]) for i, _n in shared.most_common(5)):
+            found.append(line)
+    return found
+
+
+_REPAIR_LINES_PROMPT = (
+    "You are a literary translator. Each numbered line below was left in {source} in a {target} translation of a "
+    "book. Translate each line into {target}, in the book's tone. A line that must stay as it is (a name, the title of "
+    "a work, code, an address, a reference) is written unchanged. Answer ONLY with lines of the form 'N. text', one "
+    "for each number, without comments."
+)
+
+
+async def retranslate_lines(lines: list[str], api_key: str, source_lang: Optional[str], target_lang: str,
+                            session: Optional[aiohttp.ClientSession] = None) -> dict[int, str]:
+    """{position in `lines`: its translation} from small AI requests (50 lines each); a line the AI keeps or answers
+    implausibly is left out. Quota, key or network errors: whatever was translated so far."""
+    from backend import languages as _languages
+    system = _REPAIR_LINES_PROMPT.format(source=_languages.name(source_lang) if source_lang else "the original language",
+                                         target=_languages.name(target_lang))
+    out: dict[int, str] = {}
+    for start in range(0, min(len(lines), REPAIR_LINES_MAX), 50):
+        chunk = lines[start:start + 50]
+        request = "\n".join(f"{n}. {' '.join(line.split())}" for n, line in enumerate(chunk, 1))
+        try:
+            answer = await _call_gemini_api(request, api_key, system, session=session, temperature=0.2,
+                                            cache_gate=lambda o: bool(re.search(r"(?m)^\s*\d+[.)]\s*\S", o or "")))
+        except Exception as ex:  # quota, key or network: the lines stay as they are and are reported
+            logger.warning(f"Lines left in the original language not translated again ({ex}).")
+            break
+        for m in re.finditer(r"(?m)^\s*(\d+)[.)]\s*(.+?)\s*$", answer or ""):
+            n = int(m.group(1))
+            if not 1 <= n <= len(chunk) or (start + n - 1) in out:
+                continue
+            old, new = " ".join(chunk[n - 1].split()), m.group(2).strip()
+            if new == old or not 0.3 * len(old) <= len(new) <= 3 * len(old) + 20:
+                continue
+            out[start + n - 1] = new
+    return out
+
+
+async def repair_copied_lines(text: str, original: str, api_key: str, source_lang: Optional[str],
+                              target_lang: str) -> tuple[str, list[str]]:
+    """The lines of a finished translation left in the original language, translated again in one small request and
+    put back in place. Returns (text, lines left as they were: kept on purpose by the AI, or not translated)."""
+    lines = find_copied_lines(text, original)
+    if not lines or not (api_key or "").strip():
+        return text, lines
+    fixed = await retranslate_lines(lines, api_key, source_lang, target_lang)
+    if not fixed:
+        return text, lines
+    by_line = {lines[i]: new for i, new in fixed.items()}
+    out = []
+    for raw in text.split("\n"):
+        new = by_line.get(raw.strip())
+        out.append(raw[:len(raw) - len(raw.lstrip())] + new + raw[len(raw.rstrip()):] if new else raw)
+    logger.info(f"Translated again {len(by_line)} of {len(lines)} line(s) left in the original language.")
+    return "\n".join(out), [line for line in lines if line not in by_line]
 
 
 def translation_leftover_notes(translated: str, original: str, greek_target: bool = True,

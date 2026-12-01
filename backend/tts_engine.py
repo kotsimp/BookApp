@@ -844,6 +844,11 @@ async def generate_audiobook(
         if expected_indices and not any(_has_bytes(temp_dir / f"chunk_{i:06d}.mp3") for i in expected_indices):
             error = _not_narrated([i + 1 for i in expected_indices], total_chunks)
             update_job(job_id, status="error", error=error)
+            try:  # the administrators' banner; the hourly check clears it when the voices answer again
+                from backend import voice_health
+                voice_health.record(False, "an audiobook got no audio for any of its parts", source="audiobook")
+            except Exception:
+                pass
             raise NarrationError(error)  # nothing to assemble: no connection, or the service is down
 
         # Concatenate all chunks into final MP3 / M4B

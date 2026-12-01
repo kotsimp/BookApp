@@ -135,6 +135,9 @@ def sanitize_comic_dialogue(text: str, target_lang: str = "greek", source_text: 
                         # Remove tonos on uppercase Greek letters except standalone 'Ή' and dialytika 'Ϊ'/'Ϋ'
                         fixed_tokens.append(up.translate(_GREEK_UPPER_TONOS_MAP))
                 s = " ".join(fixed_tokens)
+    else:  # French spacing, Russian quotation marks; any other language as it is
+        from backend.typography import format_target_typography
+        s = format_target_typography(s, target_lang)
 
     return s.strip()
 

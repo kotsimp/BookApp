@@ -47,9 +47,9 @@ READ_PROMPT = (
 READ_REQUEST = "Read this page."
 
 
-def sidecar_path(file_path: str) -> Path:
+def sidecar_path(file_path: str, suffix: str = SIDECAR_SUFFIX) -> Path:
     p = Path(file_path)
-    return p.with_name(p.name + SIDECAR_SUFFIX)
+    return p.with_name(p.name + suffix)
 
 
 def _source_size(file_path: str) -> int:
@@ -79,8 +79,8 @@ def load_scan_text(file_path: str) -> dict[str, Any]:
     return data
 
 
-def _save(file_path: str, data: dict[str, Any]) -> None:
-    path = sidecar_path(file_path)
+def _save(file_path: str, data: dict[str, Any], suffix: str = SIDECAR_SUFFIX) -> None:
+    path = sidecar_path(file_path, suffix)
     tmp = path.with_name(f"{path.name}.{uuid.uuid4().hex[:8]}.tmp")
     try:
         tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
@@ -335,3 +335,117 @@ async def read_scanned_text(
     logger.info(f"Scanned book: {len(pages)}/{total} pages read ({read_now} by Gemini Vision now) "
                 f"-> {sidecar_path(file_path).name}")
     return {"total": total, "read": read_now, "blocked": data["blocked"], "complete": data["complete"]}
+
+
+# ---------------------------------------------------------------------------
+# Pages of a digital PDF whose text is in a font without its character map
+# ---------------------------------------------------------------------------
+# Such a font gives glyph numbers, not letters ("7^WYS`f7Taa]e" for "Elegant Ebooks"): the parser leaves that text out
+# (backend.parsers._glyph_coded_fonts). When the work uses AI, Gemini Vision reads those pages from their picture
+# instead, once: the text is kept next to the file (`<file>.glyphtext.json`) and the parser gives it for those pages.
+
+GLYPH_SUFFIX = ".glyphtext.json"
+
+
+def load_glyph_text(file_path: str) -> dict[str, Any]:
+    """{"checked": bool, "found": [page, ...], "pages": {"3": text, ...}} for this very file (empty otherwise)."""
+    empty: dict[str, Any] = {"version": FORMAT_VERSION, "source_size": _source_size(file_path), "checked": False,
+                             "found": [], "pages": {}}
+    path = sidecar_path(file_path, GLYPH_SUFFIX)
+    if not path.is_file():
+        return empty
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except Exception as e:
+        logger.warning(f"Unreadable-font pages file unreadable, they will be read again: {e}")
+        return empty
+    if (not isinstance(data, dict) or data.get("version") != FORMAT_VERSION
+            or data.get("source_size") != empty["source_size"] or not isinstance(data.get("pages"), dict)
+            or not isinstance(data.get("found"), list)):
+        return empty
+    return data
+
+
+def unreadable_page_texts(file_path: str) -> dict[int, str]:
+    """{page: text} read by Gemini Vision for the pages with an unreadable font (for the parser)."""
+    if not sidecar_path(file_path, GLYPH_SUFFIX).is_file():
+        return {}
+    return {int(n): t for n, t in load_glyph_text(file_path)["pages"].items() if str(n).isdigit()}
+
+
+def unreadable_pages(file_path: str, file_type: str = "pdf") -> list[int]:
+    """The pages of a digital PDF with text in an unreadable font (looked for once per file, then remembered)."""
+    if (file_type or "").lower().lstrip(".") != "pdf" or not file_path or not Path(file_path).is_file():
+        return []
+    data = load_glyph_text(file_path)
+    if not data["checked"]:
+        from backend.parsers import glyph_coded_pages
+        try:
+            data["found"] = glyph_coded_pages(file_path)
+        except Exception as e:
+            logger.warning(f"Pages with an unreadable font not looked for: {e}")
+            return []
+        data["checked"] = True
+        try:
+            _save(file_path, data, GLYPH_SUFFIX)
+        except OSError as e:
+            logger.warning(f"Pages with an unreadable font not remembered: {e}")
+    return [int(n) for n in data["found"]]
+
+
+def unreadable_pages_to_read(file_path: str, file_type: str = "pdf", page_range: Optional[tuple] = None) -> list[int]:
+    """Pages with an unreadable font not read yet (of `page_range` (first, last) for a sample). A scanned PDF has its
+    own reading (read_scanned_text)."""
+    found = unreadable_pages(file_path, file_type)
+    if not found or is_scanned_pdf(file_path, file_type):
+        return []
+    read = load_glyph_text(file_path)["pages"]
+    lo, hi = (int(page_range[0]), int(page_range[1])) if page_range else (1, 10 ** 9)
+    return [n for n in found if lo <= n <= hi and str(n) not in read]
+
+
+async def read_unreadable_pages(
+    file_path: str,
+    api_key: str,
+    progress: Optional[Callable[[int, int], None]] = None,
+    cancelled: Optional[Callable[[], bool]] = None,
+    page_range: Optional[tuple] = None,
+) -> dict[str, Any]:
+    """Gemini Vision reads the pages whose text is in an unreadable font, and the text is kept for the parser. Never
+    stops the work it comes before: a page that cannot be read keeps its readable text only, as before.
+    Returns {"pages": n to read, "read": n read}."""
+    todo = await asyncio.to_thread(unreadable_pages_to_read, file_path, "pdf", page_range)
+    if not todo or not (api_key or "").strip():
+        return {"pages": len(todo), "read": 0}
+    import aiohttp
+    import pymupdf
+    from backend.ai_polisher import _call_gemini_api
+
+    data = load_glyph_text(file_path)
+    read = 0
+    if progress:
+        progress(0, len(todo))
+    async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=120)) as session:
+        with pymupdf.open(file_path) as doc:
+            for n in todo:
+                if cancelled and cancelled():
+                    raise asyncio.CancelledError("Cancelled by user.")
+                jpeg = await asyncio.to_thread(_render_page, doc[n - 1])
+                try:
+                    text = await _call_gemini_api(
+                        READ_REQUEST, api_key, READ_PROMPT, session=session, temperature=0.0,
+                        image=("image/jpeg", jpeg), prefer_models=LIGHT_MODELS_FIRST,
+                        cache_gate=lambda out: bool(out.strip()))
+                except Exception as e:  # quota, key, refusal, network: the page keeps its readable text
+                    logger.warning(f"Page {n} (unreadable font) not read by Gemini Vision: {str(e)[:160]}")
+                    if type(e).__name__ in ("DailyQuotaExhaustedError", "PermissionError"):
+                        break
+                    continue
+                data["pages"][str(n)] = _tidy(text)
+                read += 1
+                if progress:
+                    progress(read, len(todo))
+    if read:
+        await asyncio.to_thread(_save, file_path, data, GLYPH_SUFFIX)
+        logger.info(f"Read {read} page(s) with an unreadable font by Gemini Vision: {file_path}")
+    return {"pages": len(todo), "read": read}

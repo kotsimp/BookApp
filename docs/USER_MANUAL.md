@@ -324,6 +324,11 @@ the batch queue, **✏️ Review & Edit**, the files (PDF, DOCX, EPUB, TXT; DOCX
 ; : ! ?, German „Anführungszeichen“, Spanish and Russian dialogue dashes, Russian «ёлочки». Portuguese is European
 Portuguese unless the book is Brazilian. BookApp checks that each part came back in the target language (and alphabet);
 a part left in the original language is translated again, and the message at the end lists pages that still carry it.
+A **short line** left in the original language (a heading, a caption, a copyright line of a few words) is found at the
+end and translated again in one small AI request; a line that should stay as it is (a name, the original title of a
+work) is kept. Two conventions are also made sure of after the AI: in **French** a no-break space before ; : ! ? and
+inside « » (so a line never begins with the mark), and in **Russian** «ёлочки» quotation marks (with „лапки“ inside them)
+in place of "…" and “…”. Times, web addresses and code are left as they are.
 An EPUB says its language (e-readers hyphenate and pick fonts by it), and so does the e-reader catalogue.
 
 **Audiobooks.** Voices of every language (see [Available Neural Voices](#available-neural-voices--live-auditions)),
@@ -877,7 +882,7 @@ Type a question in **💬 Ρωτήστε το βιβλίο** and press Enter or 
 | Document too short / not enough text | Use a longer document. A scanned PDF uploaded as a comic is not read as text. |
 | Language not detected | Choose the output language in Advanced Mode. |
 | Gemini key required / key rejected | Add or correct your key with **🔑 Μηχανή AI & κλειδιά API**. |
-| Strange characters (such as ``7^WYS`f7Taa]e``) from a PDF's title page or logo in the translation, the audiobook or a search | The PDF draws that text in a font BookApp cannot read as letters; such text is now left out. Upload the PDF again and translate it. |
+| Strange characters (such as ``7^WYS`f7Taa]e``) from a PDF's title page or logo in the translation, the audiobook or a search | The PDF draws that text in a font BookApp cannot read as letters; such text is now left out. With AI (a Gemini key, AI Polish on), BookApp first reads those pages from their picture (Gemini Vision, one light request per page, step *📖 Reading pages with an unreadable font*), so their words are kept; the estimate counts these pages. Upload the PDF again and translate it. |
 | Daily Gemini limit reached / too many requests | Wait, or add another key to the pool. |
 | Connection problem | Check your internet connection and that the app is running. |
 | Quality check failed | Press the button again; the AI will write a new version. |
@@ -988,6 +993,7 @@ On an iPhone or iPad a file opened in the page covers BookApp; in the Home Scree
 
 #### ❓ The audiobook stopped with a voice outage message.
 * A short network drop is waited out in the voice you chose. If Microsoft's voice service cannot be reached for about a minute, the audiobook stops and offers **Resume**: the parts already narrated are kept and reused.
+* The server checks once a day that Microsoft's voices answer. While they do not, administrators (everyone, without user accounts) see a red **🔇 Microsoft's voices do not answer** banner with **🔄 Check now**; it goes by itself when they answer again. Until then audiobooks cannot be made; the administrator updates BookApp (a newer edge-tts) if it lasts.
 
 #### ❓ What happens if I don't enter a Gemini API Key?
 * The application automatically enables **Free Mode** (indicated by the `🆓 Free Mode` badge). Translations use Google Translate, editorial typography rules are applied, and audiobooks use Edge-TTS neural voices completely free.

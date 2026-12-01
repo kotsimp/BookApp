@@ -223,6 +223,8 @@ async def insights_generate(req: InsightsGenerateRequest):
         def _prog(pct, step):
             task.progress, task.step = int(pct), step
         source = text
+        if not scanned and await _unreadable_font_pages_read(job, api_key, _prog):
+            source = await _insights_source_text(job)  # with the pages read from their picture
         if scanned:
             def _read_prog(done, total):
                 _prog(int(done / max(total, 1) * 40), f"📖 Ανάγνωση σκαναρισμένων σελίδων (Gemini Vision): σελίδα {done} από {total}...")
@@ -242,13 +244,35 @@ async def insights_generate(req: InsightsGenerateRequest):
 
 
 async def _scanned_book_read(job, api_key: str, task_progress) -> None:
-    """A scanned book's pages are read first (Gemini Vision), as for summaries."""
+    """A scanned book's pages are read first (Gemini Vision), as for summaries; in a digital PDF, the pages whose
+    text is in an unreadable font."""
     from backend.scan_reader import needs_reading, read_scanned_text
     if await asyncio.to_thread(needs_reading, job.file_path, job.file_type, job.file_name or ""):
         def _read_prog(done, total):
             task_progress(int(done / max(total, 1) * 40),
                           f"📖 Ανάγνωση σκαναρισμένων σελίδων (Gemini Vision): σελίδα {done} από {total}...")
         await read_scanned_text(job.file_path, api_key, progress=_read_prog)
+    else:
+        await _unreadable_font_pages_read(job, api_key, task_progress)
+
+
+async def _unreadable_font_pages_read(job, api_key: str, task_progress) -> bool:
+    """A digital PDF's pages whose text is in an unreadable font, read from their picture (Gemini Vision) before
+    the book is summarised or asked. True when some were read now. Never stops the work."""
+    from backend.scan_reader import read_unreadable_pages, unreadable_pages_to_read
+    if (job.file_type or "").lower() != "pdf" or not await asyncio.to_thread(unreadable_pages_to_read, job.file_path):
+        return False
+
+    def _read_prog(done, total):
+        task_progress(int(done / max(total, 1) * 10),
+                      f"📖 Ανάγνωση σελίδων με μη αναγνώσιμη γραμματοσειρά (Gemini Vision): σελίδα {done} από {total}...")
+    try:
+        return bool((await read_unreadable_pages(job.file_path, api_key, progress=_read_prog))["read"])
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:
+        logger.warning(f"Pages with an unreadable font not read: {e}")
+        return False
 
 
 async def _insights_generate_extra(req: InsightsGenerateRequest):

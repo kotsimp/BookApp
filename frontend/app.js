@@ -702,6 +702,57 @@ function formatEstimate(e, s = null) {
   return html;
 }
 
+// ── 🔇 Microsoft's voices (backend/voice_health.py) ─────────
+// The server has a sentence read aloud once a day (every hour while it fails); while the voices do not answer, the
+// administrators (everyone, without user accounts) see a banner. ✕ hides it until the page is opened again.
+let _voiceHealthDismissed = false;
+
+async function refreshVoiceHealth(data) {
+  if (!data) {
+    try {
+      const res = await fetch(`${API}/voices/health`);
+      if (!res.ok) return;
+      data = await res.json();
+    } catch (_) {
+      return;
+    }
+  }
+  const banner = document.getElementById('voice-health-banner');
+  if (!banner) return;
+  const show = Boolean(data && data.alert) && !_voiceHealthDismissed;
+  banner.hidden = !show;
+  if (!show) return;
+  const since = data.failing_since ? new Date(data.failing_since * 1000).toLocaleString('el-GR') : '—';
+  const detail = document.getElementById('voice-health-detail');
+  if (detail) {
+    detail.textContent = `Από ${since}: τα audiobooks δεν μπορούν να φτιαχτούν μέχρι να επανέλθει η υπηρεσία `
+      + `ή να ενημερωθεί το edge-tts (έκδοση ${data.edge_tts_version || '?'}).`;
+  }
+}
+
+async function checkVoicesNow() {
+  const btn = document.getElementById('voice-health-check-btn');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch(`${API}/voices/health/check`, { method: 'POST' });
+    if (!res.ok) throw new Error(await parseApiError(res, 'Ο έλεγχος απέτυχε'));
+    const data = await res.json();
+    toast(data.ok ? '✅ Οι φωνές της Microsoft απαντούν ξανά.' : '⚠️ Οι φωνές της Microsoft εξακολουθούν να μην απαντούν.',
+      data.ok ? 'success' : 'warning');
+    await refreshVoiceHealth(data);
+  } catch (e) {
+    toast(`❌ ${e.message}`, 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
+}
+
+function dismissVoiceHealth() {
+  _voiceHealthDismissed = true;
+  const banner = document.getElementById('voice-health-banner');
+  if (banner) banner.hidden = true;
+}
+
 async function uploadFile(prefix, file) {
   const selected = state[prefix].file; // what was selected when this upload began
   if (state[prefix].upload) state[prefix].upload.abort();  // a newer file replaces one still uploading
@@ -5803,6 +5854,10 @@ async function init() {
   // Check Gemini daily quota status on initial load and keep updated periodically
   await checkGlobalGeminiQuotaStatus();
   setInterval(checkGlobalGeminiQuotaStatus, 30000);
+
+  // 🔇 Microsoft's voices: a banner for the administrators while they do not answer
+  await refreshVoiceHealth();
+  setInterval(() => refreshVoiceHealth(), 15 * 60 * 1000);
 
   // Load history & any active batch queue
   await refreshHistory();

@@ -4,7 +4,8 @@
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.100+-green.svg)](https://fastapi.tiangolo.com)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Tests: Passing](https://img.shields.io/badge/Tests-72%2F72%20Suites%20Passed-brightgreen.svg)](tests/)
+[![Tests on Linux](https://github.com/kotsimp/BookApp/actions/workflows/tests.yml/badge.svg)](https://github.com/kotsimp/BookApp/actions/workflows/tests.yml)
+[![Tests: Passing](https://img.shields.io/badge/Tests-75%2F75%20Suites%20Passed-brightgreen.svg)](tests/)
 
 A modern, high-performance local web application to **translate documents** between English, Greek, French, German, Spanish, Italian, Portuguese and Russian (in any direction) with **Single-Pass Direct AI Translation & Polish**, **in-place format preservation** (fonts, sizes, headings, tables, styles), **automatic Graphic Novel / Scanned Comic & Manga translation** with 100% artwork preservation, **professional AI audiobooks** (including multi-voice dramatization, M4B export, and synchronized read-along text) using Microsoft Edge neural voices, **deep Book Insights** (summaries, synopses, characters, chapter breakdowns, story recaps, blurbs, verified quotes, study guides, timelines, relationship maps, vocabulary for Anki, a book-at-a-glance card, and grounded Q&A, also without spoilers up to the page you have read), and an **integrated Personal Library & E-reader ecosystem** (series continuity with "previously in the series" recaps, self-learning glossary, search in every book, OPDS catalogue with series and reading-now folders, and KOReader reading-position sync). Supports a **Hybrid AI Architecture** allowing seamless operation with an up to 8-key Google Gemini pool or completely free, local/web alternatives.
 
@@ -54,7 +55,7 @@ A modern, high-performance local web application to **translate documents** betw
 | **🌍 Eight Languages: Translation & Audiobooks** | English, Greek, **French, German, Spanish, Italian, Portuguese and Russian**, in any direction (Spanish → French, Portuguese → Russian…): AI translation with each language's book conventions, AI Polish, Maximum quality, samples, the free engine, in-place DOCX/EPUB, bilingual editions, and audiobooks with voices of every language (Mexican Spanish and Brazilian Portuguese too). A book's language is recognised on upload. Each user turns on the languages they want (**🌍 Γλώσσες**; English and Greek by default), so the choices stay short. The Glossary stays English ⇄ Greek; Book Insights write in Greek or English (Advanced Mode) or the book's own language (Basic Mode). |
 | **💳 Optional Paid AI Engines: Claude & OpenAI** | Gemini is free and stays the default. Each user can pick **Claude** (Anthropic: Opus 5.5 by default, Sonnet 5.5, Haiku 5.5) or **OpenAI** (GPT-6.2 Astra by default, GPT-6.2 Sol, GPT-6.1 Terra, GPT-6 Luna) in the 🔑 window with their own key, through the companies' official SDKs. **Every request is charged to that user's own account**, and BookApp says so everywhere: a standing 💳 warning in the 🔑 window, 💳 notes next to translation, audiobook, Book Insights and Ask, a 💳 badge in the top bar, the estimated cost in dollars before a translation starts — **from the real cost measured on your server** (every paid request is measured, and **🧪 Test the real cost** sends one real one-page request to measure it), long-prompt prices included — the cost of each job and result after it, today's spend in 👤 (and per user for administrators). A free key check, keys masked everywhere and per user with accounts on. A paid engine never starts by itself: documents already in the batch queue keep the engine they were queued with, so picking Claude or OpenAI never charges for an earlier queue; comics and the free translation stay on Gemini / the free engines. |
 | **Persistent SQLite Database & Semantic Cache** | Full state persistence across server restarts (`data/bookapp.db` in WAL mode) with orphaned job auto-recovery, `file_path` auto-healing, and thread-safe SSE delivery. Jobs are retained until explicitly deleted. Features SHA-256 semantic caching (`gemini_polish_v4`, `gemini_comic_vision_v2`) delivering sub-3ms responses for previously translated or analyzed text with zero API consumption. |
-| **Automated Test Suite (72 Suites in Sandbox)** | Comprehensive test suite (`run_all_tests.py`) executed within an isolated throw-away sandbox (separate port, clean database, no API keys) preventing any interference with live user data. Covers security (path traversal, Zip Slip, XSS), API contracts, mock Gemini/GTX resilience, comic/TTS edge cases, Book Insights, reading sync, library series, and data safety preservation. |
+| **Automated Test Suite (75 Suites in Sandbox)** | Comprehensive test suite (`run_all_tests.py`) executed within an isolated throw-away sandbox (separate port, clean database, no API keys) preventing any interference with live user data. Covers security (path traversal, Zip Slip, XSS), API contracts, mock Gemini/GTX resilience, comic/TTS edge cases, Book Insights, reading sync, library series, and data safety preservation. |
 
 ### 🪙 What uses Gemini (AI tokens) and what is free
 
@@ -180,6 +181,7 @@ BookApp/
 │   ├── translation_prompts.py # Versioned prompt library: translation, polish, audiobook script, dossier
 │   ├── translator.py        # High-speed chunked Google GTX & MyMemory translation engine
 │   ├── tts_engine.py        # Multi-voice Edge-TTS neural audio generator, M4B exporter & read-along sync
+│   ├── voice_health.py      # Daily check that Microsoft's voices answer (a banner for administrators)
 │   ├── typography.py        # Greek editorial typography & final "ν" engine
 │   └── api/                 # Modular API routers:
 │       ├── auth.py          # Authentication, session, and user administration routes
@@ -213,13 +215,15 @@ BookApp/
 ├── docs/
 │   ├── USER_MANUAL.md       # Complete user guide
 │   └── ADMIN_MANUAL.md      # Administrator deployment & technical manual
-├── tests/                   # 70 Automated Test Suites (sandboxed)
+├── tests/                   # 75 Automated Test Suites (sandboxed)
+├── .github/workflows/tests.yml # The suite on Linux and in the Docker image on every push (GitHub Actions)
 ├── run_all_tests.py         # Master unified test runner
 ├── start_bookapp.bat        # Windows one-click desktop launcher
 ├── requirements.txt
 ├── requirements-lock.txt    # Exact versions of a verified environment (use with -c)
 ├── eval/passages.json       # Translation quality evaluation passages
 ├── scripts/eval_translation_quality.py # Quality evaluation runner (--live / --from-dir)
+├── scripts/load_test.py     # Several users at once: times, failures, the server's memory and CPU
 ├── run.py                   # Automated Python launcher
 └── README.md
 ```
@@ -250,10 +254,10 @@ BookApp/
 The master runner executes all suites inside an isolated throw-away sandbox (separate free port, empty temporary database, no API keys) so your active jobs, settings, and library remain completely untouched:
 
 ```bash
-# Run all 72 automated test suites (Full Suite)
+# Run all 75 automated test suites (Full Suite)
 .\.venv\Scripts\python run_all_tests.py
 
-# Run fast local suite (65 static/unit/security/contract/resilience/UI/queue/benchmark suites)
+# Run fast local suite (70 static/unit/security/contract/resilience/UI/queue/benchmark suites)
 .\.venv\Scripts\python run_all_tests.py --fast
 
 # Run individual suites

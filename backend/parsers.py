@@ -142,6 +142,24 @@ def _glyph_coded_fonts(blocks) -> set:
     return {font for font, (codes, total) in counts.items() if codes and codes >= 0.05 * total}
 
 
+def glyph_coded_pages(file_path: str) -> list[int]:
+    """The pages of a PDF with text (4 characters or more) in a font whose characters are glyph numbers: the parser
+    leaves that text out, and Gemini Vision can read those pages (backend.scan_reader.read_unreadable_pages)."""
+    import pymupdf
+    found = []
+    with pymupdf.open(file_path) as doc:
+        if doc.needs_pass:
+            return []
+        for i, page in enumerate(doc):
+            blocks = page.get_text("dict", flags=pymupdf.TEXTFLAGS_BLOCKS).get("blocks", [])
+            fonts = _glyph_coded_fonts(blocks)
+            if fonts and sum(len(_GLYPH_CODE_RE.sub("", s.get("text", "")).strip())
+                             for b in blocks for ln in b.get("lines", []) for s in ln.get("spans", [])
+                             if s.get("font", "") in fonts) >= 4:
+                found.append(i + 1)
+    return found
+
+
 def _page_lines(page) -> list[dict]:
     """The text lines of a page in content order, with position, font size and margin."""
     import pymupdf
@@ -297,6 +315,8 @@ def parse_pdf(file_path: str) -> Generator[dict, None, None]:
         logger.info(f"Scanned PDF: using the text read from its {len(scanned_text)} page images: {file_path}")
         yield from scanned_text
         return
+    from backend.scan_reader import unreadable_page_texts
+    read_by_vision = unreadable_page_texts(file_path)  # pages with an unreadable font, read from their picture
 
     with pymupdf.open(file_path) as doc:
         if doc.needs_pass:
@@ -307,11 +327,14 @@ def parse_pdf(file_path: str) -> Generator[dict, None, None]:
         labels_printed = _labels_are_printed(doc, lines_of)
         for page_num in range(total_pages):
             page = doc[page_num]
-            # Try block extraction with header/footer removal first
-            text = _clean_page_blocks(page, lines_of, labels_printed)
-            if (not text.strip() and not lines_of(page_num)  # not a page that held only its header and number
-                    and not _glyph_coded_fonts(page.get_text("dict", flags=pymupdf.TEXTFLAGS_BLOCKS).get("blocks", []))):
-                text = _extract_page_text(page)
+            if page_num + 1 in read_by_vision:
+                text = read_by_vision[page_num + 1]
+            else:
+                # Try block extraction with header/footer removal first
+                text = _clean_page_blocks(page, lines_of, labels_printed)
+                if (not text.strip() and not lines_of(page_num)  # not a page that held only its header and number
+                        and not _glyph_coded_fonts(page.get_text("dict", flags=pymupdf.TEXTFLAGS_BLOCKS).get("blocks", []))):
+                    text = _extract_page_text(page)
             text = _clean_text(text)
             char_count = len(text.strip())
             logger.info(f"  Page {page_num + 1}: extracted {char_count} chars")

@@ -2291,6 +2291,14 @@ p.reader-page-target { background: rgba(124, 58, 237, 0.08); border-radius: 6px;
 .lang-check:has(input:checked) { border-color: var(--border-focus); }
 .lang-modal-note { color: var(--text-secondary); font-size: 0.88rem; margin: 0 0 8px; }
 .lang-modal-hint { font-size: 0.8rem; color: var(--text-muted); }
+.voice-health-banner { display: flex; align-items: center; flex-wrap: wrap; gap: 10px 14px; margin-bottom: 16px;
+  padding: 12px 18px; background: rgba(244,63,94,0.12); border: 1.5px solid rgba(244,63,94,0.6); border-radius: 12px;
+  font-size: 0.88rem; color: var(--text-primary); line-height: 1.45; }
+.voice-health-banner[hidden] { display: none; }
+.voice-health-icon { font-size: 1.35rem; }
+.voice-health-text { flex: 1; min-width: 220px; }
+.voice-health-text strong { margin-right: 4px; }
+.voice-health-actions { display: flex; gap: 6px; }
 .file-lang-warning { margin-top: 6px; font-size: 0.8rem; line-height: 1.45; color: var(--amber); }
 .file-lang-warning[hidden] { display: none; }
 [data-theme="light"] .file-lang-warning { color: #b45309; }  /* amber readable on white */

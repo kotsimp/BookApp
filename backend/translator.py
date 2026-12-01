@@ -710,6 +710,9 @@ async def translate_document(
     if target_lang.lower() in ("greek", "el"):
         from backend.typography import format_greek_typography
         output_text = format_greek_typography(output_text)
+    else:  # French spacing, Russian quotation marks; any other language as it is
+        from backend.typography import format_target_typography
+        output_text = format_target_typography(output_text, target_lang)
 
     Path(output_path).parent.mkdir(parents=True, exist_ok=True)
     with open(output_path, "w", encoding="utf-8") as f:

@@ -787,3 +787,89 @@ def format_greek_typography(
         res = format_greek_punctuation(res)
 
     return res
+
+
+# ---------------------------------------------------------------------------
+# French and Russian: the conventions a translation into them must follow, where they are mechanical (the prompts ask
+# for all of them; these make sure of the ones that never need judgement)
+# ---------------------------------------------------------------------------
+
+_NBSP = " "  # every font has it (U+202F, the narrow one, is missing from some)
+_SPACES = "[ \t  ]"
+# a no-break space before ; : ! ? after a word, a number or a closing mark, when the mark ends a clause (followed by a
+# space, the line's end or a closing mark): never inside 10:30, http://, a=b;c or (!)
+_FR_HIGH_PUNCT_RE = re.compile(rf"(?<=[\w»)\]’'\"…%.]){_SPACES}*([;:!?]+)(?=$|[\s»)\]\"'’,.…])", re.M)
+_FR_OPEN_GUILLEMET_RE = re.compile(rf"«{_SPACES}*(?=[^\s»])")
+_FR_CLOSE_GUILLEMET_RE = re.compile(rf"(?<=[^\s«]){_SPACES}*»")
+
+
+def format_french_typography(text: str) -> str:
+    """French book spacing: a no-break space before ; : ! ? and inside « » ("Vraiment ?", « Oui »), so that a line
+    never begins with the mark. Idempotent; leaves times, addresses, code and emoticons as they are."""
+    if not text:
+        return text
+
+    def _mark(m: re.Match) -> str:
+        nxt = text[m.end():m.end() + 1]
+        if m.group(1).startswith(":") and nxt in (")", "("):  # :) is no colon
+            return m.group(0)
+        return _NBSP + m.group(1)
+
+    text = _FR_HIGH_PUNCT_RE.sub(_mark, text)
+    text = _FR_OPEN_GUILLEMET_RE.sub("«" + _NBSP, text)
+    return _FR_CLOSE_GUILLEMET_RE.sub(_NBSP + "»", text)
+
+
+def _russian_quotes_line(line: str) -> str:
+    if not line or any(c in line for c in "«»„"):  # already in Russian style (or mixed): as it is
+        return line
+    if "“" in line or "”" in line:
+        if '"' in line:
+            return line
+        out, depth = [], 0
+        for ch in line:
+            if ch == "“":
+                depth += 1
+                if depth > 2:
+                    return line
+                out.append("«" if depth == 1 else "„")
+            elif ch == "”":
+                if depth == 0:
+                    return line
+                out.append("»" if depth == 1 else "“")
+                depth -= 1
+            else:
+                out.append(ch)
+        return "".join(out) if depth == 0 else line
+    if line.count('"') < 2 or line.count('"') % 2:
+        return line
+    parts = line.split('"')  # outside, inside, outside, ...
+    for i in range(1, len(parts), 2):
+        inside, before, after = parts[i], parts[i - 1], parts[i + 1]
+        if not inside or inside[0].isspace() or inside[-1].isspace():
+            return line
+        if before and not (before[-1].isspace() or before[-1] in "([—–-:/"):
+            return line
+        if after and after[0].isalnum():
+            return line
+    return "".join(f"«{p}»" if i % 2 else p for i, p in enumerate(parts))
+
+
+def format_russian_quotes(text: str) -> str:
+    """Russian quotation marks: «ёлочки», „лапки“ inside them, in place of "…" and “…” where a line pairs them
+    unambiguously (anything else is left as it is)."""
+    if not text:
+        return text
+    return "\n".join(_russian_quotes_line(line) for line in text.split("\n"))
+
+
+def format_target_typography(text: str, target_lang: str) -> str:
+    """The mechanical typography of a translation into French or Russian; any other language as it is (Greek has
+    format_greek_typography)."""
+    from backend import languages
+    key = languages.normalize(target_lang)
+    if key == "french":
+        return format_french_typography(text)
+    if key == "russian":
+        return format_russian_quotes(text)
+    return text

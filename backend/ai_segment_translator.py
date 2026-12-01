@@ -103,7 +103,7 @@ async def translate_segments_with_gemini(
 
     greek = is_greek(target_lang)
     from backend import languages as _languages
-    from backend.ai_polisher import set_language_pair
+    from backend.ai_polisher import copied_segment, retranslate_lines, set_language_pair
     new_pair = _languages.involves_new(source_lang, target_lang)  # French, German, ... on either side
     if new_pair:
         set_language_pair(source_lang, target_lang)
@@ -132,6 +132,7 @@ async def translate_segments_with_gemini(
         sem = asyncio.Semaphore(3)
         done = 0
         quota_hit = False
+        copied: set = set()  # segments the AI left in the original language (new languages)
         # batch over the non-empty segments only; _batches returns positions in `todo`
         batches = [[todo[k] for k in b] for b in _batches([segments[i] for i in todo], max_batch_chars)]
 
@@ -177,6 +178,11 @@ async def translate_segments_with_gemini(
             for k, i in enumerate(ids, start=1):
                 if k in got:
                     results[i] = got[k]
+                    # a heading left as it was (new languages): asked again below, once the batches are done
+                    if new_pair and copied_segment(got[k], segments[i]):
+                        copied.add(i)
+                    else:
+                        copied.discard(i)
 
         async def _run(ids):
             nonlocal done
@@ -188,6 +194,15 @@ async def translate_segments_with_gemini(
 
         from backend.async_utils import gather_or_cancel
         await gather_or_cancel(_run(b) for b in batches)
+
+        # short segments the AI left in the original language (a heading, a caption): one small request translates
+        # them again; one it keeps on purpose (a title, a name) stays
+        again = [i for i in sorted(copied) if (results[i] or "").strip()]
+        if again and not quota_hit:
+            fixed = await retranslate_lines([segments[i] for i in again], api_key, source_lang, target_lang,
+                                            session=session)
+            for n, new in fixed.items():
+                results[again[n]] = new
 
     fallbacks = [i for i in todo if not (results[i] or "").strip()]
     if fallbacks:

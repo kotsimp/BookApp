@@ -156,10 +156,14 @@ async def lifespan(_app: FastAPI):
     from backend.queue_manager import restore_queue
     restore_queue()
     monitor_task = asyncio.create_task(_quota_auto_resume_monitor())
+    from backend import voice_health
+    voice_task = asyncio.create_task(voice_health.monitor()) if voice_health.monitoring_enabled() else None
     try:
         yield
     finally:
         monitor_task.cancel()
+        if voice_task:
+            voice_task.cancel()
 
 
 app = FastAPI(
@@ -482,6 +486,26 @@ def _get_file_type(filename: str) -> Optional[str]:
 @app.get("/api/health")
 async def health():
     return {"status": "ok", "message": "DocTranslate is running"}
+
+
+def _voice_health_answer(st: dict) -> dict:
+    # the banner: for the administrators (everyone, without user accounts) while the voices do not answer
+    admin = not auth.is_enabled() or (current_user() or {}).get("role") == "admin"
+    return {**st, "alert": bool(admin and st.get("ok") is False)}
+
+
+@app.get("/api/voices/health")
+async def voices_health():
+    """Whether Microsoft's neural voices answered the last check (backend/voice_health.py)."""
+    from backend import voice_health
+    return _voice_health_answer(await asyncio.to_thread(voice_health.status))
+
+
+@app.post("/api/voices/health/check")
+async def voices_health_check():
+    """Checks the voices now (administrators, with user accounts)."""
+    from backend import voice_health
+    return _voice_health_answer(await voice_health.check_voices())
 
 
 def _language_sample(file_path: str, file_type: str, size: int) -> str:
@@ -901,6 +925,9 @@ def _estimate_requests(job, ai_polish: bool, max_quality: bool, layout_mode: str
             lengths = [(n, c) for n, c in lengths if c > 0]
         else:
             lengths = _page_lengths(job)
+            if ai_polish and has_key and ft == "pdf":  # pages with an unreadable font: read from their picture first
+                from backend.scan_reader import unreadable_pages_to_read
+                requests["read"] = len(unreadable_pages_to_read(job.file_path, "pdf", sample))
         chosen = [(n, c) for n, c in lengths if lo <= n <= hi] if sample else lengths
         pages = len(chosen)
         if ai_polish and has_key:
@@ -990,6 +1017,27 @@ async def _read_scanned_book(job_id: str, file_path: str, api_key: str, page_ran
                done_pages=0)  # the time left follows the pages read, not an earlier run's count
     await read_scanned_text(file_path, api_key, progress=_prog, cancelled=lambda: is_job_cancelled(job_id),
                             page_range=page_range)
+
+
+async def _read_unreadable_font_pages(job_id: str, file_path: str, api_key: str, page_range=None) -> None:
+    """A digital PDF with pages whose text is in a font without its character map (glyph numbers, left out by the
+    parser): Gemini Vision reads those pages from their picture first, when the work uses AI. Never stops the job: a
+    page that cannot be read keeps its readable text, as before."""
+    from backend.scan_reader import read_unreadable_pages, unreadable_pages_to_read
+    if not api_key or not await asyncio.to_thread(unreadable_pages_to_read, file_path, "pdf", page_range):
+        return
+
+    def _prog(done: int, total: int) -> None:
+        update_job(job_id, current_step=f"📖 Ανάγνωση σελίδων με μη αναγνώσιμη γραμματοσειρά (Gemini Vision): "
+                                        f"σελίδα {done} από {total}...")
+
+    try:
+        await read_unreadable_pages(file_path, api_key, progress=_prog, cancelled=lambda: is_job_cancelled(job_id),
+                                    page_range=page_range)
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:
+        logger.warning(f"[{job_id}] Pages with an unreadable font not read: {e}")
 
 
 def _revision_time_left(elapsed: float, done: int, total: int, start_done: int = 0) -> str:
@@ -1113,6 +1161,11 @@ async def _run_translation(job_id, file_path, file_type, source_lang, target_lan
         # A scanned book: Gemini Vision reads the text of its page images first, then it is translated as text
         if read_scanned and not is_comic_flow:
             await _read_scanned_book(job_id, file_path, resolved_key, page_range)
+            if is_job_cancelled(job_id):
+                return
+        elif file_type == "pdf" and not is_comic_flow and ai_polish and resolved_key:
+            # pages whose text is in an unreadable font: read from their picture (AI translations only)
+            await _read_unreadable_font_pages(job_id, file_path, resolved_key, page_range)
             if is_job_cancelled(job_id):
                 return
 
@@ -1518,6 +1571,12 @@ async def _run_audiobook(
                 # a scanned book: Gemini Vision reads the text of its page images first
                 from backend.gemini_key_pool import resolve_gemini_api_key
                 await _read_scanned_book(job_id, file_path, resolve_gemini_api_key(api_key))
+                if is_job_cancelled(job_id):
+                    return
+            elif (file_type or "").lower() == "pdf" and ai_polish:
+                # pages whose text is in an unreadable font: read from their picture (AI audiobooks only)
+                from backend.gemini_key_pool import resolve_gemini_api_key
+                await _read_unreadable_font_pages(job_id, file_path, resolve_gemini_api_key(api_key))
                 if is_job_cancelled(job_id):
                     return
         await generate_audiobook(

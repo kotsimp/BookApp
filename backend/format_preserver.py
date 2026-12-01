@@ -37,6 +37,9 @@ def _postprocess_translated_fragment(
     if lang in ("greek", "el"):
         from backend.typography import format_greek_typography
         out = format_greek_typography(out, enable_dialogue_dashes=False)
+    else:  # French spacing, Russian quotation marks; any other language as it is
+        from backend.typography import format_target_typography
+        out = format_target_typography(out, lang)
     return out
 
 
