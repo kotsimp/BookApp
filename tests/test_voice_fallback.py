@@ -248,6 +248,8 @@ class TestCutAudio(unittest.TestCase):
             events.append(message(aiohttp.WSMsgType.TEXT, "X-RequestId:1\r\nPath:turn.end\r\n\r\n{}"))
 
         class Socket:
+            close_code = None  # edge-tts 7.4+ reads it when a stream ends without turn.end
+
             async def __aenter__(self):
                 return self
 

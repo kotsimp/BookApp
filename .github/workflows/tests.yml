@@ -68,6 +68,7 @@ jobs:
           set -o pipefail
           docker run --rm -e BOOKAPP_VOICE_CHECK=0 -e BOOKAPP_TEST_TAIL=150 \
             -v "$PWD/tests:/app/tests:ro" -v "$PWD/run_all_tests.py:/app/run_all_tests.py:ro" \
+            -v "$PWD/eval:/app/eval:ro" \
             bookapp:ci python run_all_tests.py 2>&1 | tee suite.txt
       - name: Failed suites (annotations on the run's page)
         if: failure() && steps.suite.outcome == 'failure'

@@ -17,6 +17,7 @@ import json
 import os
 import random
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -411,10 +412,13 @@ def js_slice(start: str, end: str) -> str:
 
 
 def node(script: str) -> str:
+    exe = shutil.which("node")
+    if not exe:  # as the other suites' page tests (the app's Docker image has no Node.js)
+        raise unittest.SkipTest("Node.js not available in PATH")
     with tempfile.TemporaryDirectory() as td:
         f = Path(td) / "case.js"
         f.write_text(script, encoding="utf-8")
-        res = subprocess.run(["node", str(f)], capture_output=True, text=True, encoding="utf-8", timeout=30)
+        res = subprocess.run([exe, str(f)], capture_output=True, text=True, encoding="utf-8", timeout=30)
     if res.returncode:
         raise AssertionError(res.stderr)
     return res.stdout

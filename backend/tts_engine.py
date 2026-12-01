@@ -1073,6 +1073,11 @@ def _not_narrated(silent: list, total: int) -> str:
             "returned no complete audio. The finished parts are kept: press Resume in a few minutes.")
 
 
+# edge-tts 7.4 and later notice a stream cut short themselves and raise their own IncompleteAudio (7.3 kept the partial
+# audio without a word: the check in _synthesize). Either way it is this app's IncompleteAudio: the part is asked again.
+_LIBRARY_INCOMPLETE = getattr(edge_tts.exceptions, "IncompleteAudio", ())
+
+
 class IncompleteAudio(RuntimeError):
     """The service closed the stream before the end of the text."""
 
@@ -1151,7 +1156,10 @@ async def _synthesize(text: str, voice: str, path: str, prosody: dict, timeout: 
     staged = Path(f"{path}.part")
     communicate = edge_tts.Communicate(text, voice, **prosody)
     try:
-        await asyncio.wait_for(communicate.save(str(staged)), timeout=timeout or 90.0 + 0.3 * len(text))
+        try:
+            await asyncio.wait_for(communicate.save(str(staged)), timeout=timeout or 90.0 + 0.3 * len(text))
+        except _LIBRARY_INCOMPLETE as e:  # edge-tts 7.4+: the stream was cut short
+            raise IncompleteAudio(str(e)[:200]) from e
         if not _has_bytes(staged):
             raise NoAudioReceived("No audio was received.")
         size = staged.stat().st_size
