@@ -91,21 +91,11 @@ class TestGeminiKeyPool(unittest.TestCase):
         deduped = GeminiKeyPool.set_keys([" KeyA ", "KeyB", "KeyA", "  ", "KeyC"])
         self.assertEqual(deduped, ["KeyA", "KeyB", "KeyC"])
 
-    def test_03_add_and_remove_key(self):
+    def test_03_saving_the_list_adds_and_removes_keys(self):
         GeminiKeyPool.set_keys(["Key1", "Key2"])
-        GeminiKeyPool.add_key("Key3")
-        self.assertEqual(GeminiKeyPool.get_keys(), ["Key1", "Key2", "Key3"])
-
-        # Cannot add duplicate
-        GeminiKeyPool.add_key("Key2")
-        self.assertEqual(GeminiKeyPool.get_keys(), ["Key1", "Key2", "Key3"])
-
-        # Remove by index
-        GeminiKeyPool.remove_key(1)  # Remove Key2
-        self.assertEqual(GeminiKeyPool.get_keys(), ["Key1", "Key3"])
-
-        # Remove by value
-        GeminiKeyPool.remove_key("Key1")
+        GeminiKeyPool.set_keys(["Key1", "Key2", "Key3", "Key2"])  # the 🔑 window saves the whole list
+        self.assertEqual(GeminiKeyPool.get_keys(), ["Key1", "Key2", "Key3"], "a duplicate is dropped")
+        GeminiKeyPool.set_keys(["Key3"])
         self.assertEqual(GeminiKeyPool.get_keys(), ["Key3"])
 
     def test_04_quota_exhaustion_rotation_and_failover(self):

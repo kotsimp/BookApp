@@ -547,32 +547,6 @@ class GeminiKeyPool:
             return cleaned_keys
 
     @staticmethod
-    def add_key(key: str) -> List[str]:
-        """Appends a new key to the pool if slot is available."""
-        with _pool_lock:
-            keys = GeminiKeyPool.get_keys()
-            k = (key or "").strip()
-            if not k or k in keys:
-                return keys
-            if len(keys) >= MAX_KEYS:
-                raise ValueError(f"Maximum limit of {MAX_KEYS} Gemini API keys reached.")
-            keys.append(k)
-            return GeminiKeyPool.set_keys(keys)
-
-    @staticmethod
-    def remove_key(index_or_key: Any) -> List[str]:
-        """Removes a key by index (0-based) or by exact key value."""
-        with _pool_lock:
-            keys = GeminiKeyPool.get_keys()
-            if isinstance(index_or_key, int):
-                if 0 <= index_or_key < len(keys):
-                    keys.pop(index_or_key)
-            elif isinstance(index_or_key, str):
-                cleaned = index_or_key.strip()
-                keys = [k for k in keys if k != cleaned]
-            return GeminiKeyPool.set_keys(keys)
-
-    @staticmethod
     def next_key(exclude_keys: Optional[Set[str]] = None) -> Optional[str]:
         """
         The next usable key in turn. Requests are spread over the pool, so every key's per-minute pace and per-model

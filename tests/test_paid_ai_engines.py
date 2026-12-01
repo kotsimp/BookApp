@@ -342,11 +342,54 @@ class TestPerUser(Base):
         with acting_for_keys(anna):
             GeminiKeyPool.set_keys([K_GEMINI])
             GeminiKeyPool.mark_key_exhausted(K_GEMINI, 3600)  # her Gemini day is used up
-        self.assertTrue(qm._owner_out_of_quota(anna))
+        self.assertTrue(qm._owner_out_of_quota(anna, "gemini"))
+        self.assertTrue(qm._owner_out_of_quota(anna, "anthropic"), "queued for Claude, but Claude is not picked")
         with acting_for_keys(anna):
             self.pick("anthropic", anthropic=K_CLAUDE)
-        self.assertFalse(qm._owner_out_of_quota(anna), "a paid engine has no daily allowance to wait for")
-        self.assertTrue(qm._owner_has_quota(anna))
+        self.assertFalse(qm._owner_out_of_quota(anna, "anthropic"), "a paid engine has no daily allowance to wait for")
+        self.assertTrue(qm._owner_has_quota(anna, "anthropic"))
+        self.assertTrue(qm._owner_out_of_quota(anna, "gemini"), "queued for Gemini: waits for Gemini, never charged")
+        self.assertFalse(qm._owner_has_quota(anna, "gemini"))
+        self.assertTrue(qm._owner_out_of_quota(anna, "openai"), "queued for OpenAI, Claude picked since: Gemini")
+
+    def test_a_queued_document_keeps_the_engine_it_was_queued_for(self):
+        """Picking a paid engine never charges for what was queued before it; switching back stops the charges."""
+        from backend import main
+        self.accounts_on()
+        anna, = self.users("anna")
+        seen = []
+
+        async def fake_translation(job_id, *args, **kwargs):
+            seen.append((ai_engines.chosen_paid_engine(), resolve_gemini_api_key()))
+            job_manager.update_job(job_id, status="done")
+
+        def queue(name):
+            with acting_for_keys(anna):
+                job = job_manager.create_job(name, name, "docx", owner=anna)  # never read: the translation is faked
+                self.jobs.append(job.job_id)
+                item = qm.add_to_queue(job.job_id, "english", "greek")
+            qm._queue_items.remove(item)  # run here, not by the queue processor
+            return item
+
+        def start(item):
+            seen.clear()
+            with mock.patch.object(main, "_run_translation", fake_translation):
+                run(main._execute_queue_item(item))
+            return seen[0]
+
+        with acting_for_keys(anna):
+            GeminiKeyPool.set_keys([K_GEMINI])
+        before = queue("queued_for_gemini.docx")
+        with acting_for_keys(anna):
+            self.pick("anthropic", anthropic=K_CLAUDE)
+        after = queue("queued_for_claude.docx")
+        self.assertEqual((before.engine, after.engine), ("gemini", "anthropic"))
+        self.assertEqual(start(before), (None, K_GEMINI), "queued for Gemini, Claude picked since: Gemini, free")
+        self.assertEqual(start(after), ("anthropic", "@engine:anthropic"), "queued for Claude, still picked")
+        with acting_for_keys(anna):
+            self.pick("gemini")
+        self.assertEqual(start(after), (None, K_GEMINI), "back to Gemini: what is still queued stops charging")
+        self.assertFalse(ai_engines._GEMINI_ONLY.get(), "nothing leaks out of the queued document's task")
 
 
 # ===========================================================================
@@ -750,6 +793,41 @@ class TestRealCost(Base):
             run(ai_engines.generate("openai", SYSTEM, "The keeper climbed the stairs. " * 20))
         self.assertAlmostEqual(usage["paid"]["openai"]["cost_usd"], (1_000 * 0.10 + 800 * 0.50) / 1e6, places=8)
         self.assertIsNotNone(ai_engines.measurement("openai", "gpt-6-luna"))
+
+    def test_a_refusal_fallback_model_is_priced_at_its_own_price(self):
+        """Opus 5.5 / Sonnet 5.5 may be answered by a fallback model: billed, counted and measured at that model's
+        price, though it is never offered."""
+        self.pick("anthropic", anthropic=K_CLAUDE)
+        FakeClaude.answer = staticmethod(lambda p: claude_msg(text=GREEK_PAGE, model="claude-opus-4-8",
+                                                              inp=1_000, out=500))
+        answer = run(ai_engines.generate("anthropic", SYSTEM, TEXT))
+        self.assertAlmostEqual(answer.extra["cost_usd"], (1_000 * 5.00 + 500 * 25.00) / 1e6, places=8,
+                               msg="not at Opus 5.5's $4 / $20")
+        self.assertAlmostEqual(ai_engines.paid_usage_today()["anthropic"]["cost_usd"], answer.extra["cost_usd"],
+                               places=8)
+        self.assertIsNotNone(ai_engines.measurement("anthropic", "claude-opus-4-8"), "measured as the model that answered")
+        self.assertIsNone(ai_engines.measurement("anthropic", "claude-opus-5-5"))
+        self.assertIsNone(ai_engines.model_info("anthropic", "claude-opus-4-8"), "never offered")
+        with self.assertRaises(ValueError):
+            ai_engines.set_config(None, None, {"anthropic": "claude-opus-4-8"})
+        self.assertEqual(ai_engines.known_model("anthropic", "claude-sonnet-5"), "claude-sonnet-5",
+                         "not taken for Sonnet 5.5")
+
+    def test_the_limiter_belongs_to_its_event_loop(self):
+        """Four requests at a time per engine, per event loop: a later loop never gets a dead loop's limiter."""
+        async def limiters():
+            return ai_engines._semaphore("anthropic"), ai_engines._semaphore("anthropic"), ai_engines._semaphore("openai")
+
+        import gc
+        gc.collect()
+        alive = len(ai_engines._SEMAPHORES)  # a running loop's, such as the test server's
+        first, again, other = run(limiters())
+        self.assertIs(first, again)
+        self.assertIsNot(first, other, "each engine its own")
+        self.assertIsNot(run(limiters())[0], first, "a new loop, a new limiter")
+        del first, again, other
+        gc.collect()
+        self.assertEqual(len(ai_engines._SEMAPHORES), alive, "closed loops are forgotten with their limiters")
 
     def test_the_cost_test(self):
         self.assertFalse(run(ai_engines.cost_test("anthropic"))["ok"], "no key: nothing sent")

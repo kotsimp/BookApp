@@ -3153,6 +3153,12 @@ async def _execute_queue_item(q_item):
     if auth.is_enabled():
         from backend.queue_manager import item_key_owner
         set_key_owner(item_key_owner(q_item))  # the own Gemini keys of who queued it (usually the owner)
+    # A paid engine (Claude, OpenAI) only when it was picked as the document was queued and is still picked now: a
+    # backlog queued for Gemini, or waiting for Gemini's renewal, is never charged because the user later picked one,
+    # and switching back to Gemini stops the charges for what is still queued
+    from backend import ai_engines
+    ai_engines.set_gemini_only(False)
+    ai_engines.set_gemini_only((getattr(q_item, "engine", "") or ai_engines.GEMINI) != ai_engines.chosen_paid_engine())
 
     out_dir = _job_output_dir(q_item.job_id)
     stem = Path(job.file_name).stem

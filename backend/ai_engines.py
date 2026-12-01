@@ -16,9 +16,11 @@ openai_engine.py), and the page only ever sees it masked.
 """
 
 import asyncio
+import contextvars
 import logging
 import threading
 import time
+import weakref
 from dataclasses import dataclass, field
 from typing import Any, Dict, Optional
 
@@ -40,6 +42,14 @@ ENGINES: Dict[str, Dict[str, Any]] = {
         "package": "anthropic",
         "default_model": "claude-opus-5-5",
         "key_prefix": "sk-ant-",
+        # Not offered, but a server-side refusal fallback may answer with one of them: priced at its own price
+        "price_only": [
+            {"id": "claude-opus-5", "label": "Claude Opus 5", "in": 5.00, "out": 25.00, "cached": 0.50, "write": 6.25},
+            {"id": "claude-opus-4-8", "label": "Claude Opus 4.8", "in": 5.00, "out": 25.00, "cached": 0.50,
+             "write": 6.25},
+            {"id": "claude-sonnet-5", "label": "Claude Sonnet 5", "in": 2.00, "out": 10.00, "cached": 0.20,
+             "write": 2.50},
+        ],
         "keys_url": "https://console.anthropic.com/settings/keys",
         "pricing_url": "https://platform.claude.com/docs/en/about-claude/pricing",
         "models": [
@@ -73,9 +83,14 @@ ENGINES: Dict[str, Dict[str, Any]] = {
     },
 }
 
-# At most this many requests of one engine at the same time (the companies' per-minute limits; retries follow them)
+# At most this many requests of one engine at the same time (the companies' per-minute limits; retries follow them),
+# per event loop: a semaphore belongs to the loop it first waited in, and a later loop can reuse a closed one's id
 _CONCURRENCY = 4
-_SEMAPHORES: Dict[tuple, asyncio.Semaphore] = {}
+_SEMAPHORES: "weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, Dict[str, asyncio.Semaphore]]" = \
+    weakref.WeakKeyDictionary()
+
+# Work that must use Gemini whatever engine is picked (a queued document queued for Gemini): see set_gemini_only
+_GEMINI_ONLY: contextvars.ContextVar[bool] = contextvars.ContextVar("ai_engine_gemini_only", default=False)
 
 
 class PaidEngineError(PermissionError):
@@ -116,11 +131,18 @@ def model_info(engine: str, model: str) -> Optional[Dict[str, Any]]:
     return None
 
 
+def _price_info(engine: str, model: str) -> Optional[Dict[str, Any]]:
+    """The prices of a model: one offered, or one a refusal fallback may answer with."""
+    e = ENGINES.get(engine, {})
+    return next((m for m in (*e.get("models", []), *e.get("price_only", [])) if m["id"] == model), None)
+
+
 def known_model(engine: str, name: Optional[str]) -> Optional[str]:
-    """The catalogue model an answer names: its id, or the id a dated snapshot starts with ('gpt-6-luna-2026-…')."""
+    """The priced model an answer names: its id, or the id a dated snapshot starts with ('gpt-6-luna-2026-…')."""
     if not name:
         return None
-    ids = sorted((m["id"] for m in ENGINES.get(engine, {}).get("models", [])), key=len, reverse=True)
+    e = ENGINES.get(engine, {})
+    ids = sorted((m["id"] for m in (*e.get("models", []), *e.get("price_only", []))), key=len, reverse=True)
     return next((i for i in ids if name == i or name.startswith(i + "-")), None)
 
 
@@ -217,8 +239,15 @@ def get_config(owner: Any = "current") -> Dict[str, Any]:
     return cfg
 
 
+def set_gemini_only(on: bool) -> None:
+    """For the work of the current task: Gemini whatever engine is picked (on), or the picked engine (off)."""
+    _GEMINI_ONLY.set(bool(on))
+
+
 def chosen_paid_engine() -> Optional[str]:
     """The paid engine the current work uses, or None (Gemini, or the free engines)."""
+    if _GEMINI_ONLY.get():
+        return None
     try:
         engine = get_config()["engine"]
     except Exception as e:  # the settings cannot be read: never charge anyone by accident
@@ -315,7 +344,7 @@ def public_config() -> Dict[str, Any]:
 
 def _prices(engine: str, model: str, input_tokens: int = 0) -> Dict[str, float]:
     """The prices one request pays: the long-prompt tier when its input is above the model's threshold."""
-    info = model_info(engine, model) or model_info(engine, ENGINES[engine]["default_model"])
+    info = _price_info(engine, model) or model_info(engine, ENGINES[engine]["default_model"])
     long = info.get("long")
     if long and input_tokens > long["above"]:
         return {k: long.get(k, info.get(k, info["in"])) for k in ("in", "out", "cached", "write")}
@@ -549,11 +578,10 @@ def per_100_pages(engine: str, model: str) -> Dict[str, Any]:
 # ---------------------------------------------------------------------------
 
 def _semaphore(engine: str) -> asyncio.Semaphore:
-    loop = asyncio.get_running_loop()
-    sem = _SEMAPHORES.get((engine, id(loop)))
-    if sem is None:
-        sem = _SEMAPHORES[(engine, id(loop))] = asyncio.Semaphore(_CONCURRENCY)
-    return sem
+    per_loop = _SEMAPHORES.setdefault(asyncio.get_running_loop(), {})
+    if engine not in per_loop:
+        per_loop[engine] = asyncio.Semaphore(_CONCURRENCY)
+    return per_loop[engine]
 
 
 def _module(engine: str):

@@ -50,6 +50,9 @@ class QueueItem:
     error: Optional[str] = None
     quota_behavior: str = "wait"  # 'wait' or 'fallback'
     queued_by: str = ""  # user accounts: who queued it; their own Gemini keys translate it
+    # The AI engine picked when it was queued: 'gemini', or a paid one ('anthropic', 'openai'). It runs on a paid
+    # engine only when that engine is still picked as it starts (ai_engines.gemini_only), never by surprise.
+    engine: str = "gemini"
 
 
 _queue_items: List[QueueItem] = []
@@ -82,25 +85,38 @@ def item_key_owner(item: "QueueItem") -> str:
     return job_owner(item.job_id) or ""
 
 
-def _owner_has_quota(owner: str) -> bool:
-    """The user has own keys and their quota is not used up (a picked paid engine has no daily allowance)."""
+def _item_engine(item: "QueueItem") -> str:
+    from backend import ai_engines
+    return getattr(item, "engine", "") or ai_engines.GEMINI
+
+
+def _runs_on_paid_engine(engine: str) -> bool:
+    """A document queued for this engine runs on a paid one: it was picked then and is still picked (the owner's
+    context is set by the caller)."""
+    from backend import ai_engines
+    chosen = ai_engines.chosen_paid_engine()
+    return bool(chosen) and chosen == engine
+
+
+def _owner_has_quota(owner: str, engine: str = "gemini") -> bool:
+    """The user has own keys and their quota is not used up, for a document queued for this engine (one that runs on
+    a paid engine has no daily allowance)."""
     from backend.ai_polisher import is_gemini_quota_exhausted
     from backend.gemini_key_pool import GeminiKeyPool
-    from backend import ai_engines
     with acting_for_keys(owner):
-        if ai_engines.chosen_paid_engine():
+        if _runs_on_paid_engine(engine):
             return True
         return bool(GeminiKeyPool.get_keys()) and not is_gemini_quota_exhausted()
 
 
-def _owner_out_of_quota(owner: str) -> bool:
-    """The user has own keys and their quota is used up (no keys: the free engines, nothing to wait for; a picked
-    paid engine: nothing to wait for either, its limits stop the work with a message)."""
+def _owner_out_of_quota(owner: str, engine: str = "gemini") -> bool:
+    """The user has own keys and their quota is used up, for a document queued for this engine (no keys: the free
+    engines, nothing to wait for; one that runs on a paid engine: nothing to wait for either, its limits stop the work
+    with a message). A document queued for Gemini waits for Gemini even when a paid engine was picked since."""
     from backend.ai_polisher import is_gemini_quota_exhausted
     from backend.gemini_key_pool import GeminiKeyPool
-    from backend import ai_engines
     with acting_for_keys(owner):
-        if ai_engines.chosen_paid_engine():
+        if _runs_on_paid_engine(engine):
             return False
         return bool(GeminiKeyPool.get_keys()) and is_gemini_quota_exhausted()
 
@@ -317,6 +333,12 @@ def get_queue_state() -> Dict[str, Any]:
     }
 
 
+def _picked_engine() -> str:
+    """The AI engine the user adding a document has picked: 'gemini' or a paid one."""
+    from backend import ai_engines
+    return ai_engines.chosen_paid_engine() or ai_engines.GEMINI
+
+
 def add_to_queue(
     job_id: str,
     source_lang: str = "english",
@@ -392,6 +414,7 @@ def add_to_queue(
             existing.status = "queued"
             existing.quota_behavior = quota_behavior or "wait"
             existing.queued_by = current_user_id() or existing.queued_by
+            existing.engine = _picked_engine()
             existing.error = None
             if is_mixed_queue():
                 _queue_auto_start = False
@@ -422,6 +445,7 @@ def add_to_queue(
         status="queued",
         quota_behavior=quota_behavior or "wait",
         queued_by=current_user_id(),
+        engine=_picked_engine(),
     )
     _queue_items.append(item)
     if is_mixed_queue():
@@ -562,7 +586,7 @@ async def _process_queue_loop(
             if not next_item:
                 break
             if (_per_user_keys() and (getattr(next_item, "quota_behavior", "wait") or "wait") == "wait"
-                    and _owner_out_of_quota(item_key_owner(next_item))):
+                    and _owner_out_of_quota(item_key_owner(next_item), _item_engine(next_item))):
                 _hold_for_quota(next_item, "")  # its user's quota is used up: no need to start it
                 save_queue()
                 continue
@@ -696,7 +720,7 @@ def resume_quota_waiting_items(
     if (_queue_paused and not _queue_paused_for_quota) or not any(_waits_for_quota(it) for it in _queue_items):
         return False
     now = time.time()
-    checked: Dict[str, bool] = {}
+    checked: Dict[tuple, bool] = {}
     resumed_any = False
     for item in _queue_items:
         if not _waits_for_quota(item):
@@ -706,11 +730,12 @@ def resume_quota_waiting_items(
             continue
         if owner is None and now - _owner_quota_paused_at.get(item_owner, 0.0) < QUOTA_RETRY_SECONDS:
             continue
-        if item_owner not in checked:
-            checked[item_owner] = _owner_has_quota(item_owner)
-            if not checked[item_owner]:
+        look = (item_owner, _item_engine(item))
+        if look not in checked:
+            checked[look] = _owner_has_quota(*look)
+            if not checked[look]:
                 _owner_quota_paused_at[item_owner] = now  # the next look in QUOTA_RETRY_SECONDS
-        if not checked[item_owner]:
+        if not checked[look]:
             continue
         item.status = "queued"
         item.error = None

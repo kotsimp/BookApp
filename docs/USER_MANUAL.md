@@ -231,6 +231,11 @@ how much the model "thinks" (billed as output too), so BookApp measures it inste
 * **Comics always use Gemini** (it marks where each balloon is on the page). With a paid engine picked, comics use your
   Gemini key, or the free engine for balloons with real text.
 * The free translation (Google, MyMemory) never switches to a paid engine.
+* **The batch queue keeps the engine each document was queued with.** Documents queued while Gemini was picked stay on
+  Gemini (and wait for its daily limit to renew) even if you pick Claude or OpenAI afterwards, so a queue you filled
+  earlier is never charged. A document queued with a paid engine runs on it only if that engine is still picked when
+  its turn comes: switching back to **✨ Gemini** also stops the charges for what is still waiting in the queue. To move
+  a queued document to the paid engine, add it to the queue again after picking the engine.
 * With user accounts, the engine, the keys and the model are **yours alone**, like the Gemini keys, and are deleted with
   the account. Nobody else sees them, not even masked.
 * If the company refuses the key, your account has no credit, or a spending or request limit is reached, the job stops
