@@ -133,13 +133,14 @@ If your administrator has switched on user accounts, BookApp first shows a sign-
 * **👤 your name** (top right) shows your role, your last sign-in and your Gemini use today, and lets you **change your password**. Changing it signs you out on your other devices.
 * **Forgot your password?** Ask an administrator to reset it; you get a new temporary password.
 * **5 wrong passwords** pause sign-in to that account for 15 minutes.
-* **Privacy between users:** you see only your own jobs in Session History, the batch queue and everywhere else. The Gemini API keys and the shared settings are managed by the administrators, so the 🔑 button is not shown to you.
+* **Privacy between users:** you see only your own jobs in Session History, the batch queue and everywhere else. The shared settings (such as the default of the final quality check) are managed by the administrators.
+* **Your own Gemini API keys:** add them under **🔑 Gemini API Key**, as described in [Gemini Multi-Key API Pool](#-gemini-multi-key-api-pool--auto-failover). They are yours alone: only you see them (masked), only your own jobs use them, and nobody else, not even an administrator, can see or use them. They are deleted with your account. Without keys of your own, your jobs use the free translation engines. When your keys reach their daily limit, only your jobs wait; other users' jobs go on with their own keys. **Gemini use today** in the 👤 menu and in the key window counts your keys only.
 
 ### 👥 Managing Users (Administrators)
 
 Administrators see the **👥 Χρήστες** button next to their name:
 * **Create a user:** type a username, choose *Χρήστης* or *Διαχειριστής* and press **➕ Δημιουργία**. Leave the password field empty to get a temporary password, shown once with a **📋 Αντιγραφή** button. Give it to the person; they choose their own at the first sign-in.
-* **⭐ Κάνε διαχειριστή:** the user gets exactly your rights (users, API keys, settings, all jobs). **⬇️ Αφαίρεση δικαιωμάτων διαχειριστή** turns an administrator back into a user.
+* **⭐ Κάνε διαχειριστή:** the user gets exactly your rights (users, settings, all jobs). Gemini API keys are not among them: every user, administrators too, has their own, and nobody sees another person's keys. **⬇️ Αφαίρεση δικαιωμάτων διαχειριστή** turns an administrator back into a user.
 * **🔑 Επαναφορά κωδικού:** a new temporary password; the user is signed out everywhere.
 * **⏸️ Απενεργοποίηση / ✅ Ενεργοποίηση:** blocks or restores sign-in; disabling signs the user out at once.
 * **🚪 Αποσύνδεση παντού:** ends all of the user's sessions (for example, a lost phone).
@@ -435,7 +436,8 @@ Under **AI Polish** you can tick **🏆 Μέγιστη ποιότητα**. After
 * **Free daily allowance, per model:** Google gives each free key a daily allowance for each Gemini model, and it can be small (for example 20 requests a day for `gemini-3.5-flash`). Every key from another Google account adds its own allowance. BookApp uses the best model on **all** your keys before it falls back to a weaker one: with 4 keys that is 80 requests of the best model a day instead of 20. Google AI Studio shows your current limits.
 * **All keys work together:** requests take the keys in turn (Slot 1, 2, 3, … then 1 again), so the batches that run at the same time use every key's per-minute pace and daily allowance. Every usable key therefore shows **🟢 Active**; none waits on standby.
 * **Instant Automatic Failover:** when a key or one of its models reaches its limit (HTTP 429), the request moves **at once** to another key that still has it, without pausing or losing progress.
-* **Keys stay on the server:** keys are stored only in the server configuration (`config/settings.json`) and shown masked in the page (e.g. `AIzaSy...4f2D`). The browser keeps no copy; keys saved in the browser by older versions are moved to the server once. Saving the window without typing a new key keeps your existing keys, so they're never accidentally wiped or duplicated when you switch tabs or refresh.
+* **With user accounts, the keys are yours alone:** every user has their own up to 8 keys. Only you see them, only your jobs use them (also the documents you put in the batch queue), and when they reach their limit only your jobs wait. A note in the window (👤) reminds you of this.
+* **Keys stay on the server:** keys are stored only on the server (`config/settings.json`; with user accounts, each user's in `data/auth.db`) and shown masked in the page (e.g. `AIzaSy...4f2D`). The browser keeps no copy; keys saved in the browser by older versions are moved to the server once. Saving the window without typing a new key keeps your existing keys, so they're never accidentally wiped or duplicated when you switch tabs or refresh.
 * **Auto-Resume on Save:** If a translation was waiting on quota, clicking **«💾 Save Pool»** with new keys immediately resumes the job automatically without requiring a manual resume click!
 * **Navbar Pool Status Indicator:**
   * `🟢 4/4 Keys`: All configured keys are active and available.
@@ -782,16 +784,19 @@ The **Session History** panel at the bottom of the page tracks all jobs (with us
 
 #### ❓ What do the "🔄 Refresh" and "🔑 Gemini API Key" buttons do?
 * **🔄 Refresh** (icon at the right end of the tab bar): Instantly refreshes page state, session history, and server settings.
-* **🔑 Gemini API Key:** Opens the Multi-Key Pool modal with individual slot status and auto-save capabilities. With user accounts only administrators see it.
+* **🔑 Gemini API Key:** Opens the Multi-Key Pool modal with individual slot status and auto-save capabilities. With user accounts everyone sees it, and it holds that user's own keys.
 
 #### ❓ Can I translate older Word (.doc) files?
 * Please open the file in Microsoft Word and save it as `.docx` before uploading.
 
 #### ❓ How much of my Gemini quota did a job use?
-When a translation, audiobook or Book Insights result finishes, a notification shows how many Gemini requests and tokens it used. The settings window (🔑 Gemini API Key) shows today's total.
+When a translation, audiobook or Book Insights result finishes, a notification shows how many Gemini requests and tokens it used. The settings window (🔑 Gemini API Key) shows today's total (with user accounts, your own).
 
 #### ❓ Where are my API keys stored?
-Only on the computer that runs BookApp. The page shows them masked (for example `AIzaSy...4f2D`), and your browser no longer keeps a copy. To replace a key, type the new one into its slot and save.
+Only on the computer that runs BookApp. The page shows them masked (for example `AIzaSy...4f2D`), and your browser no longer keeps a copy. To replace a key, type the new one into its slot and save. With user accounts, your keys are kept for your account only: other users, administrators included, never see or use them.
+
+#### ❓ Do other users use my Gemini keys?
+No. With user accounts every user adds their own keys, and only that user's jobs use them: translations, audiobooks, AI Polish, Book Insights and the documents that user puts in the batch queue. An administrator sees none of them, not even masked. If your keys reach their daily limit, only your jobs wait for the renewal.
 
 #### ❓ Can I use BookApp from my phone or another computer safely?
 Yes. On a server shared by several people, your administrator switches on **user accounts**: you sign in with your username and password (see [Signing In & Your Account](#-signing-in--your-account)). For a single person at home, your administrator can instead turn on **device pairing**. Then, in 🔑 Gemini API Key → 📱 Συσκευές, create a link and open it once on the new device; after that it just works, with no password. Devices you haven't paired are refused, and you can revoke a device at any time.
@@ -834,6 +839,7 @@ On an iPhone or iPad a file opened in the page covers BookApp; in the Home Scree
     - By default (`quota_behavior="wait"`), translation and audiobook generation **pause cleanly at disk checkpoint** (`.direct_ai_checkpoint.json` / `.comic_vision_checkpoint.json`) and **wait for quota reset**.
     - The system displays a live countdown timer in the UI.
     - **Automatic Resumption:** The background quota monitor automatically resumes paused jobs and queued batch items the second the cooldown expires or as soon as new working keys are saved in Settings!
+    - **With user accounts** the limit is per user: when your keys are used up, only your batch documents wait, and the queue goes on with the other users' documents. Yours continue by themselves when your limit renews, or at once when you save new keys.
     - It **NEVER automatically falls back** to plain Google Translate or unpolished text unless you deliberately choose the `fallback` option.
     - Graphic novels and comics also strictly respect this mode, pausing page-by-page rather than outputting unpolished or plain text.
 

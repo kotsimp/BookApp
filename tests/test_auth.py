@@ -3,7 +3,7 @@ test_auth.py - Optional user accounts with administrators (backend/auth.py, BOOK
 
 Covers: accounts off = nothing changes; first administrator via the one-time setup code (log/file) or the
 command line; scrypt hashes; password rules; 5-failure lockout; "keep me signed in" (60-day cookie that slides
-forward) vs browser session; temporary passwords that must be changed; admin-only endpoints; users see only their own
+forward) vs browser session; temporary passwords that must be changed; admin-only endpoints and own Gemini keys; users see only their own
 jobs (history, status, downloads, queue, clean-up) while admins see all with a filter; promote/demote/disable/reset/
 sign-out/delete with job transfer; the last active admin is protected; Secure cookie behind an HTTPS proxy; pairing
 off while accounts are on; the browser script (expired session -> login page, admin-only controls hidden).
@@ -98,7 +98,7 @@ def session_cookie(headers):
 def fresh_auth_store():
     """No accounts, sessions, audit entries, setup code or lockouts (tables emptied: Windows keeps files locked)."""
     with auth._db() as c:
-        for table in ("users", "sessions", "audit"):
+        for table in ("users", "sessions", "audit", "user_api_keys"):
             c.execute(f"DELETE FROM {table}")
     try:
         auth._setup_code_path().unlink()
@@ -446,41 +446,41 @@ class TestAuthHttp(AuthBase):
         st, _, _ = req("GET", "/api/jobs", cookie=cookie)
         self.assertEqual(st, 200)
 
-    def test_admin_only_endpoints_and_hidden_keys(self):
+    def test_admin_only_endpoints_and_own_keys(self):
         _, admin_cookie = self.make_admin()
         _, user_cookie = self.make_user("eleni")
         snapshot = load_settings()
         try:
-            from backend.gemini_key_pool import GeminiKeyPool
-            GeminiKeyPool.set_keys([FAKE_KEY])
+            from backend.gemini_key_pool import mask_api_key
+            st, _, js = req("POST", "/api/settings", cookie=admin_cookie, body={"gemini_api_keys": [FAKE_KEY]})
+            self.assertEqual(st, 200, js)
             for method, path, body in (("POST", "/api/settings", {"final_refinement_enabled": False}),
-                                       ("DELETE", "/api/settings/gemini_api_keys", None),
-                                       ("GET", "/api/gemini/pool", None),
-                                       ("POST", "/api/gemini/reset-quota", None),
                                        ("POST", "/api/admin/cleanup", {"max_age_hours": 48, "dry_run": True}),
                                        ("GET", "/api/pairing", None),
                                        ("GET", "/api/auth/users", None),
                                        ("GET", "/api/auth/audit", None)):
                 st, _, js = req(method, path, cookie=user_cookie, body=body)
                 self.assertEqual(st, 403, f"{method} {path} -> {st} {js}")
-            self.assertEqual(GeminiKeyPool.get_keys(), [FAKE_KEY])  # untouched
+            # the Gemini keys are everyone's own: a user's requests act on the user's keys only
+            for method, path in (("GET", "/api/gemini/pool"), ("POST", "/api/gemini/reset-quota"),
+                                 ("DELETE", "/api/settings/gemini_api_keys")):
+                st, _, js = req(method, path, cookie=user_cookie)
+                self.assertEqual(st, 200, f"{method} {path} -> {st} {js}")
             st, _, js = req("GET", "/api/settings", cookie=user_cookie)
             self.assertEqual(st, 200)
-            self.assertEqual((js["gemini_api_keys"], js["gemini_api_key"]), ([], ""))
-            self.assertTrue(js["has_gemini_key"])
-            self.assertTrue(all(s["masked_key"] == "" for s in js["pool"]["slots"]))
+            self.assertEqual((js["gemini_api_keys"], js["gemini_api_key"], js["has_gemini_key"]), ([], "", False))
+            self.assertEqual(js["pool"]["slots"], [])
             st, _, js = req("GET", "/api/gemini/status", cookie=user_cookie)
             self.assertEqual(st, 200)
             self.assertNotIn("AuthSuite", json.dumps(js))
+            self.assertNotIn(mask_api_key(FAKE_KEY), json.dumps(js))
             st, _, js = req("GET", "/api/settings", cookie=admin_cookie)
-            self.assertEqual(len(js["gemini_api_keys"]), 1)
+            self.assertEqual(js["gemini_api_keys"], [mask_api_key(FAKE_KEY)])  # the user's Clear All left it
             self.assertNotIn("AuthSuiteFakeKey", json.dumps(js))           # admins get the masked form only
             st, _, js = req("GET", "/api/auth/audit", cookie=admin_cookie)
             self.assertEqual(st, 200)
         finally:
             save_settings(snapshot)
-            from backend.gemini_key_pool import GeminiKeyPool
-            GeminiKeyPool.set_keys(snapshot.get("gemini_api_keys") or [])
 
     def test_users_see_only_their_own_jobs(self):
         admin, admin_cookie = self.make_admin()
@@ -680,7 +680,7 @@ function makeCtx() {
   return { ctx, toasts };
 }
 (async () => {
-  // a regular user: admin-only controls hidden, shared settings locked, API key window refused
+  // a regular user: admin-only controls hidden, shared settings locked, the own API keys window opens
   let { ctx, toasts } = makeCtx();
   await new Promise((r) => setImmediate(r));
   await ctx.initAuthUi();
@@ -688,8 +688,9 @@ function makeCtx() {
   assert.ok(!body.classList.contains('auth-admin'));
   assert.strictEqual(getEl('auth-user-label').textContent, 'maria');
   assert.ok(toggles.every((t) => t.disabled));
-  assert.strictEqual(await ctx.openApiKeyModal(), null);
-  assert.ok(toasts.some((m) => m.includes('διαχειριστής')));
+  await ctx.openApiKeyModal();
+  assert.strictEqual(getEl('ai-polish-modal').style.display, 'flex');
+  assert.ok(!toasts.some((m) => m.includes('διαχειριστής')));
   // an expired session sends the browser to the login page (and back here afterwards)
   await ctx.window.fetch('http://127.0.0.1:8000/api/jobs?scope=mine');
   assert.strictEqual(location.href, '/login?next=%2F');

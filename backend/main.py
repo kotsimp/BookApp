@@ -35,7 +35,9 @@ from backend.job_manager import (
     job_owner,
 )
 from backend import auth
-from backend.request_context import current_user, current_user_id, set_current_user, reset_current_user, can_view_owner
+from backend.request_context import (
+    current_user, current_user_id, set_current_user, reset_current_user, can_view_owner, set_key_owner,
+)
 from backend.parsers import count_pages, parse_document
 from backend.translator import translate_document
 from backend.tts_engine import (
@@ -59,11 +61,18 @@ async def _quota_auto_resume_monitor():
     """Background task monitoring Gemini API quota reset and auto-resuming paused batch queue items."""
     from backend.gemini_key_pool import GeminiKeyPool
     from backend.ai_polisher import is_gemini_quota_exhausted
-    from backend.queue_manager import is_queue_paused_for_quota, quota_retry_due, resume_queue_after_quota
+    from backend.queue_manager import (
+        is_queue_paused_for_quota, quota_retry_due, resume_queue_after_quota, resume_quota_waiting_items,
+    )
+    from backend import user_keys
     while True:
         try:
             await asyncio.sleep(3.0)
             GeminiKeyPool.check_cooldowns()
+            if user_keys.enabled():
+                # every user's own keys: a user's documents go on when that user's quota renewed
+                resume_quota_waiting_items(_execute_queue_item)
+                continue
             # without any key "wait" must keep waiting, not silently continue on the free engine
             if GeminiKeyPool.get_keys() and not is_gemini_quota_exhausted():
                 if is_queue_paused_for_quota() and quota_retry_due():
@@ -98,6 +107,18 @@ def _quota_stop_step(error: Exception, quota: dict) -> str:
     return "⚠️ Σταμάτησε: όριο αιτημάτων Gemini (429)· συνεχίστε σε ένα λεπτό"
 
 
+def _prepare_own_keys() -> None:
+    """User accounts: every user uses own Gemini keys; the shared pool becomes the first administrator's, once."""
+    from backend import user_keys
+    try:
+        user_keys.migrate_legacy_keys()
+    except Exception as e:
+        logger.warning(f"[Keys] The shared key pool was not moved yet: {e}")
+    if os.environ.get("GEMINI_API_KEY", "").strip():
+        logger.warning("[Keys] GEMINI_API_KEY is not used while user accounts are on: every user adds their own "
+                       "keys in 🔑 Gemini API Key.")
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     logger.info("DocTranslate & AudioBook Generator started.")
@@ -117,6 +138,7 @@ async def lifespan(_app: FastAPI):
             auth.announce_setup_code()
         else:
             logger.info("[Auth] User accounts are ON: signing in is required.")
+        _prepare_own_keys()
     cleanup_old_jobs()
     cleanup_test_jobs()
     from backend.queue_manager import restore_queue
@@ -2497,23 +2519,18 @@ class SettingsRequest(BaseModel):
     final_refinement_enabled: Optional[bool] = None
 
 
-def _may_see_keys() -> bool:
-    return not auth.is_enabled() or (current_user() or {}).get("role") == "admin"
-
-
-def _redact_pool(pool: dict) -> dict:
-    """Pool health without the (masked) keys, for users who are not administrators."""
-    if not isinstance(pool, dict):
-        return pool
-    out = dict(pool)
-    out["slots"] = [dict(s, masked_key="") for s in pool.get("slots") or []]
-    return out
+def _shared_settings_forbidden() -> bool:
+    """User accounts: the settings shared by everyone (not the own keys) are for administrators."""
+    return auth.is_enabled() and (current_user() or {}).get("role") != "admin"
 
 
 @app.get("/api/settings")
 async def get_app_settings():
     from backend.settings_manager import get_setting
     from backend.gemini_key_pool import GeminiKeyPool
+    if auth.is_enabled():
+        from backend import user_keys
+        await asyncio.to_thread(user_keys.migrate_legacy_keys)  # e.g. the first administrator now exists
     keys = GeminiKeyPool.get_keys()
     key = keys[0] if keys else ""
     has_key = bool(key)
@@ -2526,14 +2543,14 @@ async def get_app_settings():
     refinement_on = is_refinement_enabled()
     from backend.gemini_key_pool import mask_api_key
     # Keys never leave the server in clear text: the UI only needs masked forms (it sends them back unchanged to keep
-    # a key; GeminiKeyPool.set_keys maps masked values back to the stored keys). Users who are not administrators
-    # (user accounts mode) do not see even the masked keys.
-    keys_visible = _may_see_keys()
+    # a key; GeminiKeyPool.set_keys maps masked values back to the stored keys). User accounts mode: these are the
+    # signed-in user's own keys; nobody sees another user's keys, not even masked.
     return {
-        "gemini_api_key": mask_api_key(key) if keys_visible else "",
-        "gemini_api_keys": [mask_api_key(k) for k in keys] if keys_visible else [],
+        "gemini_api_key": mask_api_key(key),
+        "gemini_api_keys": [mask_api_key(k) for k in keys],
         "gemini_api_keys_count": len(keys),
-        "pool": pool_status if keys_visible else _redact_pool(pool_status),
+        "own_keys": auth.is_enabled(),
+        "pool": pool_status,
         "default_quota_behavior": quota_behavior,
         "final_refinement_enabled": refinement_on,
         "m4b_available": bool(find_ffmpeg()),
@@ -2549,6 +2566,9 @@ async def update_app_settings(req: SettingsRequest):
     from backend.comic_translator import reset_vision_model_cache
     from backend.gemini_key_pool import GeminiKeyPool
 
+    if (req.default_quota_behavior is not None or req.final_refinement_enabled is not None) \
+            and _shared_settings_forbidden():
+        raise HTTPException(403, "Μόνο οι διαχειριστές έχουν πρόσβαση σε αυτή τη λειτουργία.")
     if req.gemini_api_keys is not None:
         GeminiKeyPool.set_keys(req.gemini_api_keys)
         GeminiKeyPool.reset_quota()
@@ -2576,7 +2596,7 @@ async def update_app_settings(req: SettingsRequest):
 
 @app.get("/api/gemini/pool")
 async def get_gemini_pool_status():
-    """Returns detailed real-time health diagnostics for the Gemini Multi-Key Pool."""
+    """Returns detailed real-time health diagnostics for the Gemini Multi-Key Pool (user accounts: one's own)."""
     from backend.gemini_key_pool import GeminiKeyPool
     return GeminiKeyPool.get_pool_status()
 
@@ -2609,8 +2629,9 @@ async def delete_app_setting(key: str):
     from backend.comic_translator import reset_vision_model_cache
     from backend.gemini_key_pool import GeminiKeyPool
     GeminiKeyPool.set_keys([])
-    delete_setting("gemini_api_key")
-    delete_setting("gemini_api_keys")
+    if not auth.is_enabled():  # user accounts: only the user's own keys, never the shared settings
+        delete_setting("gemini_api_key")
+        delete_setting("gemini_api_keys")
     reset_gemini_quota_exhaustion()
     reset_model_cache()
     reset_vision_model_cache()
@@ -2643,18 +2664,21 @@ def _jobs_waiting_for_quota(limit: int = 5, max_age_hours: float = 48.0) -> list
 async def get_gemini_status():
     """Current Gemini quota state: the daily circuit breaker, models at their limit on the pool's keys, and the
     viewer's jobs that wait for a renewal."""
-    from backend.ai_polisher import get_gemini_quota_info, get_daily_gemini_usage
+    from backend.ai_polisher import get_gemini_quota_info, get_daily_gemini_usage, get_daily_gemini_usage_by_user
     info = dict(get_gemini_quota_info())
-    info["usage_today"] = get_daily_gemini_usage()
-    if "pool" in info and not _may_see_keys():
-        info["pool"] = _redact_pool(info["pool"])
+    if auth.is_enabled():  # the signed-in user's own keys: the user's own usage
+        mine = get_daily_gemini_usage_by_user().get(current_user_id()) or {
+            "requests": 0, "cached": 0, "prompt_tokens": 0, "output_tokens": 0, "total_tokens": 0}
+        info["usage_today"] = dict(mine, date=time.strftime("%Y-%m-%d"))
+    else:
+        info["usage_today"] = get_daily_gemini_usage()
     info["waiting_jobs"] = _jobs_waiting_for_quota()
     return info
 
 
 @app.post("/api/gemini/reset-quota")
 async def reset_gemini_quota_endpoint():
-    """Manually resets the Gemini daily quota circuit breaker cooldown and per-key cooldowns."""
+    """Manually resets the Gemini daily quota circuit breaker cooldown and per-key cooldowns (user accounts: own)."""
     from backend.gemini_key_pool import GeminiKeyPool
     GeminiKeyPool.reset_quota()
     return {"status": "ok", "message": "Gemini quota circuit breaker reset."}
@@ -2696,7 +2720,11 @@ async def polish_translation(req: PolishRequest):
         from backend.settings_manager import save_setting
         from backend.ai_polisher import reset_model_cache
         from backend.comic_translator import reset_vision_model_cache
-        save_setting("gemini_api_key", req.api_key.strip())
+        from backend.gemini_key_pool import GeminiKeyPool, is_masked_key
+        if not auth.is_enabled():
+            save_setting("gemini_api_key", req.api_key.strip())
+        elif not is_masked_key(req.api_key) and not GeminiKeyPool.get_keys():
+            GeminiKeyPool.set_keys([req.api_key.strip()])  # user accounts: the user's own first key
         reset_model_cache()
         reset_vision_model_cache()
 
@@ -3017,6 +3045,9 @@ async def _execute_queue_item(q_item):
     if job.owner:
         # The queue processor serves everyone: inside this item, act as the job's owner (Gemini usage per user)
         set_current_user({"id": job.owner, "username": "", "role": "user"})
+    if auth.is_enabled():
+        from backend.queue_manager import item_key_owner
+        set_key_owner(item_key_owner(q_item))  # the own Gemini keys of who queued it (usually the owner)
 
     out_dir = _job_output_dir(q_item.job_id)
     stem = Path(job.file_name).stem

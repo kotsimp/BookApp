@@ -4,6 +4,10 @@ Allows queuing multiple mixed documents (novels, technical PDFs, EPUBs, Graphic 
 and translating them serially (1 document at a time, each running at full 4-5x internal worker
 parallelism to maximize speed without triggering API 429 rate-limit collisions).
 Supports both Manual Queue review + Start and Auto-Start Queue modes.
+
+User accounts mode (BOOKAPP_AUTH=1): a document uses the own Gemini keys of the user who queued it. When that user's
+quota runs out, only that user's documents wait for the renewal ("waiting_quota"); the other users' documents go on.
+With accounts off the whole queue waits, as one shared key pool serves everyone.
 """
 
 import asyncio
@@ -15,8 +19,10 @@ import time
 from dataclasses import asdict, dataclass
 from typing import Any, Awaitable, Callable, Dict, List, Optional
 
-from backend.job_manager import get_job, cancel_job, update_job, clear_job_cancellation, INTERRUPTED_STEP, is_quota_error
-from backend.request_context import current_user
+from backend.job_manager import (
+    get_job, job_owner, cancel_job, update_job, clear_job_cancellation, INTERRUPTED_STEP, is_quota_error,
+)
+from backend.request_context import acting_for_keys, current_user, current_user_id
 
 
 def _visible(item: "QueueItem") -> bool:
@@ -43,6 +49,7 @@ class QueueItem:
     status: str = "queued"  # queued | running | done | error | cancelled
     error: Optional[str] = None
     quota_behavior: str = "wait"  # 'wait' or 'fallback'
+    queued_by: str = ""  # user accounts: who queued it; their own Gemini keys translate it
 
 
 _queue_items: List[QueueItem] = []
@@ -53,6 +60,34 @@ _queue_auto_start: bool = False
 MAX_QUEUE_ITEMS: int = 20
 QUOTA_RETRY_SECONDS = 60.0  # between automatic attempts while the pool claims quota but the models are cooling down
 _quota_paused_at: float = 0.0  # 0 after a restart: try at once
+_owner_quota_paused_at: Dict[str, float] = {}  # user accounts: when a user's documents last stopped for quota
+QUOTA_WAIT_STEP = "⏳ Αναμονή ανανέωσης ορίου Gemini (Αυτόματη συνέχιση μόλις γίνει reset)"
+
+
+def _per_user_keys() -> bool:
+    from backend import user_keys
+    return user_keys.enabled()
+
+
+def item_key_owner(item: "QueueItem") -> str:
+    """Whose own Gemini keys translate a queued document: who queued it, else the book's owner."""
+    return item.queued_by or (job_owner(item.job_id) or "")
+
+
+def _owner_has_quota(owner: str) -> bool:
+    """The user has own keys and their quota is not used up."""
+    from backend.ai_polisher import is_gemini_quota_exhausted
+    from backend.gemini_key_pool import GeminiKeyPool
+    with acting_for_keys(owner):
+        return bool(GeminiKeyPool.get_keys()) and not is_gemini_quota_exhausted()
+
+
+def _owner_out_of_quota(owner: str) -> bool:
+    """The user has own keys and their quota is used up (no keys: the free engines, nothing to wait for)."""
+    from backend.ai_polisher import is_gemini_quota_exhausted
+    from backend.gemini_key_pool import GeminiKeyPool
+    with acting_for_keys(owner):
+        return bool(GeminiKeyPool.get_keys()) and is_gemini_quota_exhausted()
 
 
 def quota_retry_due() -> bool:
@@ -135,7 +170,12 @@ def restore_queue() -> None:
             update_job(item.job_id, status="waiting_quota")
     _queue_paused_for_quota = any(it.status == "waiting_quota" for it in _queue_items) and (
         bool(state.get("paused_for_quota")) or not state.get("paused"))
-    _queue_paused = bool(unfinished or _queue_paused_for_quota or (_queue_items and state.get("paused")))
+    if _per_user_keys():
+        # documents waiting for their user's quota do not hold the queue: only a pause by hand (or unfinished work)
+        paused_by_hand = bool(state.get("paused")) and not state.get("paused_for_quota")
+        _queue_paused = bool(unfinished or (_queue_items and paused_by_hand))
+    else:
+        _queue_paused = bool(unfinished or _queue_paused_for_quota or (_queue_items and state.get("paused")))
     _queue_auto_start = bool(state.get("auto_start"))
     save_queue()
 
@@ -215,10 +255,17 @@ def get_queue_state() -> Dict[str, Any]:
     q_info = get_gemini_quota_info()
     quota_exhausted = q_info["exhausted"]
     quota_message = q_info["message"]
+    per_user = _per_user_keys()
     if quota_exhausted and q_info.get("cooldown_time_str"):
-        pending = [it for it in _queue_items if it.status not in ("done", "cancelled")] or _queue_items
+        mine = [it for it in _queue_items if _visible(it)] if per_user else _queue_items
+        pending = [it for it in mine if it.status not in ("done", "cancelled")] or mine
         modes = {getattr(it, "quota_behavior", "wait") or "wait" for it in pending}
-        if modes == {"wait", "fallback"}:
+        if per_user and "wait" in modes:
+            behavior_text = (
+                "Τα έγγραφά σας με επιλογή «Αναμονή» περιμένουν την ανανέωση του ορίου των δικών σας κλειδιών και "
+                "συνεχίζουν αυτόματα· τα έγγραφα των άλλων χρηστών συνεχίζουν με τα δικά τους κλειδιά."
+            )
+        elif modes == {"wait", "fallback"}:
             behavior_text = (
                 "Τα έγγραφα με επιλογή «Αναμονή» περιμένουν την ανανέωση ορίου (και σταματούν την ουρά μέχρι τότε)· "
                 "όσα έχουν fallback συνεχίζουν με τη βασική μηχανή μετάφρασης (χωρίς AI polish)."
@@ -233,11 +280,14 @@ def get_queue_state() -> Dict[str, Any]:
             f"Ανανέωση ορίου σε ~{q_info['cooldown_time_str']} ή προσθέστε API Key στις Ρυθμίσεις για άμεση συνέχιση."
         )
 
+    paused_for_quota = _queue_paused_for_quota
+    if per_user:  # only the viewer's own documents wait for the viewer's own quota
+        paused_for_quota = any(entry["status"] == "waiting_quota" for entry in serialized)
     return {
         "items": serialized,
         "is_running": is_running,
         "paused": _queue_paused,
-        "paused_for_quota": _queue_paused_for_quota,
+        "paused_for_quota": paused_for_quota,
         "auto_start": _queue_auto_start,
         "is_mixed": mixed,
         "done_count": done_count,
@@ -326,6 +376,7 @@ def add_to_queue(
             existing.is_scanned = is_scanned
             existing.status = "queued"
             existing.quota_behavior = quota_behavior or "wait"
+            existing.queued_by = current_user_id() or existing.queued_by
             existing.error = None
             if is_mixed_queue():
                 _queue_auto_start = False
@@ -355,6 +406,7 @@ def add_to_queue(
         is_scanned=is_scanned,
         status="queued",
         quota_behavior=quota_behavior or "wait",
+        queued_by=current_user_id(),
     )
     _queue_items.append(item)
     if is_mixed_queue():
@@ -447,6 +499,25 @@ def get_completed_queue_job_ids() -> List[str]:
     return [it.job_id for it in _queue_items if it.status == "done" and _visible(it)]
 
 
+def _hold_for_quota(item: QueueItem, log_message: str) -> bool:
+    """
+    The item waits for its Gemini quota to renew. Shared keys (accounts off): the whole queue waits; returns True
+    (stop the loop). User accounts: only that user's documents wait and the others go on; returns False.
+    """
+    global _queue_paused, _queue_paused_for_quota, _quota_paused_at
+    _queue_paused_for_quota = True
+    item.status = "waiting_quota"
+    update_job(item.job_id, status="waiting_quota", current_step=QUOTA_WAIT_STEP)
+    if _per_user_keys():
+        _owner_quota_paused_at[item_key_owner(item)] = time.time()
+        logger.warning(f"[Queue] Job {item.job_id} waits for its user's own Gemini quota; the queue goes on.")
+        return False
+    _queue_paused = True
+    _quota_paused_at = time.time()
+    logger.warning(log_message)
+    return True
+
+
 async def _process_queue_loop(
     execute_item: Callable[[QueueItem], Awaitable[None]],
 ) -> None:
@@ -461,6 +532,11 @@ async def _process_queue_loop(
             next_item = next((it for it in _queue_items if it.status == "queued"), None)
             if not next_item:
                 break
+            if (_per_user_keys() and (getattr(next_item, "quota_behavior", "wait") or "wait") == "wait"
+                    and _owner_out_of_quota(item_key_owner(next_item))):
+                _hold_for_quota(next_item, "")  # its user's quota is used up: no need to start it
+                save_queue()
+                continue
 
             next_item.status = "running"
             next_item.error = None
@@ -477,20 +553,12 @@ async def _process_queue_loop(
                         err_str = str(job.error or "").lower()
                         if is_quota_error(err_str) or job.status == "waiting_quota":
                             if getattr(next_item, "quota_behavior", "wait") == "wait":
-                                _queue_paused = True
-                                _queue_paused_for_quota = True
-                                _quota_paused_at = time.time()
-                                next_item.status = "waiting_quota"
-                                update_job(
-                                    next_item.job_id,
-                                    status="waiting_quota",
-                                    current_step="⏳ Αναμονή ανανέωσης ορίου Gemini (Αυτόματη συνέχιση μόλις γίνει reset)",
-                                )
-                                logger.warning(
+                                if _hold_for_quota(
+                                    next_item,
                                     f"[Queue] Job {next_item.job_id} encountered quota exhaustion with quota_behavior='wait'. "
-                                    f"Automatically pausing queue until quota reset."
-                                )
-                                break
+                                    f"Automatically pausing queue until quota reset.",
+                                ):
+                                    break
                 elif not job:
                     next_item.status = "cancelled"
                 elif job.status == "idle" and job.current_step == INTERRUPTED_STEP:
@@ -518,20 +586,12 @@ async def _process_queue_loop(
                 from backend.ai_polisher import DailyQuotaExhaustedError
                 if isinstance(ex, DailyQuotaExhaustedError) or is_quota_error(err_str):
                     if getattr(next_item, "quota_behavior", "wait") == "wait":
-                        _queue_paused = True
-                        _queue_paused_for_quota = True
-                        _quota_paused_at = time.time()
-                        next_item.status = "waiting_quota"
-                        update_job(
-                            next_item.job_id,
-                            status="waiting_quota",
-                            current_step="⏳ Αναμονή ανανέωσης ορίου Gemini (Αυτόματη συνέχιση μόλις γίνει reset)",
-                        )
-                        logger.warning(
+                        if _hold_for_quota(
+                            next_item,
                             f"[Queue] Job {next_item.job_id} raised quota exception with quota_behavior='wait'. "
-                            f"Automatically pausing queue until quota reset."
-                        )
-                        break
+                            f"Automatically pausing queue until quota reset.",
+                        ):
+                            break
     finally:
         save_queue()
         if _queue_task is asyncio.current_task():
@@ -540,7 +600,9 @@ async def _process_queue_loop(
 
 
 def is_queue_paused_for_quota() -> bool:
-    """Returns True if the queue is currently waiting on Gemini daily quota reset."""
+    """Returns True if the queue is currently waiting on Gemini daily quota reset (user accounts: any document)."""
+    if _per_user_keys():
+        return any(_waits_for_quota(it) for it in _queue_items)
     return _queue_paused_for_quota
 
 
@@ -550,8 +612,12 @@ def resume_queue_after_quota(
     """
     Automatically called when Gemini API quota resets.
     Resets waiting_quota/paused items to 'queued' and restarts the queue processor.
+    User accounts: called for the requester (new keys saved), only the requester's own documents go back in line.
     """
     global _queue_paused, _queue_paused_for_quota
+    if _per_user_keys():
+        from backend.request_context import key_owner_id
+        return resume_quota_waiting_items(execute_item, owner=key_owner_id() or None)
     _queue_paused = False
     _queue_paused_for_quota = False
     resumed_any = False
@@ -579,6 +645,58 @@ def resume_queue_after_quota(
         start_queue(execute_item)
         return True
     return False
+
+
+def _waits_for_quota(item: QueueItem) -> bool:
+    if (getattr(item, "quota_behavior", "wait") or "wait") != "wait":
+        return False
+    return item.status == "waiting_quota" or (item.status == "error" and is_quota_error(str(item.error or "").lower()))
+
+
+def resume_quota_waiting_items(
+    execute_item: Callable[[QueueItem], Awaitable[None]],
+    owner: Optional[str] = None,
+) -> bool:
+    """
+    User accounts: documents waiting for quota go back in line when the quota of the user whose keys translate them
+    is available again (one user's documents, after that user saved keys; or anyone's, from the quota monitor, at
+    most every QUOTA_RETRY_SECONDS per user). A queue paused by hand stays paused.
+    """
+    global _queue_paused_for_quota
+    if _queue_paused or not any(_waits_for_quota(it) for it in _queue_items):
+        return False
+    now = time.time()
+    checked: Dict[str, bool] = {}
+    resumed_any = False
+    for item in _queue_items:
+        if not _waits_for_quota(item):
+            continue
+        item_owner = item_key_owner(item)
+        if owner is not None and item_owner != owner:
+            continue
+        if owner is None and now - _owner_quota_paused_at.get(item_owner, 0.0) < QUOTA_RETRY_SECONDS:
+            continue
+        if item_owner not in checked:
+            checked[item_owner] = _owner_has_quota(item_owner)
+            if not checked[item_owner]:
+                _owner_quota_paused_at[item_owner] = now  # the next look in QUOTA_RETRY_SECONDS
+        if not checked[item_owner]:
+            continue
+        item.status = "queued"
+        item.error = None
+        clear_job_cancellation(item.job_id)
+        update_job(
+            item.job_id,
+            status="queued",
+            error=None,
+            current_step="🔄 Συνέχιση από checkpoint μετά από ανανέωση ορίου Gemini API...",
+        )
+        resumed_any = True
+    if resumed_any:
+        _queue_paused_for_quota = any(it.status == "waiting_quota" for it in _queue_items)
+        logger.info("[Queue] Documents whose user's Gemini quota renewed are back in line.")
+        start_queue(execute_item)  # also saves the queue
+    return resumed_any
 
 
 def apply_settings_to_queued_items(
@@ -624,7 +742,11 @@ def apply_settings_to_queued_items(
             item.quota_behavior = quota_behavior
         else:
             from backend.gemini_key_pool import resolve_gemini_api_key
-            resolved_key = resolve_gemini_api_key(item.api_key)
+            if _per_user_keys():
+                with acting_for_keys(item_key_owner(item)):  # the keys of who queued it, not of who pressed Start
+                    resolved_key = resolve_gemini_api_key(item.api_key)
+            else:
+                resolved_key = resolve_gemini_api_key(item.api_key)
             if not resolved_key:
                 item.quota_behavior = "fallback"
 

@@ -9,7 +9,7 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <link rel="stylesheet" href="style.css?v=2.22.0" />
-  <script src="i18n.js?v=1.15.0"></script>
+  <script src="i18n.js?v=1.16.0"></script>
   <script src="theme.js?v=1.0.0"></script>
   <!-- App icon: SVG for Chrome/Firefox/Edge, PNG/ICO for Safari, apple-touch-icon for the iPhone/iPad home screen -->
   <link rel="icon" href="favicon.ico" sizes="48x48" />
@@ -94,7 +94,7 @@
       <span class="tab-icon">❓</span>
       <span class="tab-label">Βοήθεια</span>
     </button>
-    <button class="tab-btn tab-btn-tool auth-admin-only" id="btn-settings" onclick="openApiKeyModal()" title="Ρυθμίσεις & Gemini API Key">
+    <button class="tab-btn tab-btn-tool" id="btn-settings" onclick="openApiKeyModal()" title="Ρυθμίσεις & Gemini API Key">
       <span class="tab-icon">🔑</span>
       <span class="tab-label">Gemini API Key</span>
       <span id="nav-gemini-quota-badge" style="display:none; font-size:0.72rem; padding:2px 7px; border-radius:10px; font-weight:600; margin-left:6px"></span>
@@ -1305,6 +1305,9 @@
           </div>
         </div>
 
+        <!-- User accounts: everyone's keys are their own -->
+        <div id="gemini-own-keys-note" class="auth-only" style="margin-bottom:10px; padding:8px 12px; background:rgba(16,185,129,0.07); border:1px solid rgba(16,185,129,0.35); border-radius:8px; font-size:0.8rem; color:var(--text-secondary); line-height:1.4">👤 Τα κλειδιά σας είναι προσωπικά: μόνο εσείς τα βλέπετε και μόνο οι δικές σας εργασίες τα χρησιμοποιούν. Κάθε χρήστης, και κάθε διαχειριστής, έχει τα δικά του.</div>
+
         <div style="background:rgba(255,255,255,0.03); border:1px solid rgba(255,255,255,0.08); border-radius:10px; padding:12px; margin-bottom:10px">
           <!-- Slot 1 (Primary) -->
           <div style="margin-bottom:8px">
@@ -1773,7 +1776,8 @@
         <p>Το <strong>📊 Το βιβλίο με μια ματιά</strong> φαίνεται μόλις ανοίξει ένα βιβλίο, και στις δύο λειτουργίες: λέξεις, χρόνος ανάγνωσης και ακρόασης, διάλογος, ονόματα που επανέρχονται, μήκος κεφαλαίων και μια χοντρική ένδειξη δυσκολίας. Μετριούνται από το κείμενο, χωρίς αίτημα Gemini.</p>
         <p>Κάθε αποτέλεσμα φαίνεται στην οθόνη, κατεβαίνει ως PDF, DOCX ή TXT, ακούγεται με <strong>🎧 Δημιουργία ήχου</strong> και κρατιέται με το βιβλίο. Χρειάζεται κλειδί Gemini.</p>
         <h4>🔑 Κλειδιά Gemini</h4>
-        <p>Η μετάφραση με AI γίνεται με το Google Gemini. Ένα δωρεάν κλειδί φτιάχνεται στο <strong>aistudio.google.com/apikey</strong> και το προσθέτει ο διαχειριστής στο <strong>🔑 Gemini API Key</strong>. Χωράνε έως 8 κλειδιά, που δουλεύουν εκ περιτροπής.</p>
+        <p>Η μετάφραση με AI γίνεται με το Google Gemini. Ένα δωρεάν κλειδί φτιάχνεται στο <strong>aistudio.google.com/apikey</strong> και το προσθέτετε στο <strong>🔑 Gemini API Key</strong>. Χωράνε έως 8 κλειδιά, που δουλεύουν εκ περιτροπής.</p>
+        <p>Με λογαριασμούς χρηστών κάθε χρήστης έχει τα δικά του κλειδιά, και οι διαχειριστές επίσης: μόνο εκείνος τα βλέπει και μόνο οι δικές του εργασίες τα χρησιμοποιούν. Όταν εξαντληθεί το όριό τους, περιμένουν μόνο οι δικές του εργασίες· των άλλων συνεχίζουν. Χωρίς δικά σας κλειδιά, οι εργασίες σας γίνονται με τη δωρεάν μετάφραση.</p>
         <h4>🧰 Επίσης</h4>
         <ul>
           <li><strong>ΕΛ | EN</strong>: η γλώσσα της εφαρμογής. Το κείμενο των βιβλίων δεν αλλάζει.</li>
@@ -1920,7 +1924,8 @@
         <p><strong>📊 The book at a glance</strong> shows as soon as a book opens, in both modes: words, reading and listening time, dialogue, the names that come back, chapter lengths and a rough level of difficulty. They are counted from the text, with no Gemini request.</p>
         <p>Every result shows on screen, downloads as PDF, DOCX or TXT, can be heard with <strong>🎧 Create audio</strong> and is kept with the book. It needs a Gemini key.</p>
         <h4>🔑 Gemini keys</h4>
-        <p>AI translation uses Google Gemini. A free key is made at <strong>aistudio.google.com/apikey</strong>, and the administrator adds it under <strong>🔑 Gemini API Key</strong>. Up to 8 keys fit, and they take turns.</p>
+        <p>AI translation uses Google Gemini. A free key is made at <strong>aistudio.google.com/apikey</strong>, and you add it under <strong>🔑 Gemini API Key</strong>. Up to 8 keys fit, and they take turns.</p>
+        <p>With user accounts every user has their own keys, administrators too: only they see them, and only their own jobs use them. When those keys reach their limit, only that user's jobs wait; everyone else's go on. Without keys of your own, your jobs use the free translation.</p>
         <h4>🧰 Also</h4>
         <ul>
           <li><strong>ΕΛ | EN</strong>: the app's language. The text of your books does not change.</li>
@@ -2094,10 +2099,10 @@
   <button type="button" class="btn-sm btn-outline" onclick="hideFileReady()" aria-label="Κλείσιμο">✖</button>
 </div>
 
-<script src="app.js?v=2.25.0"></script>
+<script src="app.js?v=2.26.0"></script>
 <script src="insights.js?v=2.18.0"></script>
 <script src="library.js?v=1.1.0"></script>
 <script src="pairing.js?v=2.9.0"></script>
-<script src="auth.js?v=1.0.1"></script>
+<script src="auth.js?v=1.1.0"></script>
 </body>
 </html>

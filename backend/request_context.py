@@ -7,9 +7,12 @@ processor — runs in a fresh context, where there is no current user and every 
 """
 
 import contextvars
-from typing import Any, Dict, Optional
+from contextlib import contextmanager
+from typing import Any, Dict, Iterator, Optional
 
 _CURRENT_USER: contextvars.ContextVar[Optional[Dict[str, Any]]] = contextvars.ContextVar("bookapp_user", default=None)
+# Whose own Gemini API keys the current work uses (user accounts mode). None: the signed-in user's.
+_KEY_OWNER: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("bookapp_key_owner", default=None)
 
 
 def current_user() -> Optional[Dict[str, Any]]:
@@ -28,6 +31,29 @@ def set_current_user(user: Optional[Dict[str, Any]]) -> contextvars.Token:
 
 def reset_current_user(token: contextvars.Token) -> None:
     _CURRENT_USER.reset(token)
+
+
+def key_owner_id() -> str:
+    """
+    The user whose own Gemini API keys the current work uses (user accounts mode): the user who started it. In a
+    request that is the signed-in user; the batch queue sets the user who queued the document. '' = nobody's keys.
+    """
+    owner = _KEY_OWNER.get()
+    return owner if owner is not None else current_user_id()
+
+
+def set_key_owner(owner: Optional[str]) -> contextvars.Token:
+    return _KEY_OWNER.set(owner or "")
+
+
+@contextmanager
+def acting_for_keys(owner: Optional[str]) -> Iterator[None]:
+    """Inside the block the work uses `owner`'s own API keys and quota state."""
+    token = _KEY_OWNER.set(owner or "")
+    try:
+        yield
+    finally:
+        _KEY_OWNER.reset(token)
 
 
 def can_view_owner(owner: Optional[str]) -> bool:

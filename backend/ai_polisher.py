@@ -104,8 +104,8 @@ def record_gemini_usage(response_json: Optional[dict] = None, cached: bool = Fal
         acc = _USAGE_ACC.get()
         if acc is not None:
             targets.append(acc)
-        from backend.request_context import current_user_id
-        uid = current_user_id()
+        from backend.request_context import key_owner_id
+        uid = key_owner_id()  # whose keys answered: the signed-in user, or who queued the document
         if uid:
             targets.append(_DAILY_USAGE_BY_USER.setdefault(
                 uid, {"requests": 0, "cached": 0, "prompt_tokens": 0, "output_tokens": 0}))
@@ -224,11 +224,102 @@ class DailyQuotaExhaustedError(RuntimeError):
 
 _GEMINI_DAILY_QUOTA_EXHAUSTED_UNTIL: float = 0.0
 
+# User accounts mode: every user has own keys, so every user has an own circuit breaker (user id -> until). It
+# survives a restart in settings.json, like the shared one; with accounts off only the shared one is used.
+_QUOTA_UNTIL_BY_OWNER: dict[str, float] = {}
+_OWNER_BREAKERS_SETTING = "gemini_quota_exhausted_until_by_user"
+_owner_breakers_loaded = False
+_OWNER_BREAKERS_LOCK = threading.RLock()
+
+
+def _breaker_owner() -> Optional[str]:
+    """None: the one shared circuit breaker (user accounts off). Otherwise the user whose own keys the work uses."""
+    from backend import user_keys
+    if not user_keys.enabled():
+        return None
+    from backend.request_context import key_owner_id
+    return key_owner_id()
+
+
+def _load_owner_breakers() -> None:
+    global _owner_breakers_loaded
+    with _OWNER_BREAKERS_LOCK:
+        if _owner_breakers_loaded:
+            return
+        _owner_breakers_loaded = True
+        try:
+            from backend.settings_manager import load_settings
+            stored = load_settings().get(_OWNER_BREAKERS_SETTING)
+        except Exception:
+            stored = None
+        now = time.time()
+        for owner, until in (stored.items() if isinstance(stored, dict) else []):
+            try:
+                if isinstance(owner, str) and float(until) > now:
+                    _QUOTA_UNTIL_BY_OWNER[owner] = max(_QUOTA_UNTIL_BY_OWNER.get(owner, 0.0), float(until))
+            except (TypeError, ValueError):
+                continue
+
+
+def _owner_breaker_until(owner: str) -> float:
+    _load_owner_breakers()
+    return _QUOTA_UNTIL_BY_OWNER.get(owner, 0.0)
+
+
+def _store_owner_breaker(owner: str, until: float) -> None:
+    """Trips (until in the future) or resets (0) one user's breaker, in memory and in settings.json."""
+    _load_owner_breakers()
+    now = time.time()
+    with _OWNER_BREAKERS_LOCK:
+        if until > now:
+            _QUOTA_UNTIL_BY_OWNER[owner] = until
+        elif _QUOTA_UNTIL_BY_OWNER.pop(owner, None) is None:
+            return  # nothing to reset: no write
+        live = {o: t for o, t in _QUOTA_UNTIL_BY_OWNER.items() if t > now}
+        try:
+            from backend.settings_manager import _settings_lock, load_settings, save_settings
+            with _settings_lock:
+                settings = load_settings()
+                if live:
+                    settings[_OWNER_BREAKERS_SETTING] = live
+                elif settings.pop(_OWNER_BREAKERS_SETTING, None) is None:
+                    return
+                save_settings(settings)
+        except Exception:
+            pass
+
+
+def release_quota_breakers_with_usable_keys() -> bool:
+    """User accounts: resets the circuit breaker of every user who has a usable own key again (quota monitor)."""
+    from backend.gemini_key_pool import GeminiKeyPool
+    from backend.request_context import acting_for_keys
+    _load_owner_breakers()
+    now = time.time()
+    with _OWNER_BREAKERS_LOCK:
+        tripped = [o for o, t in _QUOTA_UNTIL_BY_OWNER.items() if t > now]
+    released = False
+    for owner in tripped:
+        with acting_for_keys(owner):
+            if GeminiKeyPool.get_keys() and GeminiKeyPool.get_active_key():
+                logger.info("[Gemini Key Pool] A user's own key is usable again: resetting that user's quota breaker.")
+                reset_gemini_quota_exhaustion()
+                released = True
+    return released
+
 
 def is_gemini_quota_exhausted() -> bool:
     """Returns True if Gemini daily quota was tripped and is currently in cooldown."""
     global _GEMINI_DAILY_QUOTA_EXHAUSTED_UNTIL
     now = time.time()
+    owner = _breaker_owner()
+    if owner is not None:  # user accounts: the key owner's own breaker and own keys
+        if now < _owner_breaker_until(owner):
+            return True
+        try:
+            from backend.gemini_key_pool import GeminiKeyPool
+            return bool(GeminiKeyPool.get_keys()) and not GeminiKeyPool.get_active_key()
+        except Exception:
+            return False
     if now < _GEMINI_DAILY_QUOTA_EXHAUSTED_UNTIL:
         return True
 
@@ -256,6 +347,10 @@ def trip_gemini_quota_exhaustion(cooldown_seconds: float = 3600.0) -> None:
     """Trip Gemini daily quota circuit breaker to fail-fast across all modules and processes."""
     global _GEMINI_DAILY_QUOTA_EXHAUSTED_UNTIL
     target = time.time() + cooldown_seconds
+    owner = _breaker_owner()
+    if owner is not None:  # user accounts: only this user's work stops
+        _store_owner_breaker(owner, max(_owner_breaker_until(owner), target))
+        return
     _GEMINI_DAILY_QUOTA_EXHAUSTED_UNTIL = max(_GEMINI_DAILY_QUOTA_EXHAUSTED_UNTIL, target)
     try:
         from backend.settings_manager import save_setting
@@ -267,6 +362,17 @@ def trip_gemini_quota_exhaustion(cooldown_seconds: float = 3600.0) -> None:
 def reset_gemini_quota_exhaustion() -> None:
     """Reset the circuit breaker (e.g. if the user enters a new API key)."""
     global _GEMINI_DAILY_QUOTA_EXHAUSTED_UNTIL
+    owner = _breaker_owner()
+    if owner is not None:  # user accounts: this user's breaker and the cooldowns of this user's own keys
+        _store_owner_breaker(owner, 0.0)
+        try:
+            from backend.gemini_key_pool import GeminiKeyPool, _KEY_COOLDOWNS, _pool_lock
+            with _pool_lock:
+                for own_key in GeminiKeyPool.get_keys():
+                    _KEY_COOLDOWNS.pop(own_key, None)
+        except Exception:
+            pass
+        return
     _GEMINI_DAILY_QUOTA_EXHAUSTED_UNTIL = 0.0
     try:
         from backend.settings_manager import delete_setting
@@ -304,7 +410,9 @@ def get_gemini_quota_info() -> dict[str, Any]:
 
     now = time.time()
     earliest = pool_status.get("earliest_reset_timestamp", 0.0) if pool_status else 0.0
-    reset_ts = earliest if earliest > now else max(_GEMINI_DAILY_QUOTA_EXHAUSTED_UNTIL, now + 1.0)
+    owner = _breaker_owner()
+    breaker_until = _owner_breaker_until(owner) if owner is not None else _GEMINI_DAILY_QUOTA_EXHAUSTED_UNTIL
+    reset_ts = earliest if earliest > now else max(breaker_until, now + 1.0)
     rem_sec = int(max(1.0, reset_ts - now))
 
     import datetime

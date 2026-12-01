@@ -85,7 +85,7 @@ async function initAuthUi() {
   if (badge) badge.textContent = AUTH_ROLE_LABELS[st.user.role] || st.user.role;
 
   if (st.user.role !== 'admin') {
-    // Shared settings (API keys, final quality check default) belong to the administrators
+    // Shared settings (the final quality check default) belong to the administrators; Gemini keys are everyone's own
     document.querySelectorAll('.final-refinement-toggle').forEach((cb) => {
       cb.disabled = true;
       cb.title = 'Ρυθμίζεται από τον διαχειριστή';

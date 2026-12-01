@@ -3752,10 +3752,7 @@ function updateNavGeminiBadge(poolData) {
 let _currentAiModalMode = 'polish';
 
 async function openApiKeyModal() {
-  if (typeof authIsRestrictedUser === 'function' && authIsRestrictedUser()) {
-    toast('🔑 Τα Gemini API keys και οι ρυθμίσεις τα διαχειρίζεται ένας διαχειριστής.', 'info');
-    return null;
-  }
+  // With user accounts everyone, users too, manages their own keys here (the server keeps them per user)
   return openAiPolishModal('settings');
 }
 

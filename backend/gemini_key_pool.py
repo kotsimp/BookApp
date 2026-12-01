@@ -6,6 +6,8 @@ Supports configuring up to 8 Google Gemini API keys with:
 - Independent sliding-window Rate Limiter (RPM & TPM) per key and model to prevent burst 429 stampedes.
 - Accurate error parsing for Google RPC QuotaFailure, RetryInfo (retryDelay), and Retry-After headers.
 - Comprehensive diagnostic routines for live and mocked environments.
+- User accounts mode (BOOKAPP_AUTH=1): the pool is the key owner's own keys (backend/user_keys.py,
+  request_context.key_owner_id()); with accounts off it is the one shared pool in config/settings.json.
 """
 
 import os
@@ -24,7 +26,7 @@ _pool_lock = threading.RLock()
 _KEY_COOLDOWNS: Dict[str, float] = {}  # key -> timestamp until which it is exhausted
 _MODEL_COOLDOWNS: Dict[Tuple[str, str], float] = {}  # (key, model) -> timestamp until which this model is cooling down
 MAX_KEYS = 8  # each from another Google account adds its own daily allowance per model
-_RR_INDEX = 0  # where GeminiKeyPool.next_key() continues: requests take the pool's keys in turn
+_RR_INDEX: Dict[str, int] = {}  # pool owner -> where next_key() continues: requests take the pool's keys in turn
 
 # Known default quotas for Google Gemini Free Tier
 # Google sets and changes them per project and model: the quota in its 429 answer decides, these are only defaults.
@@ -381,6 +383,22 @@ def parse_gemini_error(status: int, response_text: str) -> Dict[str, Any]:
     return result
 
 
+def _pool_owner() -> Optional[str]:
+    """
+    None: the one shared pool (user accounts off). Otherwise the id of the user whose own keys are the pool
+    ('' = nobody's: no keys).
+    """
+    from backend import user_keys
+    if not user_keys.enabled():
+        return None
+    from backend.request_context import key_owner_id
+    return key_owner_id()
+
+
+def _rr_slot() -> str:
+    return _pool_owner() or ""
+
+
 class GeminiKeyPool:
     """
     Thread-safe pool of up to 8 Gemini API keys with:
@@ -393,6 +411,11 @@ class GeminiKeyPool:
     def get_keys() -> List[str]:
         """Returns the list of configured API keys (up to MAX_KEYS), preserving order."""
         from backend.settings_manager import get_setting
+
+        owner = _pool_owner()
+        if owner is not None:  # user accounts: only the key owner's own keys
+            from backend import user_keys
+            return user_keys.get_keys(owner)[:MAX_KEYS]
 
         with _pool_lock:
             keys_raw = get_setting("gemini_api_keys")
@@ -412,8 +435,11 @@ class GeminiKeyPool:
 
     @staticmethod
     def set_keys(keys_input: List[str]) -> List[str]:
-        """Validates, deduplicates, and saves up to MAX_KEYS to settings.json."""
+        """Validates, deduplicates, and saves up to MAX_KEYS to settings.json (user accounts: the user's own keys)."""
         from backend.settings_manager import save_setting, delete_setting
+
+        if _pool_owner() is not None:
+            return GeminiKeyPool._set_own_keys(keys_input)
 
         with _pool_lock:
             cleaned_keys: List[str] = []
@@ -432,8 +458,7 @@ class GeminiKeyPool:
             else:
                 delete_setting("gemini_api_key")
 
-            global _RR_INDEX
-            _RR_INDEX = 0  # a new pool starts its turns at slot 1
+            _RR_INDEX[""] = 0  # a new pool starts its turns at slot 1
 
             # Prune cooldown entries for keys no longer in the pool
             for stale_key in list(_KEY_COOLDOWNS.keys()):
@@ -453,6 +478,34 @@ class GeminiKeyPool:
                 except Exception:
                     pass
 
+            return cleaned_keys
+
+    @staticmethod
+    def _set_own_keys(keys_input: List[str]) -> List[str]:
+        """User accounts: replaces the key owner's own keys. Other users' keys and their cooldowns stay as they are."""
+        from backend import user_keys
+        owner = _pool_owner() or ""
+        if not owner:
+            raise ValueError("API keys belong to a signed-in user.")
+        with _pool_lock:
+            previous = user_keys.get_keys(owner)
+            cleaned_keys: List[str] = []
+            for k in unmask_keys(keys_input or [], previous):
+                if isinstance(k, str) and k.strip() and k.strip() not in cleaned_keys:
+                    cleaned_keys.append(k.strip())
+            cleaned_keys = user_keys.set_keys(owner, cleaned_keys[:MAX_KEYS])
+            _RR_INDEX[owner] = 0
+            for stale_key in set(previous) - set(cleaned_keys):
+                _KEY_COOLDOWNS.pop(stale_key, None)
+                for stale_mk in [mk for mk in _MODEL_COOLDOWNS if mk[0] == stale_key]:
+                    _MODEL_COOLDOWNS.pop(stale_mk, None)
+            now = time.time()
+            if any(now >= _KEY_COOLDOWNS.get(k, 0.0) for k in cleaned_keys):
+                try:
+                    from backend.ai_polisher import reset_gemini_quota_exhaustion
+                    reset_gemini_quota_exhaustion()
+                except Exception:
+                    pass
             return cleaned_keys
 
     @staticmethod
@@ -487,17 +540,17 @@ class GeminiKeyPool:
         The next usable key in turn. Requests are spread over the pool, so every key's per-minute pace and per-model
         daily allowance add up, instead of all requests landing on the first key until it is spent.
         """
-        global _RR_INDEX
         now = time.time()
         exclude = exclude_keys or set()
+        slot = _rr_slot()
         with _pool_lock:
             keys = GeminiKeyPool.get_keys()
             for step in range(len(keys)):
-                index = (_RR_INDEX + step) % len(keys)
+                index = (_RR_INDEX.get(slot, 0) + step) % len(keys)
                 key = keys[index]
                 if key in exclude or now < _KEY_COOLDOWNS.get(key, 0.0):
                     continue
-                _RR_INDEX = (index + 1) % len(keys)
+                _RR_INDEX[slot] = (index + 1) % len(keys)
                 return key
             return None
 
@@ -611,9 +664,17 @@ class GeminiKeyPool:
 
     @staticmethod
     def reset_quota(key: Optional[str] = None) -> None:
-        """Resets quota exhaustion for a specific key or for all keys in the pool."""
+        """Resets quota exhaustion for a specific key or for all keys in the pool (user accounts: the user's own)."""
+        owner = _pool_owner()
         with _pool_lock:
-            if key:
+            if not key and owner is not None:
+                for own_key in GeminiKeyPool.get_keys():
+                    _KEY_COOLDOWNS.pop(own_key, None)
+                    for mk in [mk for mk in _MODEL_COOLDOWNS if mk[0] == own_key]:
+                        _MODEL_COOLDOWNS.pop(mk, None)
+                    GeminiRateLimiter.reset(own_key)
+                _RR_INDEX[owner] = 0
+            elif key:
                 k = key.strip()
                 _KEY_COOLDOWNS.pop(k, None)
                 for mk in list(_MODEL_COOLDOWNS.keys()):
@@ -624,8 +685,7 @@ class GeminiKeyPool:
                 _KEY_COOLDOWNS.clear()
                 _MODEL_COOLDOWNS.clear()
                 GeminiRateLimiter.reset()
-                global _RR_INDEX
-                _RR_INDEX = 0
+                _RR_INDEX.clear()
 
             try:
                 from backend.ai_polisher import reset_gemini_quota_exhaustion
@@ -647,8 +707,22 @@ class GeminiKeyPool:
         """
         Checks if any exhausted keys in the pool have their cooldown expired.
         If at least one key is now active, resets circuit breaker and returns True.
+        User accounts: expired cooldowns of every user's keys are dropped, and each user's circuit breaker is reset
+        as soon as one of that user's own keys is usable again.
         """
         now = time.time()
+        if _pool_owner() is not None:
+            with _pool_lock:
+                expired_any = False
+                for table in (_KEY_COOLDOWNS, _MODEL_COOLDOWNS):
+                    for k in [k for k, until in table.items() if now >= until]:
+                        table.pop(k, None)
+                        expired_any = True
+            try:
+                from backend.ai_polisher import release_quota_breakers_with_usable_keys
+                return release_quota_breakers_with_usable_keys() or expired_any
+            except Exception:
+                return expired_any
         with _pool_lock:
             keys = GeminiKeyPool.get_keys()
             if not keys:
@@ -796,5 +870,7 @@ def resolve_gemini_api_key(explicit_key: Optional[str] = None) -> str:
     keys = GeminiKeyPool.get_keys()
     if keys:
         return keys[0]
+    if _pool_owner() is not None:
+        return ""  # user accounts: only the user's own keys, never a server-wide one
     from backend.settings_manager import get_setting
     return (get_setting("gemini_api_key", "") or "").strip() or os.environ.get("GEMINI_API_KEY", "").strip()

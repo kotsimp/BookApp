@@ -1,7 +1,8 @@
 """
 auth.py - Optional user accounts with administrators (opt-in: BOOKAPP_AUTH=1). Off by default: nothing changes.
 
-* Two roles. 'admin': manages users, Gemini API keys and settings, sees every job. 'user': own jobs only.
+* Two roles. 'admin': manages users and settings, sees every job. 'user': own jobs only. Everyone, administrators
+  too, adds, sees and uses only their own Gemini API keys (backend/user_keys.py, deleted with the account).
 * The first administrator on a headless server: while no account exists, a one-time setup code is written to the
   server log and to data/setup_code.txt; open /setup in any browser and enter it. Alternatively, on the server:
   `python -m backend.auth create-admin NAME`. The same tool resets a forgotten password (recovery = server access).
@@ -60,11 +61,8 @@ OPEN_PATHS = frozenset({
 # A user who must change a temporary password can reach only these until it is changed
 PASSWORD_CHANGE_PATHS = frozenset({"/api/auth/status", "/api/auth/me", "/api/auth/change-password", "/api/auth/logout"})
 # Administrator-only endpoints: (method or '*', path, match as prefix)
+# (Gemini API keys are not among them: everyone manages their own; /api/settings refuses users the shared settings)
 _ADMIN_ONLY = (
-    ("POST", "/api/settings", False),
-    ("DELETE", "/api/settings/", True),
-    ("*", "/api/gemini/pool", False),
-    ("POST", "/api/gemini/reset-quota", False),
     ("*", "/api/admin/", True),
     ("*", "/api/jobs/tests/cleanup", False),
     ("*", "/api/debug/", True),
@@ -117,6 +115,13 @@ CREATE TABLE IF NOT EXISTS sessions (
     ip TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+CREATE TABLE IF NOT EXISTS user_api_keys (
+    user_id TEXT NOT NULL,
+    position INTEGER NOT NULL,
+    api_key TEXT NOT NULL,
+    added_at REAL NOT NULL,
+    PRIMARY KEY (user_id, position)
+);
 CREATE TABLE IF NOT EXISTS audit (
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     ts REAL NOT NULL,
@@ -490,6 +495,7 @@ def delete_user(actor: Actor, user_id: str, ip: str = "", detail: str = "") -> D
         if row["role"] == "admin" and not row["disabled"] and _active_admins(c, user_id) == 0:
             raise AuthError("last_admin")
         c.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
+        c.execute("DELETE FROM user_api_keys WHERE user_id = ?", (user_id,))  # the user's own Gemini keys
         c.execute("DELETE FROM users WHERE id = ?", (user_id,))
     audit(actor, "user_deleted", row["username"], detail, ip)
     return _public(row)
