@@ -1,7 +1,7 @@
 # 📖 User Manual
 ### AI Book Companion · DocTranslate & AudioBook
 
-Welcome to the **AI Book Companion** (DocTranslate & AudioBook) user guide. This application allows you to translate documents between English and Greek while preserving original formatting, create professional-grade audiobooks in MP3 and M4B formats using natural Microsoft Edge neural voices, and get to know every book through summaries, characters and questions (Book Insights). The page's title reads **AI Book Companion**, with *DocTranslate & AudioBook · Comprehensive Translation & Localization Platform* under it (in Greek on the Greek page).
+Welcome to the **AI Book Companion** (DocTranslate & AudioBook) user guide. This application allows you to translate documents between English and Greek while preserving original formatting, create professional-grade audiobooks in MP3 and M4B formats using natural Microsoft Edge neural voices, and get to know every book through summaries, characters and questions (Book Insights). The page's title reads **AI Book Companion**, with *DocTranslate & AudioBook · AI translation, audiobooks and book insights* under it (in Greek on the Greek page: *DocTranslate & AudioBook · Μετάφραση με AI, ηχητικά βιβλία και ανάλυση βιβλίων*).
 
 ---
 

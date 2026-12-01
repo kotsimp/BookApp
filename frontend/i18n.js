@@ -11,7 +11,7 @@ const UI_LANG_KEY = 'bookapp_ui_lang';
 // [Greek, English, ...other wordings found in the pages]
 const I18N_PAIRS = [
   // ── Top bar, account, modes, tabs ──
-  ['DocTranslate & AudioBook · Ολοκληρωμένη πλατφόρμα μετάφρασης & τοπικοποίησης', 'DocTranslate & AudioBook · Comprehensive Translation & Localization Platform'],
+  ['DocTranslate & AudioBook · Μετάφραση με AI, ηχητικά βιβλία και ανάλυση βιβλίων', 'DocTranslate & AudioBook · AI translation, audiobooks and book insights'],
   ['Ο λογαριασμός μου · αλλαγή κωδικού', 'My account · change password'],
   ['Διαχείριση χρηστών', 'Manage users'],
   ['👥 Χρήστες', '👥 Users'],
