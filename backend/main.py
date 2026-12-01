@@ -484,28 +484,56 @@ async def health():
     return {"status": "ok", "message": "DocTranslate is running"}
 
 
+def _language_sample(file_path: str, file_type: str, size: int) -> str:
+    """The document's first `size` characters of text."""
+    sample_parts = []
+    total_len = 0
+    for page in parse_document(file_path, file_type):
+        txt = page.get("text", "")
+        if txt:
+            sample_parts.append(txt)
+            total_len += len(txt)
+        if total_len >= size:
+            break
+    return " ".join(sample_parts)[:size]
+
+
+def _language_of_sample(sample: str) -> Optional[str]:
+    if not sample.strip():
+        return None
+    greek_count = sum(1 for ch in sample if ("\u0370" <= ch <= "\u03ff") or ("\u1f00" <= ch <= "\u1fff"))
+    latin_count = sum(1 for ch in sample if ("a" <= ch <= "z") or ("A" <= ch <= "Z"))
+    from backend import languages
+    if greek_count == 0 and latin_count == 0:
+        return languages.detect(sample)  # a Russian book (or no letters: None)
+    if greek_count >= latin_count:
+        return "greek"
+    found = languages.detect(sample)
+    return found if found != "greek" else "english"
+
+
 def _detect_document_language(file_path: str, file_type: str) -> Optional[str]:
-    """Quickly detect whether a document is primarily 'greek' or 'english'."""
+    """Quickly detect the language a document is in: 'greek' or 'english' as always, and the new languages
+    ('french', 'german', 'spanish', 'italian', 'portuguese', 'russian': backend/languages.py)."""
     try:
-        sample_parts = []
-        total_len = 0
-        for page in parse_document(file_path, file_type):
-            txt = page.get("text", "")
-            if txt:
-                sample_parts.append(txt)
-                total_len += len(txt)
-            if total_len >= 3000:
-                break
-        sample = " ".join(sample_parts)[:3000]
-        if not sample.strip():
-            return None
-        greek_count = sum(1 for ch in sample if ("\u0370" <= ch <= "\u03ff") or ("\u1f00" <= ch <= "\u1fff"))
-        latin_count = sum(1 for ch in sample if ("a" <= ch <= "z") or ("A" <= ch <= "Z"))
-        if greek_count == 0 and latin_count == 0:
-            return None
-        return "greek" if greek_count >= latin_count else "english"
+        return _language_of_sample(_language_sample(file_path, file_type, 3000))
     except Exception:
         return None
+
+
+def _document_languages(file_path: str, file_type: str) -> tuple:
+    """(the language as _detect_document_language finds it, whether the document is clearly in a language BookApp
+    does not support: languages.unsupported, on its first 12,000 characters), from one reading of the document."""
+    try:
+        sample = _language_sample(file_path, file_type, 12000)
+    except Exception:
+        return None, False
+    from backend import languages
+    try:
+        foreign = languages.unsupported(sample)
+    except Exception:
+        foreign = False
+    return _language_of_sample(sample[:3000]), foreign
 
 
 @app.post("/api/upload")
@@ -628,7 +656,7 @@ async def upload_file(file: UploadFile = File(...)):
     except Exception:
         page_count = 0
 
-    detected_language = await asyncio.to_thread(_detect_document_language, str(final_path), file_type)
+    detected_language, unsupported_language = await asyncio.to_thread(_document_languages, str(final_path), file_type)
 
     from backend.parsers import detect_is_graphic_novel
     comic_info = await asyncio.to_thread(detect_is_graphic_novel, str(final_path), file_type, file.filename)
@@ -652,7 +680,8 @@ async def upload_file(file: UploadFile = File(...)):
     )
 
     logger.info(
-        f"Uploaded: {file.filename} → job_id={job.job_id}, pages≈{page_count}, lang={detected_language}, is_comic={comic_info['is_comic']}, is_scanned={comic_info['is_scanned']}"
+        f"Uploaded: {file.filename} → job_id={job.job_id}, pages≈{page_count}, lang={detected_language}"
+        f"{' (a language BookApp does not support)' if unsupported_language else ''}, is_comic={comic_info['is_comic']}, is_scanned={comic_info['is_scanned']}"
     )
 
     return {
@@ -661,6 +690,9 @@ async def upload_file(file: UploadFile = File(...)):
         "file_type": file_type,
         "estimated_pages": page_count,
         "detected_language": detected_language,
+        # clearly in another language (Dutch, Polish, Arabic ...): the page warns; detected_language is the closest
+        # of BookApp's languages, as before
+        "unsupported_language": unsupported_language,
         "is_comic": is_comic,
         "is_scanned": comic_info["is_scanned"],
         "scan_kind": ("book" if scanned_book else "comic") if scanned_pdf else "",
@@ -894,10 +926,15 @@ def _estimate_requests(job, ai_polish: bool, max_quality: bool, layout_mode: str
         revise = 1 if requests["revise"] else 0
         model = ai_engines.get_config()[paid]["model"]
         greek_source = (source_lang or getattr(job, "source_lang", "") or "").lower() in ("greek", "el")
+        source_script, target_script = ("greek", "latin") if greek_source else ("latin", "greek")
+        from backend import languages
+        pair = (source_lang or getattr(job, "source_lang", ""), getattr(job, "target_lang", ""))
+        if languages.involves_new(*pair):  # measured by alphabet: Greek, Cyrillic or Latin
+            source_script, target_script = (languages.script(lang) for lang in pair)
         paid_estimate = ai_engines.estimate_cost(
             paid, model, sum(requests.values()), text_chars=int(text_chars * (1 + 2.1 * revise)),
             out_chars=int(text_chars * 1.1 * (1 + revise)), images=requests["read"],
-            source_script="greek" if greek_source else "latin", target_script="latin" if greek_source else "greek")
+            source_script=source_script, target_script=target_script)
     return {
         "engine": paid or "gemini",
         "paid": paid_estimate,  # Claude / OpenAI: about what it costs, in US dollars (low_usd - high_usd)
@@ -1017,7 +1054,8 @@ def _leftover_notes(translated: str, original_path: Path, target_lang: str) -> l
     from backend.ai_polisher import translation_leftover_notes
     try:
         original = original_path.read_text(encoding="utf-8") if original_path.is_file() else ""
-        return translation_leftover_notes(translated, original, greek_target=target_lang.lower() in ("greek", "el"))
+        return translation_leftover_notes(translated, original, greek_target=target_lang.lower() in ("greek", "el"),
+                                          target_lang=target_lang)
     except Exception as e:  # a report must never fail the translation
         logger.warning(f"Leftover check skipped: {e}")
         return []
@@ -1368,6 +1406,9 @@ def _learn_from_translation(job_id: str, out_dir: Path, comic: bool) -> None:
             return
         title = Path(job.file_name or job_id).stem
         owner = job.owner or current_user_id()  # a book from before accounts: the administrator who translated it
+        from backend import languages
+        if not languages.glossary_pair(job.source_lang, job.target_lang):
+            return  # the Glossary is English <-> Greek: a French or Russian translation's names are no pairs of it
         if comic:
             glossary_learning.learn_from_comic(owner, job_id, title, out_dir, job.target_lang)
             return
@@ -1691,6 +1732,10 @@ def _text_language(text: str) -> str:
     sample = (text or "")[:20000]
     greek = len(re.findall(r"[\u0370-\u03ff\u1f00-\u1fff]", sample))
     latin = len(re.findall(r"[A-Za-z]", sample))
+    from backend import languages
+    found = languages.detect(sample)
+    if found in languages.NEW:  # French, German, ... and Russian (live finding: AI Polish took French for English)
+        return found
     return "english" if latin and greek < 0.25 * (greek + latin) else "greek"  # Greek technical prose is full of Latin
 
 
@@ -1976,6 +2021,10 @@ def _bilingual_subtitle(source_lang: str, target_lang: str) -> str:
     greek = (target_lang or "").lower() in ("greek", "el")
 
     def name(lang: str) -> str:
+        from backend import languages
+        found = languages.info(lang)
+        if found and (lang or "").lower() not in _LANGUAGE_NAMES:
+            return found.greek_name if greek else found.name
         return _LANGUAGE_NAMES.get((lang or "").lower(), ((lang or "").title(),) * 2)[1 if greek else 0]
 
     edition = "δίγλωσση έκδοση" if greek else "bilingual edition"
@@ -2444,11 +2493,14 @@ async def get_job_text(job_id: str):
     if not translated_text and original_text:
         translated_text = original_text
 
+    from backend import languages  # which language each is in: the audiobook picks its voices by it
     return {
         "job_id": job_id,
         "file_name": job.file_name if job else "",
         "translated_text": translated_text,
         "original_text": original_text,
+        "original_language": languages.detect(original_text) if original_text.strip() else None,
+        "translated_language": languages.detect(translated_text) if translated_text.strip() else None,
     }
 
 
@@ -2538,7 +2590,9 @@ async def update_job_text(job_id: str, req: UpdateTextRequest):
 
 def _learn_from_edit(job, out_dir: Path, before: str, after: str) -> list:
     """A name the user wrote another way everywhere: kept with the book, offered for the Glossary (never fails a save)."""
-    from backend import glossary_learning
+    from backend import glossary_learning, languages
+    if not languages.glossary_pair(job.source_lang, job.target_lang):
+        return []  # the Glossary is English <-> Greek
     try:
         changes = glossary_learning.learn_from_edit(job.owner or current_user_id(), job.job_id,
                                                     Path(job.file_name or job.job_id).stem, out_dir, before, after,
@@ -2561,6 +2615,8 @@ class SettingsRequest(BaseModel):
     anthropic_model: Optional[str] = None
     openai_api_key: Optional[str] = None
     openai_model: Optional[str] = None
+    # The languages the page offers (backend/languages.py): at least two; with user accounts the user's own
+    enabled_languages: Optional[list[str]] = None
 
 
 def _shared_settings_forbidden() -> bool:
@@ -2604,7 +2660,15 @@ async def get_app_settings():
         "has_ai_key": has_key or bool(paid),  # AI work can run: Gemini keys, or a picked paid engine with its key
         "default_engine": paid or ("gemini" if has_key else "free"),
         **engines,
+        **_language_settings(),
     }
+
+
+def _language_settings() -> dict:
+    """Every language BookApp translates and narrates, and the ones this user turned on (English and Greek until
+    they choose)."""
+    from backend import languages
+    return {"languages": languages.catalogue(), "enabled_languages": languages.enabled_languages()}
 
 
 @app.post("/api/settings")
@@ -2646,12 +2710,19 @@ async def update_app_settings(req: SettingsRequest):
             save_setting("default_quota_behavior", val)
     if req.final_refinement_enabled is not None:
         save_setting("final_refinement_enabled", bool(req.final_refinement_enabled))
+    if req.enabled_languages is not None:  # each user's own (accounts on), not a shared setting
+        from backend import languages
+        try:
+            await asyncio.to_thread(languages.set_enabled_languages, req.enabled_languages)
+        except ValueError as e:
+            raise HTTPException(400, str(e))
     from backend.queue_manager import is_queue_paused_for_quota, resume_queue_after_quota
     keys_changed = req.gemini_api_keys is not None or req.gemini_api_key is not None
     if keys_changed and is_queue_paused_for_quota() and GeminiKeyPool.get_keys():
         resume_queue_after_quota(_execute_queue_item)
     from backend import ai_engines
-    return {"status": "ok", "pool": GeminiKeyPool.get_pool_status(), **ai_engines.public_config()}
+    return {"status": "ok", "pool": GeminiKeyPool.get_pool_status(), **ai_engines.public_config(),
+            **_language_settings()}
 
 
 class AiKeyCheckRequest(BaseModel):

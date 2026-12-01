@@ -261,6 +261,8 @@ def detect_language(text: str) -> Optional[str]:
         if words and sum(1 for w in words if w in _EN_STOPWORDS) / len(words) >= 0.06:
             return "english"
         return "other"
+    if sum(1 for ch in sample if "Ѐ" <= ch <= "ӿ") / total >= 0.5:
+        return "other"  # a Russian book: as a French one, written in its own language when "auto"
     return None
 
 

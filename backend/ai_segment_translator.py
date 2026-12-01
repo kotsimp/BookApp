@@ -102,6 +102,11 @@ async def translate_segments_with_gemini(
         return [r or "" for r in results]
 
     greek = is_greek(target_lang)
+    from backend import languages as _languages
+    from backend.ai_polisher import set_language_pair
+    new_pair = _languages.involves_new(source_lang, target_lang)  # French, German, ... on either side
+    if new_pair:
+        set_language_pair(source_lang, target_lang)
     system = build_direct_translation_prompt(source_lang, target_lang, style)
     system += _SEGMENT_PROTOCOL_EL if greek else _SEGMENT_PROTOCOL_EN
     full_text = "\n\n".join(segments[i] for i in todo)
@@ -112,10 +117,11 @@ async def translate_segments_with_gemini(
             if dossier:
                 from backend.book_names import record_dossier
                 from backend.glossary import align_dossier
-                dossier = align_dossier(dossier, style, target_lang)  # the Glossary's (and the series') spellings
+                if not new_pair:  # the Glossary's (and the series') spellings: English <-> Greek
+                    dossier = align_dossier(dossier, style, target_lang)
                 record_dossier(dossier)  # kept with the book of the running translation
                 system += dossier_header("translation", target_lang) + dossier + "\n"
-        glossary = load_glossary(style=style) or {}
+        glossary = {} if new_pair else (load_glossary(style=style) or {})  # the Glossary is English <-> Greek
         low = full_text.lower()
         matched = [(k, v) for k, v in glossary.items() if k.lower() in low][:50] if greek else []
         if not greek:
@@ -149,7 +155,15 @@ async def translate_segments_with_gemini(
                 logger.warning(f"AI segment batch failed ({e}); falling back for {len(ids)} segments.")
                 return
             got = parse_segments(out, list(range(1, len(ids) + 1)))
-            if not greek:  # a segment left in Greek is not an English translation
+            if new_pair:  # a segment in another alphabet than the target's was not translated
+                target_script = _languages.script(target_lang)
+                for k, value in list(got.items()):
+                    counts = _languages.script_counts(value)
+                    main = max(counts, key=counts.get)
+                    if (counts[main] >= 20 and main != target_script) or _languages.reads_as(value, source_lang,
+                                                                                               target_lang):
+                        del got[k]
+            elif not greek:  # a segment left in Greek is not an English translation
                 for k, value in list(got.items()):
                     in_greek, in_latin = _script_counts(value)
                     if in_greek >= 20 and in_greek > in_latin:

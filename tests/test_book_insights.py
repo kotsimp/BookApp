@@ -645,7 +645,8 @@ class TestErrors(InsightsBase):
         self.assertEqual(len(FAKE.calls), calls_before, "ineligible documents must not consume API calls")
 
     def test_language_detection_failure(self):
-        job = new_doc_job(("Ж" * 6 + " ") * 400, name="test_insights_cyr.txt")
+        # a script BookApp does not know (Russian is one of its languages now: written in its own when "auto")
+        job = new_doc_job(("Ժ" * 6 + " ") * 400, name="test_insights_arm.txt")
         st, data = api("POST", "/insights/generate", {"job_id": job, "insight_type": "summary", "api_key": "k"})
         self.assertEqual(st, 422)
         self.assertIn("γλώσσας", data["detail"])

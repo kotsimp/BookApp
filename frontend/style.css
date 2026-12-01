@@ -525,18 +525,6 @@ select option:disabled {
   margin-bottom: 20px;
 }
 
-.lang-chip {
-  flex: 1;
-  padding: 14px 16px;
-  background: var(--bg-input);
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  text-align: center;
-  font-weight: 600;
-  font-size: 0.95rem;
-  color: var(--text-primary);
-}
-
 .lang-swap-btn {
   width: 44px; height: 44px;
   border-radius: 50%;
@@ -2287,3 +2275,29 @@ p.reader-page-target { background: rgba(124, 58, 237, 0.08); border-radius: 6px;
 }
 .ai-engine-measured { font-size: 0.78rem; color: var(--text-muted); }
 .ai-engine-measured.measured { color: var(--emerald); }
+
+/* 🌍 Languages: the direction's two choices and the window of the languages turned on (languages.js) */
+.lang-label-row { display: flex; justify-content: space-between; align-items: center; gap: 8px; }
+.lang-settings-btn { white-space: nowrap; flex-shrink: 0; padding: 3px 10px; border: 1px solid var(--border); border-radius: 999px; background: var(--bg-input);
+  color: var(--text-secondary); font-size: 0.78rem; font-weight: 600; cursor: pointer; text-transform: none; }
+.lang-settings-btn:hover, .lang-settings-btn:focus-visible { border-color: var(--border-focus); color: var(--text-primary); }
+.lang-select { flex: 1; min-width: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--bg-input); color: var(--text-primary); font-size: 0.95rem; font-weight: 600; }
+.lang-select:focus { outline: none; border-color: var(--border-focus); }
+.lang-checks { display: grid; grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); gap: 8px; margin: 12px 0; }
+.lang-check { display: flex; align-items: center; gap: 8px; padding: 9px 12px; border: 1px solid var(--border);
+  border-radius: var(--radius-sm); background: var(--bg-input); color: var(--text-primary); cursor: pointer; }
+.lang-check small { color: var(--text-muted); }
+.lang-check:has(input:checked) { border-color: var(--border-focus); }
+.lang-modal-note { color: var(--text-secondary); font-size: 0.88rem; margin: 0 0 8px; }
+.lang-modal-hint { font-size: 0.8rem; color: var(--text-muted); }
+.file-lang-warning { margin-top: 6px; font-size: 0.8rem; line-height: 1.45; color: var(--amber); }
+.file-lang-warning[hidden] { display: none; }
+[data-theme="light"] .file-lang-warning { color: #b45309; }  /* amber readable on white */
+.lang-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
+@media (max-width: 520px) {  /* a phone: the two choices one above the other, the names in full */
+  .lang-direction { flex-direction: column; align-items: stretch; gap: 8px; }
+  .lang-direction .lang-select { width: 100%; }
+  .lang-direction .lang-swap-btn { align-self: center; transform: rotate(90deg); }
+  .lang-direction .lang-swap-btn:hover { transform: rotate(270deg) scale(1.1); }
+}

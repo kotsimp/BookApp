@@ -119,7 +119,8 @@ def _clean(text: str) -> str:
 
 
 def _lang_code(lang: str) -> str:
-    return "el" if (lang or "").lower() in ("greek", "el") else "en"
+    from backend import languages
+    return languages.code(lang, "en")
 
 
 CSS = """

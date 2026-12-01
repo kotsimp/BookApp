@@ -39,6 +39,7 @@ function getClientApiKey() {
 
 function applyGeminiKeyState(sData) {
   if (!sData) return;
+  if (typeof applyLanguageSettings === 'function') applyLanguageSettings(sData);  // 🌍 the languages turned on (languages.js)
   // AI work can run: Gemini keys, or a paid engine (Claude, OpenAI) picked with its key (ai_engine.js)
   geminiKeyState.hasKey = Boolean(sData.has_ai_key !== undefined ? sData.has_ai_key : sData.has_gemini_key);
   if (typeof applyAiEngineState === 'function') applyAiEngineState(sData);
@@ -195,6 +196,7 @@ function applyAppMode(mode) {
     // Audiobook defaults for Basic Mode: Greek, Nestoras, Literature style
     const abLang = document.getElementById('ab-lang-select');
     if (abLang && abLang.value !== 'greek') {
+      if (!Array.from(abLang.options || []).some((o) => o.disabled)) _offerLanguage(abLang, 'greek');  // 🌍 may not list it
       const greekOpt = abLang.querySelector ? abLang.querySelector('option[value="greek"]') : null;
       if (!greekOpt || !greekOpt.disabled) {
         abLang.value = 'greek';
@@ -380,6 +382,7 @@ function showSelectedFile(prefix, file) {
 
   document.getElementById(`${prefix}-file-icon`).textContent = icon;
   document.getElementById(`${prefix}-file-name`).textContent = file.name;
+  if (typeof showLanguageWarning === 'function') showLanguageWarning(prefix, null);  // the last file's note goes
   showUploadProgress(prefix, file, 0, file.size);
   document.getElementById(`${prefix}-selected-file`).classList.add('visible');
   document.getElementById(`${prefix}-upload-zone`).style.display = 'none';
@@ -393,6 +396,7 @@ function removeFile(prefix) {
     upload.abort();
   }
   hideUploadProgress(prefix);
+  if (typeof showLanguageWarning === 'function') showLanguageWarning(prefix, null);
   state[prefix].file = null;
   state[prefix].jobId = null;
   if (typeof onBookChanged === 'function') onBookChanged(prefix);
@@ -750,6 +754,8 @@ async function uploadFile(prefix, file) {
       if (directBtn) directBtn.disabled = false;
     }
     toast(`✅ "${file.name}" uploaded successfully.`, 'success');
+    // a book in a language BookApp does not support (Dutch, Polish, Arabic ...): a note under the file
+    if (typeof showLanguageWarning === 'function') showLanguageWarning(prefix, data);
 
     // Direct upload in Audiobook tab: lock Audio Language to detected document language
     if (prefix === 'ab') {
@@ -774,6 +780,12 @@ async function uploadFile(prefix, file) {
         setLangs('greek', 'english');
       } else if (data.detected_language === 'english') {
         setLangs('english', 'greek');
+      } else if (langConfig[data.detected_language]) {
+        // French, German, Spanish, Italian, Portuguese, Russian: Basic mode into Greek; Advanced mode into the
+        // language chosen (into Greek when that is the book's own)
+        const chosen = document.getElementById('tr-target-lang')?.value;
+        const keep = currentAppMode !== 'basic' && chosen && chosen !== data.detected_language;
+        setLangs(data.detected_language, keep ? chosen : 'greek');
       }
 
       const autoDetectedComic = Boolean(data.is_comic) || ['cbz', 'cbr', 'zip'].includes(ext);
@@ -902,10 +914,41 @@ function applyDetectedGenre(genre, silent = false) {
 }
 
 // ── Language Swap (Translate Tab) ──────────────────────────
+// The languages BookApp translates and narrates (backend/languages.py), in the order the page lists them; the ones
+// shown in the choices are the user's (🌍, languages.js): English and Greek until they choose.
 const langConfig = {
-  english: { label: '🇬🇧 English', code: 'english' },
-  greek:   { label: '🇬🇷 Greek',   code: 'greek' },
+  english:    { label: '🇬🇧 English',    code: 'english',    name: 'English',    el: 'Αγγλικά' },
+  greek:      { label: '🇬🇷 Greek',      code: 'greek',      name: 'Greek',      el: 'Ελληνικά' },
+  french:     { label: '🇫🇷 French',     code: 'french',     name: 'French',     el: 'Γαλλικά' },
+  german:     { label: '🇩🇪 German',     code: 'german',     name: 'German',     el: 'Γερμανικά' },
+  spanish:    { label: '🇪🇸 Spanish',    code: 'spanish',    name: 'Spanish',    el: 'Ισπανικά' },
+  italian:    { label: '🇮🇹 Italian',    code: 'italian',    name: 'Italian',    el: 'Ιταλικά' },
+  portuguese: { label: '🇵🇹 Portuguese', code: 'portuguese', name: 'Portuguese', el: 'Πορτογαλικά' },
+  russian:    { label: '🇷🇺 Russian',    code: 'russian',    name: 'Russian',    el: 'Ρωσικά' },
 };
+
+// A choice of languages offers these ones (and keeps the one it shows, unless told not to)
+function setSelectLanguages(select, keys, keepCurrent = true) {
+  if (!select || !select.appendChild) return;
+  const current = keepCurrent ? select.value : '';
+  const wanted = Object.keys(langConfig).filter((k) => keys.includes(k) || k === current);
+  select.innerHTML = '';
+  wanted.forEach((k) => {
+    const opt = document.createElement('option');
+    opt.value = k;
+    opt.textContent = langConfig[k].label;
+    select.appendChild(opt);
+  });
+  if (current && wanted.includes(current)) select.value = current;
+}
+
+function _offerLanguage(select, key) {
+  if (!select || !key || !langConfig[key]) return;
+  const options = Array.from(select.options || []);
+  if (options.length && !options.some((o) => o.value === key)) {
+    setSelectLanguages(select, options.map((o) => o.value).concat(key));
+  }
+}
 
 function swapLangs() {
   const src = document.getElementById('tr-source-lang').value;
@@ -914,10 +957,28 @@ function swapLangs() {
 }
 
 function setLangs(src, tgt) {
-  document.getElementById('tr-source-lang').value = src;
-  document.getElementById('tr-target-lang').value = tgt;
-  document.getElementById('tr-source-display').textContent = langConfig[src].label;
-  document.getElementById('tr-target-display').textContent = langConfig[tgt].label;
+  const srcEl = document.getElementById('tr-source-lang');
+  const tgtEl = document.getElementById('tr-target-lang');
+  _offerLanguage(srcEl, src);  // a book's language is shown even when it is not one of the user's
+  _offerLanguage(tgtEl, tgt);
+  srcEl.value = src;
+  tgtEl.value = tgt;
+  state.langPrev = { source: src, target: tgt };
+}
+
+// A choice of language for one side: the same language on both sides swaps them, as ⇄ does
+function onTranslationLangChange(side) {
+  const srcEl = document.getElementById('tr-source-lang');
+  const tgtEl = document.getElementById('tr-target-lang');
+  const prev = state.langPrev || { source: 'english', target: 'greek' };
+  let src = srcEl.value;
+  let tgt = tgtEl.value;
+  if (src === tgt) {
+    if (side === 'source') tgt = prev.source !== src ? prev.source : prev.target;
+    else src = prev.target !== tgt ? prev.target : prev.source;
+  }
+  setLangs(src, tgt);
+  if (typeof scheduleTranslationEstimate === 'function') scheduleTranslationEstimate();
 }
 
 // ── Output Format & Layout Selection ─────────────────────────
@@ -1206,6 +1267,7 @@ function detectTextLanguage(text) {
 function restrictAudiobookLanguage(allowedLang) {
   const langSelect = document.getElementById('ab-lang-select');
   if (!langSelect) return;
+  if (allowedLang) _offerLanguage(langSelect, allowedLang);  // the document's language, turned on or not
   Array.from(langSelect.options || []).forEach(opt => {
     const blocked = Boolean(allowedLang && opt.value !== allowedLang);
     opt.disabled = blocked;
@@ -1236,6 +1298,10 @@ function updateVoices() {
     'Emma (Female)': '👩',
     'Ryan (Male)': '👨',
   };
+  // the other languages' voices: from their label, "Dalia (Female, Mexico)" -> 👩 Dalia ♀ · Mexico
+  const voiceIcon = (name) => voiceIcons[name] || (/\(Female/.test(name) ? '👩' : (/\(Male/.test(name) ? '👨' : '🎙️'));
+  const voiceLabel = (name) => name.replace(/ \((Female|Male)(?:, ([^)]+))?\)/,
+    (m, sex, place) => ` ${sex === 'Female' ? '♀' : '♂'}${place ? ` · ${place}` : ''}`);
 
   grid.innerHTML = '';
   const entries = Object.entries(voices);
@@ -1249,8 +1315,8 @@ function updateVoices() {
     card.className = 'voice-card' + (i === 0 ? ' selected' : '');
     card.dataset.voice = name;
     card.innerHTML = `
-      <div class="voice-card-icon">${voiceIcons[name] || '🎙️'}</div>
-      <div class="voice-card-name">${name.replace(' (Female)', ' ♀').replace(' (Male)', ' ♂')}</div>
+      <div class="voice-card-icon">${voiceIcon(name)}</div>
+      <div class="voice-card-name">${voiceLabel(name)}</div>
       <div class="voice-card-lang">${code}</div>
       <button class="voice-preview-btn" onclick="playVoicePreview('${code}', event)" title="Ακρόαση δείγματος">🔊 Ακρόαση</button>
     `;
@@ -2200,7 +2266,7 @@ function showResult(prefix, data) {
     if (trFmtInput) trFmtInput.value = fmt;
     const layout = (data?.layout_mode || document.getElementById('tr-layout-mode')?.value || 'standard').toLowerCase();
     if (layout === 'comic') {
-      const comicLang = document.getElementById('tr-target-lang')?.value === 'english' ? 'Αγγλικά' : 'Ελληνικά';
+      const comicLang = (langConfig[document.getElementById('tr-target-lang')?.value] || langConfig.greek).el;
       meta.textContent = `Το Graphic Novel / Comic μεταφράστηκε με επιτυχία! Η εικονογράφηση διατηρήθηκε 100% και τα μπαλόνια διαλόγου αποδόθηκαν στα ${comicLang}.`;
     } else {
       meta.textContent = `Your document has been translated. Click below to download the ${label} file.`;
@@ -2226,6 +2292,8 @@ function showResult(prefix, data) {
     const audioLangSelect = document.getElementById('tr-audio-lang');
     const targetLang = document.getElementById('tr-target-lang')?.value || 'greek';
     if (audioLangSelect) {
+      // the audiobook of the translation, or of the original
+      setSelectLanguages(audioLangSelect, [targetLang, document.getElementById('tr-source-lang')?.value || 'english'], false);
       audioLangSelect.value = targetLang;
     }
     if (typeof refreshEpubCharacters === 'function') refreshEpubCharacters();  // the EPUB's Characters page (library.js)
@@ -2775,6 +2843,7 @@ function sendToAudiobook() {
   // Set language dropdown to match the chosen audiobook language and refresh voice cards
   const langSelect = document.getElementById('ab-lang-select');
   if (langSelect) {
+    _offerLanguage(langSelect, chosenLang);  // a language the user has not turned on, chosen for this book
     langSelect.value = chosenLang;
     updateVoices();
   }
@@ -2786,14 +2855,14 @@ function sendToAudiobook() {
   if (useTranslated) useTranslated.checked = shouldUseTranslated;
   const useTranslatedLabel = document.getElementById('ab-use-translated-label');
   if (useTranslatedLabel) {
-    const tgtName = targetLang === 'greek' ? 'Greek' : 'English';
-    const srcName = sourceLang === 'greek' ? 'Greek' : 'English';
+    const tgtName = (langConfig[targetLang] || langConfig.english).name;
+    const srcName = (langConfig[sourceLang] || langConfig.english).name;
     useTranslatedLabel.textContent = `Use translated text (${tgtName}) — uncheck to narrate original (${srcName})`;
   }
 
   // Switch to the Audiobook tab
   switchTab('audiobook');
-  const langLabel = chosenLang === 'greek' ? 'Greek' : 'English';
+  const langLabel = (langConfig[chosenLang] || langConfig.english).name;
   const sourceDesc = shouldUseTranslated ? 'translated text' : 'original document';
   toast(`Ready to create ${langLabel} audiobook from ${sourceDesc}!`, 'info');
 }
@@ -2804,6 +2873,7 @@ function syncAudiobookLangWithSource() {
   const targetLang = document.getElementById('tr-target-lang')?.value || 'greek';
   const langSelect = document.getElementById('ab-lang-select');
   if (langSelect) {
+    _offerLanguage(langSelect, useTranslated ? targetLang : sourceLang);
     langSelect.value = useTranslated ? targetLang : sourceLang;
     updateVoices();
   }
@@ -3044,16 +3114,18 @@ async function loadHistoryJob(jobId, mode, tab = null) {
           const transOpt = document.getElementById('ab-translate-option');
           const useTranslated = document.getElementById('ab-use-translated');
           if (!hasTrans) {
-            const detLang = detectTextLanguage(textData.original_text || '');
+            // the server names the language (French, Russian...); the page's own guess knows Greek and English
+            const detLang = textData.original_language || detectTextLanguage(textData.original_text || '');
             restrictAudiobookLanguage(detLang);
             if (transOpt) transOpt.style.display = 'none';
           } else {
             restrictAudiobookLanguage(null);
             if (transOpt) transOpt.style.display = 'block';
             if (useTranslated) useTranslated.checked = true;
-            const transLang = detectTextLanguage(textData.translated_text || '');
+            const transLang = textData.translated_language || detectTextLanguage(textData.translated_text || '');
             const langSelect = document.getElementById('ab-lang-select');
             if (langSelect && transLang) {
+              _offerLanguage(langSelect, transLang);
               langSelect.value = transLang;
               updateVoices();
             }
@@ -3109,6 +3181,7 @@ function restoreAudiobookOptions(o) {
   const el = (id) => document.getElementById(id);
   const lang = el('ab-lang-select');
   if (lang && o.language) {
+    _offerLanguage(lang, o.language);  // a resumed audiobook in a language not turned on
     lang.value = o.language;
     updateVoices();
   }
@@ -5054,21 +5127,29 @@ function showBatchUploadProgress(index, count, file, fileLoaded, batchLoaded, ba
 }
 
 // After the uploads: the box goes away when all went up, or stays with the files that did not and why
-function finishBatchUpload(uploaded, count, failed) {
+function finishBatchUpload(uploaded, count, failed, foreign = []) {
   const box = document.getElementById('tr-batch-upload');
   const text = document.getElementById('tr-batch-upload-text');
   const fill = document.getElementById('tr-batch-upload-fill');
   if (!box || !text || !fill) return;
   fill.classList.remove('shimmer');
-  if (!failed.length) {
+  if (!failed.length && !foreign.length) {
     box.style.display = 'none';
     fill.style.width = '0%';
     return;
   }
   box.style.display = '';
   fill.style.width = `${Math.round((uploaded / Math.max(count, 1)) * 100)}%`;
-  text.innerHTML = `⚠️ Ανέβηκαν ${uploaded} από ${count} αρχεία. Δεν ανέβηκαν:<br>`
-    + failed.map(([name, reason]) => `• <strong>${escHtml(name)}</strong>: ${escHtml(reason)}`).join('<br>')
+  // the files in a language BookApp does not support: queued, listed here as well as in a toast
+  const foreignHtml = foreign.length
+    ? `⚠️ Δεν φαίνονται να είναι σε μία από τις γλώσσες του BookApp (ελέγξτε τη μετάφρασή τους):<br>`
+      + foreign.map((name) => `• <strong>${escHtml(name)}</strong>`).join('<br>')
+    : '';
+  text.innerHTML = (failed.length
+    ? `⚠️ Ανέβηκαν ${uploaded} από ${count} αρχεία. Δεν ανέβηκαν:<br>`
+      + failed.map(([name, reason]) => `• <strong>${escHtml(name)}</strong>: ${escHtml(reason)}`).join('<br>')
+      + (foreignHtml ? '<br>' : '')
+    : '') + foreignHtml
     + ` <button type="button" class="btn-sm btn-outline" style="margin-left:6px; padding:1px 8px"`
     + ` onclick="document.getElementById('tr-batch-upload').style.display='none'">✕</button>`;
 }
@@ -5139,6 +5220,7 @@ async function enqueueMultipleFiles(files) {
   let added = 0;
   const uploadedPayloads = [];
   const failedUploads = [];  // [name, reason]: listed under the queue when the uploads end, not only in toasts
+  const foreignUploads = [];  // names of files in a language BookApp does not support: listed there too
   const uploadable = filesToUpload.filter((file) => {
     const ok = allowed.includes('.' + file.name.split('.').pop().toLowerCase());
     if (!ok) failedUploads.push([file.name, 'μη υποστηριζόμενο format']);
@@ -5158,6 +5240,10 @@ async function enqueueMultipleFiles(files) {
         continue;
       }
       const upData = await upRes.json();
+      if (upData.unsupported_language) {  // Dutch, Polish, Arabic ...: still queued, with a warning
+        foreignUploads.push(file.name);
+        toast(`⚠️ "${file.name}": δεν φαίνεται να είναι σε μία από τις γλώσσες του BookApp· ελέγξτε τη μετάφραση.`, 'warning');
+      }
       const isComic = Boolean(upData.is_comic) || ['.cbz', '.cbr', '.zip'].includes(ext);
       const isScanned = Boolean(upData.is_scanned);
       uploadedPayloads.push({ file, ext, upData, isComic, isScanned });
@@ -5168,7 +5254,7 @@ async function enqueueMultipleFiles(files) {
       doneBytes += file.size;
     }
   }
-  finishBatchUpload(uploadedPayloads.length, filesToUpload.length, failedUploads);
+  finishBatchUpload(uploadedPayloads.length, filesToUpload.length, failedUploads, foreignUploads);
 
   // Detect mixed queue (Books + Graphic Novels) BEFORE enqueueing so Auto-Start is safely disabled upfront
   const existingHasComic = (_batchQueueState.items || []).some((it) => it.is_comic);
@@ -5204,12 +5290,16 @@ async function enqueueMultipleFiles(files) {
       }
 
       const detected = currentAppMode === 'basic' && langConfig[upData.detected_language] ? upData.detected_language : null;
+      // Advanced mode keeps the chosen direction, but a book in neither of its two languages (a French book in an
+      // English -> Greek batch) is translated from its own language
+      const ownLang = !detected && langConfig[upData.detected_language]
+        && ![cfg.srcLang, cfg.tgtLang].includes(upData.detected_language) ? upData.detected_language : null;
       const addRes = await fetch(`${API}/queue/add`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           job_id: upData.job_id,
-          source_lang: detected || cfg.srcLang,
+          source_lang: detected || ownLang || cfg.srcLang,
           target_lang: detected ? (detected === 'greek' ? 'english' : 'greek') : cfg.tgtLang,
           output_format: itemFmt,
           layout_mode: itemLayout,

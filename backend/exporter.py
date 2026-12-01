@@ -712,7 +712,12 @@ def _contents_page(lines: list[str]) -> Optional[list[tuple[str, str]]]:
 def _contents_label(titles: list[str]) -> str:
     sample = " ".join(titles)
     greek = len(re.findall(r"[Ͱ-Ͽἀ-῿]", sample))
-    return "Περιεχόμενα" if greek >= len(re.findall(r"[A-Za-z]", sample)) else "Contents"
+    if greek >= len(re.findall(r"[A-Za-z]", sample)) and greek:
+        return "Περιεχόμενα"
+    from backend import languages
+    found = languages.info(languages.detect(sample))
+    return found.contents if found and found.key not in ("greek", "english") else (
+        "Περιεχόμενα" if greek >= len(re.findall(r"[A-Za-z]", sample)) else "Contents")
 
 
 def _prepare_literature_chapters(text: str, default_title: str = "Book") -> list[dict]:
@@ -1396,6 +1401,11 @@ def export_epub(text: str, out_path: Path, title: str = "Translated Book", layou
     safe_text = text or ""
     greek_letters = len(re.findall(r"[\u0370-\u03ff]", safe_text))  # an English book may quote α or Ω
     epub_lang = "el" if greek_letters and greek_letters >= 0.25 * (greek_letters + len(re.findall(r"[A-Za-z]", safe_text))) else "en"
+    if epub_lang == "en":  # French, German, ... and Russian books say so too
+        from backend import languages
+        found = languages.detect(safe_text[:20000])
+        if found and found not in ("english", "greek"):
+            epub_lang = languages.code(found)
 
     book = epub.EpubBook()
     book.set_identifier(str(out_path.stem))
@@ -1665,6 +1675,10 @@ def export_comic_epub(
         book.set_identifier(f"comic-{pdf_p.stem}")
         book.set_title(title)
         comic_lang = "en" if pdf_p.stem.endswith("_translated_english") else "el"
+        from backend import languages
+        stem_lang = pdf_p.stem.rsplit("_translated_", 1)[-1].split("_")[0] if "_translated_" in pdf_p.stem else ""
+        if languages.is_new(stem_lang):
+            comic_lang = languages.code(stem_lang)
         book.set_language(comic_lang)
         book.add_author("BookApp Comic Engine")
         if reading_direction.lower() == "rtl":

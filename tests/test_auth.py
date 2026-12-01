@@ -98,7 +98,7 @@ def session_cookie(headers):
 def fresh_auth_store():
     """No accounts, sessions, audit entries, setup code or lockouts (tables emptied: Windows keeps files locked)."""
     with auth._db() as c:
-        for table in ("users", "sessions", "audit", "user_api_keys", "user_ai_engines"):
+        for table in ("users", "sessions", "audit", "user_api_keys", "user_ai_engines", "user_languages"):
             c.execute(f"DELETE FROM {table}")
     try:
         auth._setup_code_path().unlink()

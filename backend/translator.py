@@ -29,6 +29,12 @@ logger = logging.getLogger(__name__)
 LANG_CODES = {
     "english": "en",
     "greek": "el",
+    "french": "fr",
+    "german": "de",
+    "spanish": "es",
+    "italian": "it",
+    "portuguese": "pt",
+    "russian": "ru",
 }
 
 # Maximum characters per translation request (4000 reduces HTTP round-trips by ~40%)
@@ -131,6 +137,12 @@ def _failover_key() -> str:
 
 
 def _untranslated(result: str, text: str, target_lang: str) -> bool:
+    from backend import languages
+    if languages.is_new(target_lang):  # French, German, ... : the answer is in the target's alphabet, and not the
+        counts = languages.script_counts(result)  # text's own language left as it was (English -> French)
+        main = max(counts, key=counts.get)
+        return (counts[main] >= 20 and main != languages.script(target_lang)) or \
+            languages.reads_as(result, languages.detect(text), target_lang)
     if target_lang.lower() in ("english", "en"):
         in_greek = len(re.findall(r"[Ͱ-Ͽἀ-῿]", result))
         return in_greek >= 20 and in_greek > len(re.findall(r"[a-zA-Z]", result))
@@ -227,7 +239,9 @@ def _resolve_lang_code(lang: Optional[str], default: str) -> str:
         return "en"
     if norm in ("el", "gr", "greek"):
         return "el"
-    return LANG_CODES.get(norm, default)
+    from backend import languages
+    known = languages.normalize(norm)
+    return LANG_CODES.get(known or norm, default)
 
 
 def _extract_gtx_text(data) -> str:
@@ -511,6 +525,10 @@ async def _translate_attempt(
             from backend.ai_polisher import _call_gemini_api, DailyQuotaExhaustedError
             tgt_label = "Modern Greek (δημοτική)" if target_lang.lower().startswith(("gr", "el")) else "English"
             src_label = "English" if source_lang.lower().startswith("en") else "Greek"
+            from backend import languages
+            if languages.involves_new(source_lang, target_lang):  # the stand-in names the new languages too
+                src_label = languages.name(source_lang)
+                tgt_label = tgt_label if target_lang.lower().startswith(("gr", "el")) else languages.name(target_lang)
             prompt = (
                 f"Translate the following text accurately and naturally from {src_label} to {tgt_label}. "
                 f"Preserve paragraph structure and punctuation. Return ONLY the translated text without comments."
@@ -686,7 +704,9 @@ async def translate_document(
     update_job(job_id, current_step="Writing translated file...", progress=95)
     output_text = "\n".join(output_lines)
     from backend.glossary import apply_glossary
-    output_text = apply_glossary(output_text, target_lang, style=style, translated=True)
+    from backend import languages
+    if languages.glossary_pair(source_lang, target_lang):  # the Glossary is English <-> Greek
+        output_text = apply_glossary(output_text, target_lang, style=style, translated=True)
     if target_lang.lower() in ("greek", "el"):
         from backend.typography import format_greek_typography
         output_text = format_greek_typography(output_text)

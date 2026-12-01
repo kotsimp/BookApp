@@ -72,6 +72,9 @@ def entries(out_dir: Path, target_lang: str) -> Optional[Tuple[str, List[Dict[st
     language. Each entry: {"name": as the translation writes it, "original": the book's own, "about": ...}."""
     from backend.book_insights import load_insight
     from backend.book_names import names_map
+    from backend import languages
+    if languages.is_new(target_lang):
+        return None  # the characters lists are written in Greek or English: no page for a French or Russian book
     lang = _lang(target_lang)
     rec = load_insight(Path(out_dir), "characters", lang)
     data = (rec or {}).get("data") or {}

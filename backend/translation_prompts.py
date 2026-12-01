@@ -19,9 +19,16 @@ Bump PROMPT_VERSION whenever prompts change (it is part of the direct-translatio
 
 PROMPT_VERSION = "2026.11-q3"
 
+from backend import languages as _languages  # noqa: E402  (the registry of the languages)
+
 
 def is_greek(lang: str) -> bool:
     return (lang or "").strip().lower() in ("greek", "el", "ell", "gr")
+
+
+def _is_new(lang: str) -> bool:
+    """French, German, Spanish, Italian, Portuguese, Russian: prompts of their own (English and Greek keep theirs)."""
+    return _languages.is_new(lang)
 
 
 # ---------------------------------------------------------------------------
@@ -72,6 +79,30 @@ ENGLISH_QUALITY_RULES = (
     "D. BOOK-WIDE CONSISTENCY: same rendering for every name and term, same tense and person, following the dossier and "
     "style sheet when given.\n"
 )
+
+_ENGLISH_TYPOGRAPHY = ("standard English punctuation, “double quotes” for dialogue with ‘single’ nested quotes; English "
+                       "title case for chapter titles only if the book uses it consistently.")
+
+
+def _new_quality_rules(target_lang: str) -> str:
+    """The quality rules of a translation into a language other than Greek, for the new languages (and English from
+    one of them)."""
+    lang = _languages.info(target_lang)
+    n = lang.name if lang else str(target_lang).title()
+    typography = (lang.typography if lang and lang.typography else _ENGLISH_TYPOGRAPHY)
+    return (
+        "QUALITY RULES (DEMANDING READER):\n"
+        "A. FIDELITY: no omissions, additions, summaries or explanations. Keep meaning, nuance, intensity, humour, register "
+        "and the author's voice. Do NOT embellish: never add adjectives, images or emotions that are not in the source, and "
+        "do not tone expressions up or down. Keep sentence length and rhythm close to the source.\n"
+        f"B. NATURAL {n.upper()}: rebuild the source language's syntax idiomatically in {n} (its word order, participle "
+        f"chains, pronouns and articles must not carry over); render idioms with {n} equivalents, not literally; beware "
+        "of false friends; precise everyday vocabulary; consistent narrative tense.\n"
+        f"C. TYPOGRAPHY: {typography}\n"
+        "D. BOOK-WIDE CONSISTENCY: same rendering for every name and term, same tense and person, same forms of address "
+        "(formal or informal) between the same people, following the dossier and style sheet when given.\n"
+    )
+
 
 _STRUCTURE_RULES_EL = (
     "ΔΙΑΤΗΡΗΣΗ ΔΟΜΗΣ, ΟΡΙΩΝ & ΔΕΙΚΤΩΝ: Διατήρησε ΑΠΑΡΑΛΛΑΧΤΗ τη δομή των παραγράφων, τα κενά σκηνών (π.χ. * * *) και "
@@ -233,8 +264,53 @@ ENGLISH_SCRIPT_PROMPTS = {
 }
 
 
+def _keep_language(n: str) -> str:
+    return f"LANGUAGE: the text is {n} and stays {n}. Never translate any of it, and keep every name as the text writes it.\n"
+
+
+def _new_polish_prompt(style: str, target_lang: str) -> str:
+    """Polishing, or preparing a narration script, in one of the new languages."""
+    n = _languages.name(target_lang)
+    if style == "audiobook":
+        return (
+            f"You are an experienced editor of audiobook narration scripts. Prepare the {n} text so that a neural {n} "
+            "voice reads it fluently, with correct pronunciation.\n"
+            f"{_keep_language(n)}"
+            "FIDELITY: do not paraphrase, shorten or rewrite sentences. Change only what correct narration needs: the "
+            "author's words, order and style stay.\n"
+            f"1. Write out numbers, years, dates, times, percentages, currencies, units, ordinals and Roman numerals as "
+            f"they are spoken in {n}, in the grammatical form the sentence needs, and expand abbreviations. Acronyms "
+            "stay acronyms.\n"
+            "2. Remove what is not spoken: footnote marks ([1], [14]), page markers (=== PAGE X ===), URLs, repeated "
+            "running headers and end-of-line hyphenation. Write words set in capitals for emphasis in lower case.\n"
+            "3. Replace parentheses, slashes and brackets with commas for natural pauses, without changing the syntax. "
+            "Keep dialogue punctuation and paragraph breaks.\n"
+            "4. Return only the finished script, without any comment."
+        )
+    if style == "poetry":
+        return (
+            f"You are an editor of poetry and drama for recorded recitation. Prepare the {n} poem for a neural voice "
+            "without changing any of the poet's words, except as follows.\n"
+            f"{_keep_language(n)}"
+            "1. Keep every verse on its own line and the same blank lines between stanzas. Never join verses into prose.\n"
+            "2. Do not add punctuation at line ends where the poet has none: the line runs on into the next.\n"
+            f"3. Write out numbers, years and abbreviations as they are spoken in {n}, and remove footnote numbers, "
+            "running headers and page markers (=== PAGE X ===).\n"
+            "4. Return only the poem, without any comment."
+        )
+    return (
+        f"You are an experienced literary editor. Copy-edit the following {n} translation so that it reads as if it had "
+        f"been written in {n} by a skilled author, for a demanding reader, without departing from the original. If the "
+        "source text is provided, it is the authority: fix every misreading, omission or false friend accordingly. Where "
+        "the draft is already correct and natural, keep it.\n"
+        f"{_keep_language(n)}{_new_quality_rules(target_lang)}{_STRUCTURE_RULES_EN}{_PURITY_RULES_EN}"
+    )
+
+
 def build_polish_prompt(style: str, target_lang: str = "greek") -> str:
     """System prompt for polishing an existing draft (or preparing an audiobook script)."""
+    if _is_new(target_lang):
+        return _new_polish_prompt(style, target_lang)
     if style in ("audiobook", "poetry"):
         # the Greek script prompts made Gemini translate English books into Greek
         return STYLE_PROMPTS[style] if is_greek(target_lang) else ENGLISH_SCRIPT_PROMPTS[style]
@@ -263,9 +339,20 @@ _GENRE_EN = {
 }
 
 _LANG_EL = {"english": "Αγγλικά", "en": "Αγγλικά", "greek": "Ελληνικά", "el": "Ελληνικά", "french": "Γαλλικά",
-            "german": "Γερμανικά", "spanish": "Ισπανικά", "italian": "Ιταλικά"}
+            "german": "Γερμανικά", "spanish": "Ισπανικά", "italian": "Ιταλικά", "portuguese": "Πορτογαλικά",
+            "russian": "Ρωσικά"}
 _LANG_EN = {"english": "English", "en": "English", "greek": "Greek", "el": "Greek", "french": "French",
-            "german": "German", "spanish": "Spanish", "italian": "Italian"}
+            "german": "German", "spanish": "Spanish", "italian": "Italian", "portuguese": "Portuguese",
+            "russian": "Russian"}
+
+
+def _new_genre(style: str, n: str) -> str:
+    return {
+        "literature": "LITERATURE: render the narrator's and characters' voices, atmosphere, rhythm and subtext.\n",
+        "natural": f"STYLE: natural, clear, elegant {n} at the register of the source.\n",
+        "formal": f"STYLE: precise formal {n}.\n",
+        "technical": "STYLE: precise established terminology; keep code, commands, acronyms, numbers and units unchanged.\n",
+    }[style]
 
 
 def build_direct_translation_prompt(source_lang: str, target_lang: str, style: str = "literature") -> str:
@@ -290,6 +377,17 @@ def build_direct_translation_prompt(source_lang: str, target_lang: str, style: s
         )
     src = _LANG_EN.get(s, s)
     tgt = _LANG_EN.get((target_lang or "english").strip().lower(), target_lang)
+    if _is_new(target_lang) or _is_new(s):  # a new language on either side: its own rules, not the Greek->English ones
+        src, tgt = _languages.name(s), _languages.name(target_lang or "english")
+        return (
+            f"You are a leading professional literary translator and editor from {src} into {tgt}. Translate the text "
+            f"inside <TEXT_TO_TRANSLATE> DIRECTLY from the original into flawless {tgt}, so that it reads as if it had "
+            f"been written in {tgt} by a skilled author, for a demanding reader, with complete fidelity to the original.\n"
+            f"{_new_genre(style, tgt)}{_new_quality_rules(target_lang or 'english')}{_STRUCTURE_RULES_EN}"
+            f"{_PURITY_RULES_EN}"
+            f"CRITICAL: translate EVERY paragraph and sentence into {tgt} — leave nothing in {src} except proper names "
+            "kept as the register says; keep all page markers (=== PAGE X ===) unchanged. Return ONLY the translation."
+        )
     return (
         f"You are a leading professional literary translator and editor from {src} into {tgt}. Translate the text inside "
         f"<TEXT_TO_TRANSLATE> DIRECTLY from the original into flawless {tgt}, so that it reads as if it had been written "
@@ -376,6 +474,7 @@ def build_revision_prompt(target_lang: str = "greek") -> str:
             "ύφους και ΜΗΝ αλλάζεις τη διατύπωση όταν δεν υπάρχει σφάλμα.\n"
             f"{GREEK_QUALITY_RULES}{_DIALOGUE_RULE_EL}{_STRUCTURE_RULES_EL}{_PURITY_RULES_EL}"
         )
+    rules = _new_quality_rules(target_lang) if _is_new(target_lang) else ENGLISH_QUALITY_RULES
     return (
         "You are the second, independent reviser of a translation for a demanding reader. You receive the original "
         "(<SOURCE_REFERENCE>) and the translation (<DRAFT_TO_POLISH>). Compare them SENTENCE BY SENTENCE and correct ONLY "
@@ -383,5 +482,5 @@ def build_revision_prompt(target_lang: str = "greek") -> str:
         "or additions relative to the original; 3. grammar and agreement; 4. inaccurate words or literally rendered idioms; "
         "5. spelling and punctuation; 6. consistency of names, terms, forms of address and tense.\n"
         "REVISER RULE: whatever is correct, faithful and natural stays UNTOUCHED; never rewrite for stylistic preference.\n"
-        f"{ENGLISH_QUALITY_RULES}{_STRUCTURE_RULES_EN}{_PURITY_RULES_EN}"
+        f"{rules}{_STRUCTURE_RULES_EN}{_PURITY_RULES_EN}"
     )

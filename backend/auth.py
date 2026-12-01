@@ -122,6 +122,11 @@ CREATE TABLE IF NOT EXISTS user_api_keys (
     added_at REAL NOT NULL,
     PRIMARY KEY (user_id, position)
 );
+CREATE TABLE IF NOT EXISTS user_languages (
+    user_id TEXT PRIMARY KEY,
+    enabled TEXT NOT NULL DEFAULT '',
+    updated_at REAL
+);
 CREATE TABLE IF NOT EXISTS user_ai_engines (
     user_id TEXT PRIMARY KEY,
     engine TEXT NOT NULL DEFAULT '',
@@ -506,6 +511,7 @@ def delete_user(actor: Actor, user_id: str, ip: str = "", detail: str = "") -> D
         c.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,))
         c.execute("DELETE FROM user_api_keys WHERE user_id = ?", (user_id,))  # the user's own Gemini keys
         c.execute("DELETE FROM user_ai_engines WHERE user_id = ?", (user_id,))  # and paid engine keys (Claude, OpenAI)
+        c.execute("DELETE FROM user_languages WHERE user_id = ?", (user_id,))  # and the languages they turned on
         c.execute("DELETE FROM users WHERE id = ?", (user_id,))
     audit(actor, "user_deleted", row["username"], detail, ip)
     return _public(row)

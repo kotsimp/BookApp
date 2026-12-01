@@ -482,7 +482,10 @@ def _save_measurements() -> None:
 def text_script(text: str) -> str:
     letters = [ch for ch in (text or "") if ch.isalpha()]
     greek = sum(1 for ch in letters if "Ͱ" <= ch <= "Ͽ" or "ἀ" <= ch <= "῿")
-    return "greek" if letters and greek / len(letters) >= 0.5 else "latin"
+    if letters and greek / len(letters) >= 0.5:
+        return "greek"
+    cyrillic = sum(1 for ch in letters if "Ѐ" <= ch <= "ӿ")  # Russian: more tokens per character than Latin text
+    return "cyrillic" if letters and cyrillic / len(letters) >= 0.5 else "latin"
 
 
 def record_measurement(engine: str, model: str, system: str, text: str, answer: Answer) -> None:

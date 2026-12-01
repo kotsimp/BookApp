@@ -1,6 +1,7 @@
 """
 TTS Engine - generates audiobooks using Microsoft edge-tts neural voices.
-Supports Greek (el-GR) and English (en-US) with multiple voice options.
+Supports Greek (el-GR) and English (en-US), and French, German, Spanish, Italian, Portuguese and Russian, with
+multiple voice options (the voices Microsoft offers: checked against edge_tts.list_voices()).
 """
 
 import asyncio
@@ -35,6 +36,49 @@ VOICES = {
         "Emma (Female)": "en-GB-SoniaNeural",
         "Ryan (Male)": "en-GB-RyanNeural",
     },
+    "french": {
+        "Denise (Female)": "fr-FR-DeniseNeural",
+        "Henri (Male)": "fr-FR-HenriNeural",
+        "Eloise (Female)": "fr-FR-EloiseNeural",
+        "Remy (Male)": "fr-FR-RemyMultilingualNeural",
+        "Vivienne (Female)": "fr-FR-VivienneMultilingualNeural",
+    },
+    "german": {
+        "Tanja (Female)": "de-DE-TanjaNeural",
+        "Christoph (Male)": "de-DE-ChristophNeural",
+    },
+    "spanish": {
+        "Elvira (Female)": "es-ES-ElviraNeural",
+        "Alvaro (Male)": "es-ES-AlvaroNeural",
+        "Ximena (Female)": "es-ES-XimenaNeural",
+        "Dalia (Female, Mexico)": "es-MX-DaliaNeural",
+        "Jorge (Male, Mexico)": "es-MX-JorgeNeural",
+    },
+    "italian": {
+        "Elsa (Female)": "it-IT-ElsaNeural",
+        "Diego (Male)": "it-IT-DiegoNeural",
+        "Isabella (Female)": "it-IT-IsabellaNeural",
+        "Giuseppe (Male)": "it-IT-GiuseppeMultilingualNeural",
+    },
+    "portuguese": {
+        "Raquel (Female)": "pt-PT-RaquelNeural",
+        "Duarte (Male)": "pt-PT-DuarteNeural",
+        "Francisca (Female, Brazil)": "pt-BR-FranciscaNeural",
+        "Antonio (Male, Brazil)": "pt-BR-AntonioNeural",
+    },
+    "russian": {
+        "Svetlana (Female)": "ru-RU-SvetlanaNeural",
+        "Dmitry (Male)": "ru-RU-DmitryNeural",
+    },
+}
+# What a voice of each language says when previewed without a text of the user's
+_PREVIEW_TEXTS = {
+    "fr": "Bonjour ! Ceci est un aperçu de la narration neuronale de BookApp.",
+    "de": "Hallo! Dies ist eine Hörprobe der neuronalen Erzählstimme von BookApp.",
+    "es": "¡Hola! Esta es una muestra de la narración neuronal de BookApp.",
+    "it": "Ciao! Questa è un'anteprima della narrazione neurale di BookApp.",
+    "pt": "Olá! Esta é uma amostra da narração neural do BookApp.",
+    "ru": "Здравствуйте! Это пример озвучивания нейронным голосом в BookApp.",
 }
 
 # Saved jobs and settings may still name these: Davis was retired by Microsoft (Brian reads), and Athina was removed
@@ -51,6 +95,19 @@ _FALLBACK_VOICES = {
     "en-US-GuyNeural": "en-US-BrianNeural",
     "en-US-BrianNeural": "en-US-GuyNeural",
     "en-GB-RyanNeural": "en-US-GuyNeural",
+    # the new languages: another voice of the same language (and sex, where there is one)
+    "fr-FR-DeniseNeural": "fr-FR-EloiseNeural", "fr-FR-EloiseNeural": "fr-FR-DeniseNeural",
+    "fr-FR-VivienneMultilingualNeural": "fr-FR-DeniseNeural",
+    "fr-FR-HenriNeural": "fr-FR-RemyMultilingualNeural", "fr-FR-RemyMultilingualNeural": "fr-FR-HenriNeural",
+    "de-DE-TanjaNeural": "de-DE-ChristophNeural", "de-DE-ChristophNeural": "de-DE-TanjaNeural",
+    "es-ES-ElviraNeural": "es-ES-XimenaNeural", "es-ES-XimenaNeural": "es-ES-ElviraNeural",
+    "es-ES-AlvaroNeural": "es-MX-JorgeNeural", "es-MX-JorgeNeural": "es-ES-AlvaroNeural",
+    "es-MX-DaliaNeural": "es-ES-ElviraNeural",
+    "it-IT-ElsaNeural": "it-IT-IsabellaNeural", "it-IT-IsabellaNeural": "it-IT-ElsaNeural",
+    "it-IT-DiegoNeural": "it-IT-GiuseppeMultilingualNeural", "it-IT-GiuseppeMultilingualNeural": "it-IT-DiegoNeural",
+    "pt-PT-RaquelNeural": "pt-BR-FranciscaNeural", "pt-BR-FranciscaNeural": "pt-PT-RaquelNeural",
+    "pt-PT-DuarteNeural": "pt-BR-AntonioNeural", "pt-BR-AntonioNeural": "pt-PT-DuarteNeural",
+    "ru-RU-SvetlanaNeural": "ru-RU-DmitryNeural", "ru-RU-DmitryNeural": "ru-RU-SvetlanaNeural",
 }
 _TTS_PIECE_STEPS = ((500, 3), (160, 4), (60, 5))  # (characters per request, attempts) after a whole part was refused
 _RETRY_WAITS = (1.5, 5.0, 12.0)                   # between the attempts of a whole part
@@ -143,7 +200,8 @@ def split_into_voice_segments(
 
         # 2. Dialogue alternation
         if dialogue_voice_code and dialogue_voice_code != default_voice_code:
-            is_dialogue = stripped.startswith(("—", "–", "-", "«", '"')) or ("«" in stripped and "»" in stripped)
+            # a line opened by a dialogue dash or quotation mark: “ (English, Portuguese) and „ (German) as well
+            is_dialogue = stripped.startswith(("—", "–", "-", "«", '"', "“", "„")) or ("«" in stripped and "»" in stripped)
             target_voice = dialogue_voice_code if is_dialogue else default_voice_code
 
             if target_voice != current_voice and current_lines:
@@ -231,7 +289,7 @@ async def synthesize_voice_preview(
     voice_code = _RETIRED_VOICES.get(voice_code.lower(), voice_code)
     tmp_file = base_temp / f"preview_{voice_code}_{uuid.uuid4().hex[:8]}.tmp"
 
-    sample_text = text or (
+    sample_text = text or _PREVIEW_TEXTS.get(voice_code[:2].lower()) or (
         "Γεια σας! Αυτή είναι μια δοκιμή εκφώνησης για το BookApp."
         if voice_code.startswith("el")
         else "Hello! This is a preview of the neural voice narration for BookApp."
@@ -480,6 +538,9 @@ def _resolve_voice_code(language: str, voice_name: Optional[str], fallback_defau
         lang_norm = "greek"
     elif lang_norm == "en":
         lang_norm = "english"
+    else:
+        from backend import languages
+        lang_norm = languages.normalize(lang_norm) or lang_norm
     lang_map = VOICES.get(lang_norm, {})
     if voice_name:
         retired = _RETIRED_VOICES.get(voice_name.strip().lower())
@@ -544,6 +605,9 @@ async def generate_audiobook(
         lang_norm = "greek"
     elif lang_norm == "en":
         lang_norm = "english"
+    else:
+        from backend import languages
+        lang_norm = languages.normalize(lang_norm) or lang_norm
     voice_code = _resolve_voice_code(lang_norm, voice_name, fallback_default=True)
     dialogue_voice_code = _resolve_voice_code(lang_norm, dialogue_voice, fallback_default=False) if dialogue_voice else None
     if dialogue_voice_code == voice_code:
@@ -1019,6 +1083,8 @@ class TtsState:
 
 
 def _readable_chars(voice: str) -> str:
+    if voice.lower().startswith("ru"):  # a Russian voice reads Cyrillic (live finding: its parts were skipped)
+        return r"[0-9A-Za-zÀ-ɏЀ-ӿ]"
     return r"[0-9A-Za-zÀ-ɏͰ-Ͽἀ-῿]" if voice.lower().startswith("el") else r"[0-9A-Za-zÀ-ɏ]"
 
 

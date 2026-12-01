@@ -1,7 +1,7 @@
 # 📖 User Manual
 ### AI Book Companion · DocTranslate & AudioBook
 
-Welcome to the **AI Book Companion** (DocTranslate & AudioBook) user guide. This application allows you to translate documents between English and Greek while preserving original formatting, create professional-grade audiobooks in MP3 and M4B formats using natural Microsoft Edge neural voices, and get to know every book through summaries, characters and questions (Book Insights). The page's title reads **AI Book Companion**, with *DocTranslate & AudioBook · AI translation, audiobooks and book insights* under it (in Greek on the Greek page: *DocTranslate & AudioBook · Μετάφραση με AI, ηχητικά βιβλία και ανάλυση βιβλίων*).
+Welcome to the **AI Book Companion** (DocTranslate & AudioBook) user guide. This application allows you to translate documents between English, Greek, French, German, Spanish, Italian, Portuguese and Russian (in any direction) while preserving original formatting, create professional-grade audiobooks in MP3 and M4B formats using natural Microsoft Edge neural voices, and get to know every book through summaries, characters and questions (Book Insights). The page's title reads **AI Book Companion**, with *DocTranslate & AudioBook · AI translation, audiobooks and book insights* under it (in Greek on the Greek page: *DocTranslate & AudioBook · Μετάφραση με AI, ηχητικά βιβλία και ανάλυση βιβλίων*).
 
 ---
 
@@ -18,6 +18,7 @@ Welcome to the **AI Book Companion** (DocTranslate & AudioBook) user guide. This
 2. [Operating Modes: Basic Mode vs Advanced Mode](#2-operating-modes-basic-mode-vs-advanced-mode)
 3. [Document Translation](#3-document-translation)
    - [Supported File Formats](#supported-file-formats)
+   - [Languages: French, German, Spanish, Italian, Portuguese, Russian](#-languages-french-german-spanish-italian-portuguese-russian)
    - [Graphic Novels, Comics & Manga (RTL)](#-graphic-novels-comics--manga-rtl)
    - [Scanned PDFs (Page Images Only)](#-scanned-pdfs-page-images-only)
    - [Gemini Request Estimate](#-gemini-request-estimate)
@@ -259,7 +260,7 @@ Your selection is saved automatically in browser `localStorage` and persists acr
 Designed for maximum ease of use and zero cognitive load:
 * **AI Enabled by Default:** Both Translation and Audiobook generation have AI Polish automatically enabled for literary fluidity and natural phrasing.
 * **1-Click Translation:**
-  * Drop your file (PDF, DOCX, EPUB, Comic).
+  * Drop your file (PDF, DOCX, EPUB, Comic). Its language is recognised: an English, French, German, Spanish, Italian, Portuguese or Russian book is translated into Greek, a Greek one into English.
   * **Automatic Output Format Matching:** The output format is automatically matched to your input document (`.pdf` ➔ PDF, `.docx` ➔ DOCX, `.epub` ➔ EPUB, `.cbz/.cbr` ➔ Comic).
   * **Auto-Genre Detection & Application:** The engine analyzes the text and automatically applies the optimal style (e.g. Literary fiction with dialogue dashes `—`), immediately showing `✓ Auto-applied` without requiring any manual clicks.
   * Click **`✨ Translate Book with AI (1-Click)`**.
@@ -271,7 +272,7 @@ Designed for maximum ease of use and zero cognitive load:
 
 ### ⚙️ Advanced Mode (Full Control)
 For users who require granular configuration over every parameter:
-* Language direction selection (🇬🇧 ⇄ 🇬🇷).
+* Language direction: the language of the book and of the translation, from the languages you turned on (**🌍 Γλώσσες**).
 * Manual export format selection (PDF, DOCX, EPUB, CBZ, CBR, TXT).
 * Document layout styles (Standard, Literature/E-Reader, Comic/Graphic Novel).
 * Manga reading direction (Right-to-Left / RTL).
@@ -292,6 +293,49 @@ For users who require granular configuration over every parameter:
 * 📝 **TXT** (`.txt`) — Plain text files
 
 *(Note: Legacy `.doc` files should first be opened in Microsoft Word and saved as `.docx`).*
+
+### 🌍 Languages: French, German, Spanish, Italian, Portuguese, Russian
+Besides English and Greek, BookApp translates from and into **French, German, Spanish, Italian, Portuguese and Russian**,
+in any direction (French → Greek, Spanish → French, Portuguese → Russian…), and makes audiobooks in all eight.
+
+**Turning languages on.** The language choices show only the languages you turned on: English and Greek until you choose,
+so nothing changes until you want it to. Press **🌍 Γλώσσες** (next to *Κατεύθυνση μετάφρασης* and next to *Γλώσσα ήχου*),
+tick the languages you want (at least two) and press **💾 Αποθήκευση**. The choice is kept on the server: with user
+accounts it is yours alone and follows you to every device; without accounts it is the server's one setting.
+
+**Recognised on upload.** A book's language is recognised when you upload it (all eight languages), also when it is not
+one you turned on: it is then offered for that book.
+* **A book in another language** (Dutch, Polish, Swedish, Turkish, Ukrainian, Bulgarian, Arabic, Chinese…): a note in
+  amber under the file, and a toast, say that it does not seem to be in one of BookApp's languages (in a batch, the
+  files are listed under the queue). Nothing is blocked: BookApp takes it for the closest of its languages (Dutch for
+  English, Ukrainian for Russian), which the direction shows. An AI translation often still comes out right, because the
+  AI reads the real language, but BookApp's checks of the translation and the audiobook's voices are made for its eight
+  languages: check the result, and don't make an audiobook of the original. The same note appears for a PDF whose text
+  cannot be read properly. Languages very close to Spanish, Portuguese, Italian or French (Galician, Occitan, Corsican,
+  Asturian…) may not get the note.
+* Basic Mode: a book in any of the languages is translated into **Greek** (a Greek book into English).
+* Advanced Mode: the book's language becomes the source and the translation language you chose stays (French → English
+  if English was chosen). Choosing the same language on both sides swaps them, as **⇄** does.
+
+**Translation.** Everything works as for English ⇄ Greek: AI translation with AI Polish, **🏆 Maximum quality**, the
+**🧪 sample**, the free engine without a key, **✨ AI Polish** of a translation (which keeps the text in its language),
+the batch queue, **✏️ Review & Edit**, the files (PDF, DOCX, EPUB, TXT; DOCX → DOCX and EPUB → EPUB in place) and the
+**🔀 bilingual edition**. The AI follows each language's book conventions: French « guillemets » and spaces before
+; : ! ?, German „Anführungszeichen“, Spanish and Russian dialogue dashes, Russian «ёлочки». Portuguese is European
+Portuguese unless the book is Brazilian. BookApp checks that each part came back in the target language (and alphabet);
+a part left in the original language is translated again, and the message at the end lists pages that still carry it.
+An EPUB says its language (e-readers hyphenate and pick fonts by it), and so does the e-reader catalogue.
+
+**Audiobooks.** Voices of every language (see [Available Neural Voices](#available-neural-voices--live-auditions)),
+with **🔊 Preview** in their own language and two voices for narrator and dialogue.
+
+**English ⇄ Greek only** (made for those two languages):
+* The **Glossary**, what it learns from your translations and edits, and a series' names (a French or Russian
+  translation neither uses nor teaches them).
+* The EPUB's **👥 Characters** page and the **✍️ Greek editorial typography** (Greek text only).
+* **Book Insights** read books in all eight languages. In Advanced Mode they write in Greek or English, as you choose;
+  in Basic Mode in the book's own language (a French book's summary in French).
+
 
 ### 🎨 Graphic Novels, Comics & Manga (RTL)
 The application includes a specialized pipeline for illustrated publications:
@@ -388,8 +432,9 @@ All translated text passes automatically through the built-in publishing typogra
    - **⚡ Auto-Start starts the queue as soon as files are added.** It is locked when the queue mixes books with comics or graphic novels, so you check the settings and press **▶️ Start Batch Translation** yourself. A note under the switch says so. Each file still keeps the settings of its kind: comics always get the Comic layout, and a scanned comic always gets AI Polish.
    - *(Validation check: empty 0-byte files or corrupted archives are rejected immediately with clear error alerts).*
 2. **Translation Direction:**
-   - Default: **🇬🇧 English ➔ 🇬🇷 Greek**.
-   - Click **⇄** to invert to **🇬🇷 Greek ➔ 🇬🇧 English**.
+   - Default: **🇬🇧 English ➔ 🇬🇷 Greek**; an uploaded book's language is recognised and set as the source.
+   - Choose the language of the original and of the translation from the languages you turned on (**🌍 Γλώσσες**, see
+     [Languages](#-languages-french-german-spanish-italian-portuguese-russian)). Click **⇄** to swap them.
 3. **Output Format Selection & Automatic Matching:**
    - **Automatic Output Format Matching:** When uploading any document, the application automatically matches the default output format to your input document (`.pdf` ➔ PDF, `.docx` ➔ DOCX, `.epub` ➔ EPUB, `.cbz/.cbr` ➔ Comic).
    - In Advanced Mode, you can manually override the export format:
@@ -547,6 +592,9 @@ Under **AI Polish** you can tick **🏆 Μέγιστη ποιότητα**. After
   * `🆓 Free Mode`: Operating with free models without API keys.
 
 ### ⚙️ Categorized Custom Glossary
+
+*The Glossary is for English ⇄ Greek translations: translations from or into the other languages neither use it nor add suggestions to it.*
+
 Click **⚙️ Glossary** in the top navigation to configure persistent domain terms:
 * Out-of-the-box expanded library of **3,366+ specialized terms**:
   * 💻 **Technical (`technical`):** 1,130 terms (AI, LLMs, Machine Learning, Cloud, DevOps, Networks, Cybersecurity, Databases, Robotics, Hardware, Hard Sci-Fi).
@@ -626,6 +674,14 @@ The audiobook reads the document's text. For a scanned PDF (pictures of pages on
 * **English Neural Voices (🇬🇧 / 🇺🇸):**
   * 👩 Aria, Jenny, Emma
   * 👨 Guy, Brian, Ryan
+* **French (🇫🇷):** 👩 Denise, Eloise, Vivienne · 👨 Henri, Remy
+* **German (🇩🇪):** 👩 Tanja · 👨 Christoph
+* **Spanish (🇪🇸, 🇲🇽):** 👩 Elvira, Ximena, Dalia (Mexico) · 👨 Alvaro, Jorge (Mexico)
+* **Italian (🇮🇹):** 👩 Elsa, Isabella · 👨 Diego, Giuseppe
+* **Portuguese (🇵🇹, 🇧🇷):** 👩 Raquel, Francisca (Brazil) · 👨 Duarte, Antonio (Brazil)
+* **Russian (🇷🇺):** 👩 Svetlana · 👨 Dmitry
+* The voices of a language appear when it is chosen in *Γλώσσα ήχου* (the languages you turned on with **🌍 Γλώσσες**, and
+  the book's own). A voice that Microsoft's service refuses for a part is replaced by another voice of the same language.
 * 🔊 **Live Voice Audition:** Click **«🔊 Preview»** next to any voice card to hear a 2–3 second sample before generating your audiobook. **🔊 Δοκιμή Φωνής** reads your own phrase (or the start of the book) with the selected voice.
 * ⏹️ **Stopping a sample:** while a sample plays, a **⏹️ Διακοπή** button appears next to *Δοκιμή Φωνής*. It stops the sound at once, without waiting for the passage to finish, and disappears when the sample ends.
 
@@ -697,6 +753,8 @@ The progress indicator displays:
 ---
 
 ## 5. Book Insights: Summaries, Synopses & Audio
+*Book Insights read books in any of BookApp's eight languages: in Advanced Mode they write in Greek or English, as you choose; in Basic Mode in the book's own language.*
+
 
 Open the **💡 Book Insights** tab. Upload a PDF, DOCX or EPUB (or press **📎 Use the document you already uploaded** to reuse the book from the Translate or Audiobook tab). The app shows how much readable text it found (words, estimated pages, language).
 

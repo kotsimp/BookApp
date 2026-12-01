@@ -26,11 +26,14 @@ logger = logging.getLogger(__name__)
 
 
 def _postprocess_translated_fragment(
-    text: str, target_lang: str, style: Optional[str] = None, explained: Optional[set] = None
+    text: str, target_lang: str, style: Optional[str] = None, explained: Optional[set] = None, glossary: bool = True
 ) -> str:
-    """Applies style-aware glossary and Greek typography cleanup to a translated fragment."""
+    """Applies style-aware glossary and Greek typography cleanup to a translated fragment (the Glossary only for
+    English <-> Greek: `glossary`)."""
     lang = (target_lang or "greek").strip().lower()
-    out = apply_glossary(_sanitize_pua(text, editorial=False), lang, style=style, translated=True, explained=explained)
+    out = _sanitize_pua(text, editorial=False)
+    if glossary:
+        out = apply_glossary(out, lang, style=style, translated=True, explained=explained)
     if lang in ("greek", "el"):
         from backend.typography import format_greek_typography
         out = format_greek_typography(out, enable_dialogue_dashes=False)
@@ -127,8 +130,11 @@ async def _translate_package(
     # 2. Translate
     translated = await _translate_units(units, source_lang, target_lang, segment_translator, _prog)
     explained: set = set()  # each glossary term is explained once per document
+    from backend import languages
+    with_glossary = languages.glossary_pair(source_lang, target_lang)  # the Glossary is English <-> Greek
     translated = [
-        " ".join(_postprocess_translated_fragment(t, target_lang, style=style, explained=explained).split()) or units[i]
+        " ".join(_postprocess_translated_fragment(t, target_lang, style=style, explained=explained,
+                                                  glossary=with_glossary).split()) or units[i]
         for i, t in enumerate(translated)
     ]
 
@@ -136,7 +142,8 @@ async def _translate_package(
     def write_back() -> str:
         for segment, lead, trail, i in plan:
             package.set_segment(segment, f"{lead}{translated[i]}{trail}")
-        package.set_language("el" if (target_lang or "").strip().lower() in ("greek", "el") else "en")
+        from backend import languages
+        package.set_language(languages.code(target_lang, "en"))
         text = "\n\n".join(t for t in (b.text for b in package.body) if t)
         out = Path(output_path)
         out.parent.mkdir(parents=True, exist_ok=True)

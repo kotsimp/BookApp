@@ -8,8 +8,8 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <link rel="stylesheet" href="style.css?v=2.28.0" />
-  <script src="i18n.js?v=1.24.0"></script>
+  <link rel="stylesheet" href="style.css?v=2.31.0" />
+  <script src="i18n.js?v=1.26.0"></script>
   <script src="theme.js?v=1.0.0"></script>
   <!-- App icon: SVG for Chrome/Firefox/Edge, PNG/ICO for Safari, apple-touch-icon for the iPhone/iPad home screen -->
   <link rel="icon" href="favicon.ico" sizes="48x48" />
@@ -184,6 +184,7 @@
         <div class="file-info">
           <div class="file-info-name" id="tr-file-name" translate="no">filename.pdf</div>
           <div class="file-info-meta" id="tr-file-meta">Loading...</div>
+          <div class="file-lang-warning" id="tr-lang-warning" role="status" hidden>⚠️ Το βιβλίο δεν φαίνεται να είναι σε μία από τις γλώσσες του BookApp (Αγγλικά, Ελληνικά, Γαλλικά, Γερμανικά, Ισπανικά, Ιταλικά, Πορτογαλικά, Ρωσικά), ή το κείμενό του δεν διαβάζεται σωστά. Η μετάφραση με AI συχνά βγαίνει, αλλά οι έλεγχοί της και οι φωνές του audiobook είναι φτιαγμένοι για αυτές τις γλώσσες: ελέγξτε το αποτέλεσμα.</div>
           <div class="upload-bar" id="tr-upload-bar" style="display:none" role="progressbar" aria-label="Ανέβασμα αρχείου" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar-fill" id="tr-upload-bar-fill" style="width:0%"></div></div>
         </div>
         <button type="button" class="btn-sm btn-outline" id="btn-single-add-more" onclick="document.getElementById('tr-file-input').click()" title="Προσθέστε κι άλλα αρχεία για μαζική μετάφραση (έως 20)" style="border-color:rgba(16,185,129,0.45); color:var(--emerald); white-space:nowrap">
@@ -284,21 +285,28 @@
           <strong style="color:var(--text-primary); font-size:0.95rem">Απλή Λειτουργία (1-Click AI Translation)</strong>
         </div>
         <div style="color:var(--text-secondary); font-size:0.84rem">
-          • <strong>Αυτόματη Ανίχνευση:</strong> Αγγλικά ⇄ Ελληνικά, αυτόματο ταίριασμα μορφής (PDF, DOCX, EPUB, Comic).<br/>
+          • <strong>Αυτόματη Ανίχνευση:</strong> η γλώσσα του βιβλίου (Αγγλικά ⇄ Ελληνικά, και Γαλλικά, Γερμανικά, Ισπανικά, Ιταλικά, Πορτογαλικά, Ρωσικά προς τα Ελληνικά), αυτόματο ταίριασμα μορφής (PDF, DOCX, EPUB, Comic).<br/>
           • <strong>Ενεργό AI:</strong> Αυτόματη λογοτεχνική επιμέλεια ροής &amp; διαλόγων με το Multi-Key Pool (έως 8 κλειδιά).<br/>
           • <strong>1-Click Έναρξη:</strong> Απλά ανεβάστε το αρχείο σας και πατήστε το κουμπί!
         </div>
       </div>
 
       <div class="form-group mode-advanced-only">
-        <label class="form-label">Translation Direction</label>
-        <div class="lang-direction">
-          <div class="lang-chip" id="tr-source-display">🇬🇧 English</div>
-          <button class="lang-swap-btn" onclick="swapLangs()" title="Swap languages" aria-label="Swap source and target languages">⇄</button>
-          <div class="lang-chip" id="tr-target-display">🇬🇷 Greek</div>
+        <div class="form-label lang-label-row">
+          <span>Translation Direction</span>
+          <button type="button" class="lang-settings-btn" onclick="openLanguagesModal()" title="Ποιες γλώσσες εμφανίζονται στις επιλογές">🌍 Γλώσσες</button>
         </div>
-        <input type="hidden" id="tr-source-lang" value="english" />
-        <input type="hidden" id="tr-target-lang" value="greek" />
+        <div class="lang-direction">
+          <select class="lang-select" id="tr-source-lang" onchange="onTranslationLangChange('source')" aria-label="Γλώσσα πρωτοτύπου">
+            <option value="english" selected>🇬🇧 English</option>
+            <option value="greek">🇬🇷 Greek</option>
+          </select>
+          <button class="lang-swap-btn" onclick="swapLangs()" title="Swap languages" aria-label="Swap source and target languages">⇄</button>
+          <select class="lang-select" id="tr-target-lang" onchange="onTranslationLangChange('target')" aria-label="Γλώσσα μετάφρασης">
+            <option value="english">🇬🇧 English</option>
+            <option value="greek" selected>🇬🇷 Greek</option>
+          </select>
+        </div>
       </div>
 
       <div class="form-group mode-advanced-only">
@@ -693,6 +701,7 @@
         <div class="file-info">
           <div class="file-info-name" id="ab-file-name" translate="no">filename.pdf</div>
           <div class="file-info-meta" id="ab-file-meta">Loading...</div>
+          <div class="file-lang-warning" id="ab-lang-warning" role="status" hidden>⚠️ Το βιβλίο δεν φαίνεται να είναι σε μία από τις γλώσσες του BookApp (Αγγλικά, Ελληνικά, Γαλλικά, Γερμανικά, Ισπανικά, Ιταλικά, Πορτογαλικά, Ρωσικά), ή το κείμενό του δεν διαβάζεται σωστά. Η μετάφραση με AI συχνά βγαίνει, αλλά οι έλεγχοί της και οι φωνές του audiobook είναι φτιαγμένοι για αυτές τις γλώσσες: ελέγξτε το αποτέλεσμα.</div>
           <div class="upload-bar" id="ab-upload-bar" style="display:none" role="progressbar" aria-label="Ανέβασμα αρχείου" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar-fill" id="ab-upload-bar-fill" style="width:0%"></div></div>
         </div>
         <button class="remove-file-btn" onclick="removeFile('ab')" aria-label="Remove file">✕</button>
@@ -720,7 +729,10 @@
       </div>
 
       <div class="form-group mode-advanced-only">
-        <label class="form-label" for="ab-lang-select">Audio Language</label>
+        <div class="form-label lang-label-row">
+          <label for="ab-lang-select">Audio Language</label>
+          <button type="button" class="lang-settings-btn" onclick="openLanguagesModal()" title="Ποιες γλώσσες εμφανίζονται στις επιλογές">🌍 Γλώσσες</button>
+        </div>
         <select class="form-select" id="ab-lang-select" onchange="updateVoices()">
           <option value="english">🇬🇧 English</option>
           <option value="greek">🇬🇷 Greek</option>
@@ -1795,6 +1807,24 @@
   </div>
 </div>
 
+<div class="modal-overlay" id="languages-modal" style="display:none" role="dialog" aria-modal="true" aria-labelledby="languages-modal-title">
+  <div class="modal-box">
+    <div class="modal-header">
+      <div class="modal-title" id="languages-modal-title">🌍 Γλώσσες μετάφρασης και ήχου</div>
+      <button class="modal-close" onclick="closeLanguagesModal()" aria-label="Κλείσιμο">✕</button>
+    </div>
+    <div class="modal-body">
+      <p class="lang-modal-note">Διαλέξτε ποιες γλώσσες εμφανίζονται στη μετάφραση και στο ηχητικό βιβλίο (τουλάχιστον δύο). Μεταφράζεται από και προς κάθε γλώσσα που ενεργοποιείτε.</p>
+      <div class="lang-checks" id="languages-checks"></div>
+      <p class="lang-modal-note lang-modal-hint">Η γλώσσα ενός βιβλίου που ανεβάζετε αναγνωρίζεται πάντα, και όταν δεν είναι ενεργοποιημένη. Το Γλωσσάρι ισχύει μόνο για Αγγλικά ⇄ Ελληνικά.</p>
+      <div class="lang-modal-actions">
+        <button type="button" class="btn btn-secondary" onclick="closeLanguagesModal()">Άκυρο</button>
+        <button type="button" class="btn btn-primary" id="languages-save-btn" onclick="saveEnabledLanguages()">💾 Αποθήκευση</button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <div class="modal-overlay" id="help-modal" style="display:none" role="dialog" aria-modal="true" aria-labelledby="help-modal-title">
   <div class="modal-box modal-lg">
     <div class="modal-header">
@@ -1807,7 +1837,7 @@
         <p class="help-lead">Η εφαρμογή μεταφράζει βιβλία και έγγραφα (Αγγλικά ⇄ Ελληνικά), φτιάχνει ηχητικά βιβλία και γράφει περιλήψεις. Οι εργασίες τρέχουν στον διακομιστή: μπορείτε να κλείσετε τη σελίδα και να επιστρέψετε αργότερα.</p>
         <nav class="help-toc" id="help-el-toc" aria-label="Περιεχόμενα">
           <div class="help-toc-title">📑 Περιεχόμενα</div>
-          <div class="help-toc-group"><a class="help-toc-head" href="#help-el-guide" onclick="return helpJump(this)">📖 Σύντομος οδηγός</a> <a href="#help-el-g-translate" onclick="return helpJump(this)">🌐 Μετάφραση</a> <a href="#help-el-g-audio" onclick="return helpJump(this)">🎧 Ηχητικό βιβλίο</a> <a href="#help-el-g-insights" onclick="return helpJump(this)">💡 Book Insights</a> <a href="#help-el-g-keys" onclick="return helpJump(this)">🔑 Κλειδιά Gemini</a> <a href="#help-el-g-tokens" onclick="return helpJump(this)">🪙 Τι χρησιμοποιεί AI</a> <a href="#help-el-g-paid" onclick="return helpJump(this)">💳 Claude & OpenAI</a> <a href="#help-el-g-more" onclick="return helpJump(this)">🧰 Επίσης</a></div>
+          <div class="help-toc-group"><a class="help-toc-head" href="#help-el-guide" onclick="return helpJump(this)">📖 Σύντομος οδηγός</a> <a href="#help-el-g-translate" onclick="return helpJump(this)">🌐 Μετάφραση</a> <a href="#help-el-g-audio" onclick="return helpJump(this)">🎧 Ηχητικό βιβλίο</a> <a href="#help-el-g-languages" onclick="return helpJump(this)">🌍 Γλώσσες</a> <a href="#help-el-g-insights" onclick="return helpJump(this)">💡 Book Insights</a> <a href="#help-el-g-keys" onclick="return helpJump(this)">🔑 Κλειδιά Gemini</a> <a href="#help-el-g-tokens" onclick="return helpJump(this)">🪙 Τι χρησιμοποιεί AI</a> <a href="#help-el-g-paid" onclick="return helpJump(this)">💳 Claude & OpenAI</a> <a href="#help-el-g-more" onclick="return helpJump(this)">🧰 Επίσης</a></div>
           <div class="help-toc-group"><a class="help-toc-head" href="#help-el-faq" onclick="return helpJump(this)">💬 Συχνές ερωτήσεις</a> <a href="#help-el-f-translate" onclick="return helpJump(this)">🌐 Μετάφραση</a> <a href="#help-el-f-keys" onclick="return helpJump(this)">🔑 Κλειδιά και ημερήσιο όριο</a> <a href="#help-el-f-insights" onclick="return helpJump(this)">💡 Book Insights και ερωτήσεις</a> <a href="#help-el-f-library" onclick="return helpJump(this)">📚 Βιβλιοθήκη και συσκευές</a> <a href="#help-el-f-account" onclick="return helpJump(this)">🛠️ Λογαριασμός και προβλήματα</a></div>
         </nav>
 
@@ -1823,6 +1853,15 @@
         </ol>
         <h4 id="help-el-g-audio">🎧 Ηχητικό βιβλίο <a class="help-top" href="#help-el-toc" onclick="return helpJump(this)" title="Περιεχόμενα" aria-label="Περιεχόμενα">⬆</a></h4>
         <p>Ανεβάστε PDF, DOCX ή EPUB, διαλέξτε φωνή και ρυθμό αφήγησης και ξεκινήστε. Το ακούτε στο ενσωματωμένο πρόγραμμα αναπαραγωγής ή το κατεβάζετε ως MP3 ή ως M4B με κεφάλαια. Με <strong>📖 Κείμενο</strong> το κείμενο φωτίζεται καθώς ακούγεται· πατήστε μια πρόταση για να πάτε εκεί.</p>
+        <h4 id="help-el-g-languages">🌍 Γλώσσες <a class="help-top" href="#help-el-toc" onclick="return helpJump(this)" title="Περιεχόμενα" aria-label="Περιεχόμενα">⬆</a></h4>
+        <p>Εκτός από Αγγλικά και Ελληνικά, η εφαρμογή μεταφράζει από και προς <strong>Γαλλικά, Γερμανικά, Ισπανικά, Ιταλικά, Πορτογαλικά και Ρωσικά</strong>, προς κάθε κατεύθυνση, και φτιάχνει ηχητικά βιβλία και στις οκτώ γλώσσες με δικές τους φωνές.</p>
+        <ul>
+          <li>Πατήστε <strong>🌍 Γλώσσες</strong> (δίπλα στην κατεύθυνση μετάφρασης ή στη γλώσσα ήχου), τσεκάρετε όσες θέλετε (τουλάχιστον δύο) και <strong>💾 Αποθήκευση</strong>. Οι επιλογές δείχνουν μόνο αυτές· αρχικά Αγγλικά και Ελληνικά. Με λογαριασμούς χρηστών η επιλογή είναι δική σας.</li>
+          <li>Η γλώσσα ενός βιβλίου αναγνωρίζεται στο ανέβασμα, και όταν δεν είναι ενεργοποιημένη. Στην Απλή λειτουργία μεταφράζεται στα Ελληνικά (ένα ελληνικό στα Αγγλικά).</li>
+          <li>Ένα βιβλίο σε <strong>άλλη γλώσσα</strong> (Ολλανδικά, Πολωνικά, Τουρκικά, Ουκρανικά, Αραβικά…) παίρνει μια σημείωση κάτω από το αρχείο. Δεν μπλοκάρεται: η εφαρμογή το παίρνει για την πιο κοντινή της γλώσσα (Ολλανδικά για Αγγλικά, Ουκρανικά για Ρωσικά). Η μετάφραση με AI συχνά βγαίνει, αλλά οι έλεγχοί της και οι φωνές είναι φτιαγμένοι για τις οκτώ γλώσσες: ελέγξτε το αποτέλεσμα.</li>
+          <li>Όλα λειτουργούν όπως στα Αγγλικά ⇄ Ελληνικά: AI Polish, Μέγιστη ποιότητα, δείγμα, ουρά, επεξεργασία, δίγλωσση έκδοση, όλες οι μορφές αρχείων.</li>
+          <li>Το <strong>Γλωσσάρι</strong> και η σελίδα «Πρόσωπα» του EPUB ισχύουν μόνο για Αγγλικά ⇄ Ελληνικά. Τα Book Insights διαβάζουν βιβλία σε όλες τις γλώσσες· στην Προχωρημένη λειτουργία γράφουν στα Ελληνικά ή στα Αγγλικά, στην Απλή στη γλώσσα του βιβλίου.</li>
+        </ul>
         <h4 id="help-el-g-insights">💡 Book Insights <a class="help-top" href="#help-el-toc" onclick="return helpJump(this)" title="Περιεχόμενα" aria-label="Περιεχόμενα">⬆</a></h4>
         <p>Σύντομη περίληψη ή πλήρης σύνοψη ενός βιβλίου με ένα κλικ, και <strong>💬 Ρωτήστε το βιβλίο</strong>. Στην <strong>Προχωρημένη Λειτουργία</strong> διαλέγετε επίσης τύπο, γλώσσα και μορφή, και στο <strong>🔎 Περισσότερα για το βιβλίο</strong> τη <strong>Γλώσσα κειμένου</strong> και ένα από τα παρακάτω:</p>
         <ul>
@@ -2000,7 +2039,7 @@
         <p class="help-lead">The app translates books and documents (English ⇄ Greek), makes audiobooks and writes summaries. Jobs run on the server: you can close the page and come back later.</p>
         <nav class="help-toc" id="help-en-toc" aria-label="Contents">
           <div class="help-toc-title">📑 Contents</div>
-          <div class="help-toc-group"><a class="help-toc-head" href="#help-en-guide" onclick="return helpJump(this)">📖 Quick guide</a> <a href="#help-en-g-translate" onclick="return helpJump(this)">🌐 Translation</a> <a href="#help-en-g-audio" onclick="return helpJump(this)">🎧 Audiobook</a> <a href="#help-en-g-insights" onclick="return helpJump(this)">💡 Book Insights</a> <a href="#help-en-g-keys" onclick="return helpJump(this)">🔑 Gemini keys</a> <a href="#help-en-g-tokens" onclick="return helpJump(this)">🪙 What uses AI</a> <a href="#help-en-g-paid" onclick="return helpJump(this)">💳 Claude & OpenAI</a> <a href="#help-en-g-more" onclick="return helpJump(this)">🧰 Also</a></div>
+          <div class="help-toc-group"><a class="help-toc-head" href="#help-en-guide" onclick="return helpJump(this)">📖 Quick guide</a> <a href="#help-en-g-translate" onclick="return helpJump(this)">🌐 Translation</a> <a href="#help-en-g-audio" onclick="return helpJump(this)">🎧 Audiobook</a> <a href="#help-en-g-languages" onclick="return helpJump(this)">🌍 Languages</a> <a href="#help-en-g-insights" onclick="return helpJump(this)">💡 Book Insights</a> <a href="#help-en-g-keys" onclick="return helpJump(this)">🔑 Gemini keys</a> <a href="#help-en-g-tokens" onclick="return helpJump(this)">🪙 What uses AI</a> <a href="#help-en-g-paid" onclick="return helpJump(this)">💳 Claude & OpenAI</a> <a href="#help-en-g-more" onclick="return helpJump(this)">🧰 Also</a></div>
           <div class="help-toc-group"><a class="help-toc-head" href="#help-en-faq" onclick="return helpJump(this)">💬 Frequently asked questions</a> <a href="#help-en-f-translate" onclick="return helpJump(this)">🌐 Translation</a> <a href="#help-en-f-keys" onclick="return helpJump(this)">🔑 Keys and the daily limit</a> <a href="#help-en-f-insights" onclick="return helpJump(this)">💡 Book Insights and questions</a> <a href="#help-en-f-library" onclick="return helpJump(this)">📚 Library and devices</a> <a href="#help-en-f-account" onclick="return helpJump(this)">🛠️ Account and problems</a></div>
         </nav>
 
@@ -2016,6 +2055,15 @@
         </ol>
         <h4 id="help-en-g-audio">🎧 Audiobook <a class="help-top" href="#help-en-toc" onclick="return helpJump(this)" title="Contents" aria-label="Contents">⬆</a></h4>
         <p>Upload a PDF, DOCX or EPUB, choose a voice and a narration pace, and start. Listen in the built-in player or download it as MP3 or as M4B with chapters. With <strong>📖 Text</strong> the text lights up as it is read; press a sentence to go there.</p>
+        <h4 id="help-en-g-languages">🌍 Languages <a class="help-top" href="#help-en-toc" onclick="return helpJump(this)" title="Contents" aria-label="Contents">⬆</a></h4>
+        <p>Besides English and Greek, the app translates from and into <strong>French, German, Spanish, Italian, Portuguese and Russian</strong>, in any direction, and makes audiobooks in all eight languages with voices of their own.</p>
+        <ul>
+          <li>Press <strong>🌍 Languages</strong> (next to the translation direction or the audio language), tick the ones you want (at least two) and <strong>💾 Save</strong>. The choices offer only those; English and Greek at first. With user accounts the choice is your own.</li>
+          <li>A book's language is recognised on upload, also when it is not turned on. In Basic mode it is translated into Greek (a Greek one into English).</li>
+          <li>A book in <strong>another language</strong> (Dutch, Polish, Turkish, Ukrainian, Arabic…) gets a note under the file. It is not blocked: the app takes it for its closest language (Dutch for English, Ukrainian for Russian). An AI translation often still works, but its checks and the voices are made for the eight languages: check the result.</li>
+          <li>Everything works as for English ⇄ Greek: AI Polish, Maximum quality, samples, the queue, editing, the bilingual edition, every file format.</li>
+          <li>The <strong>Glossary</strong> and the EPUB's Characters page apply to English ⇄ Greek only. Book Insights read books in every language; in Advanced mode they write in Greek or English, in Basic mode in the book's own language.</li>
+        </ul>
         <h4 id="help-en-g-insights">💡 Book Insights <a class="help-top" href="#help-en-toc" onclick="return helpJump(this)" title="Contents" aria-label="Contents">⬆</a></h4>
         <p>A short summary or a full synopsis of a book in one click, and <strong>💬 Ask the book</strong>. In <strong>Advanced Mode</strong> you also choose the type, language and format, and under <strong>🔎 More about the book</strong> the <strong>Text language</strong> and one of these:</p>
         <ul>
@@ -2250,7 +2298,8 @@
   <button type="button" class="btn-sm btn-outline" onclick="hideFileReady()" aria-label="Κλείσιμο">✖</button>
 </div>
 
-<script src="app.js?v=2.32.0"></script>
+<script src="app.js?v=2.34.0"></script>
+<script src="languages.js?v=1.1.0"></script>
 <script src="insights.js?v=2.18.2"></script>
 <script src="library.js?v=1.1.1"></script>
 <script src="pairing.js?v=2.9.1"></script>

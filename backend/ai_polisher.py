@@ -527,6 +527,17 @@ _LEAKED_PROMPT_HEADER_RE = re.compile(
 
 # Exotic scripts that should NEVER appear inside translated Greek prose unless present in source
 # (incl. the Hebrew/Arabic presentation forms a model emits as '\u039a\ufe8d\ufead\u03bb', '\u03a6\u03b1\u03c1\u03bc\u03b1\u03ba\u03b5\ufeed\u03c4\u03b9\u03ba\u03ae')
+# The languages of the running translation or polish (source, target): set by its entry point for the checks below.
+# Unset, or English <-> Greek, every check works as it always did; a new language on either side (French, German,
+# Spanish, Italian, Portuguese, Russian: backend/languages.py) gets the checks of its alphabet.
+_LANG_PAIR: contextvars.ContextVar[tuple] = contextvars.ContextVar("translation_languages", default=(None, None))
+
+
+def set_language_pair(source_lang: Optional[str], target_lang: Optional[str]) -> None:
+    _LANG_PAIR.set((source_lang, target_lang))
+
+
+_CYRILLIC_LETTER_RE = re.compile(r"[\u0400-\u04ff]")
 _EXOTIC_SCRIPT_RE = re.compile(
     r"[\u0400-\u052f\u0530-\u058f\u0590-\u05ff\u0600-\u08ff\u0900-\u0e7f\u10a0-\u10ff\u2e80-\u9fff\uac00-\ud7af"
     r"\ufb1d-\ufdff\ufe70-\ufefc\ufffd]"
@@ -860,9 +871,15 @@ def _answer_problem(
             return issue
     greek, latin = _script_counts(answer)
     given_greek, given_latin = _script_counts(given)
+    cyrillic, given_cyrillic = (len(_CYRILLIC_LETTER_RE.findall(t or "")) for t in (answer, given))  # Russian
     # halved batches get too short for the gate's 400-character rule, and a cut there loses text just the same
-    if given_greek + given_latin >= 60 and greek + latin < 0.45 * (given_greek + given_latin):
-        return f"truncated(letters={greek + latin}/{given_greek + given_latin})"
+    if (given_greek + given_latin + given_cyrillic >= 60
+            and greek + latin + cyrillic < 0.45 * (given_greek + given_latin + given_cyrillic)):
+        return f"truncated(letters={greek + latin + cyrillic}/{given_greek + given_latin + given_cyrillic})"
+    source_lang, target_lang = _LANG_PAIR.get()
+    from backend import languages as _languages
+    if _languages.involves_new(source_lang, target_lang):
+        return _new_language_problem(answer, given, translating, source_lang, target_lang)
     if not greek_target and greek >= 20 and greek > latin and (translating or given_latin > given_greek):
         return "wrong_language(greek)"
     if greek_target and not translating and latin >= 20 and latin > greek and given_greek > given_latin:
@@ -872,6 +889,27 @@ def _answer_problem(
         copied = _copied_source_prose(answer, given)
         if copied:
             return f"untranslated(copied_words={copied})"
+    return ""
+
+
+def _new_language_problem(answer: str, given: str, translating: bool, source_lang: Optional[str],
+                          target_lang: Optional[str]) -> str:
+    """A translation from or into a new language: the answer is written in the target's alphabet and, when both
+    languages share one (English -> French), is not the source language left as it was."""
+    from backend import languages as _languages
+    counts = _languages.script_counts(answer)
+    total = sum(counts.values())
+    target_script = _languages.script(target_lang)
+    if total >= 20:
+        main = max(counts, key=counts.get)
+        if main != target_script and counts[main] > 0.5 * total:
+            return f"wrong_language({main})"
+    if translating:
+        copied = _copied_source_prose(answer, given)
+        if copied:
+            return f"untranslated(copied_words={copied})"
+        if _languages.reads_as(answer, source_lang, target_lang):  # English -> French answered in English
+            return f"wrong_language({_languages.normalize(source_lang)})"
     return ""
 
 
@@ -936,6 +974,8 @@ def detect_greek_output_issues(
     # 1. Mixed-script / exotic-script corruption check (classic Flash-Lite failure mode)
     # Exempt standard SI / scientific units combining a Greek prefix with Latin unit letters (e.g. μm, μg, Δt, Ωm)
     src_has_exotic = bool(_EXOTIC_SCRIPT_RE.search(source_text or ""))
+    from backend import languages as _languages
+    cyrillic_pair = "cyrillic" in {_languages.script(lang) for lang in _LANG_PAIR.get() if lang}
     mixed_count = 0
     exotic_count = 0
     for m in re.finditer(r"[^\s,;.:!?«»\"'()\[\]—–\-/\\*<>]+", text):
@@ -949,7 +989,8 @@ def detect_greek_output_issues(
             continue  # the book's own symbol (TNFα, kΩ) or quotation
         if has_gr and (has_lat or has_ex):
             mixed_count += 1
-        elif has_ex and not src_has_exotic:
+        elif has_ex and not src_has_exotic and not (cyrillic_pair and not _EXOTIC_SCRIPT_RE.search(
+                _CYRILLIC_LETTER_RE.sub("", tok))):
             exotic_count += 1
     if mixed_count >= 1 or exotic_count >= 1:
         issues.append(f"mixed_script({mixed_count}+{exotic_count})")
@@ -1453,6 +1494,10 @@ async def polish_text_with_gemini(
         return text or ""
 
     is_greek_target = (target_lang or "greek").strip().lower() in ("greek", "el")
+    from backend import languages as _languages
+    new_target = _languages.is_new(target_lang)
+    if new_target:  # its checks (the alphabet of the target); English and Greek keep theirs
+        set_language_pair(None, target_lang)
 
     def _postprocess(s: str) -> str:
         if not is_greek_target:
@@ -1566,7 +1611,7 @@ async def polish_text_with_gemini(
 
         # Inject contextually-relevant user glossary rules (style-aware: excludes IT/DevOps terms for literature)
         from backend.glossary import load_glossary
-        glossary_items = load_glossary(style=style)
+        glossary_items = {} if new_target else load_glossary(style=style)  # the Glossary is English <-> Greek
         if glossary_items and not is_greek_target:
             if not narration:
                 system_instruction += english_glossary_rules(glossary_items, original_text or "")
@@ -2742,6 +2787,8 @@ async def translate_and_polish_direct_with_gemini(
     may end a page or two later; the job's sample_range gives the pages done). Names, glossary and batches are those of
     the whole book and the checkpoint is kept, so translating the whole book afterwards reuses the sample's batches.
     """
+    set_language_pair(source_lang, target_lang)  # the checks of its languages (see _LANG_PAIR)
+    from backend import languages as _languages
     from backend.parsers import parse_document
     from backend.job_manager import update_job, is_job_cancelled
     from backend.glossary import load_glossary, apply_glossary
@@ -2878,12 +2925,15 @@ async def translate_and_polish_direct_with_gemini(
             # that holds it is deleted when the translation is done)
             from backend.book_names import record_dossier
             from backend.glossary import align_dossier
-            entity_dossier = align_dossier(entity_dossier, style, target_lang)
+            if _languages.glossary_pair(source_lang, target_lang):  # the Glossary is English <-> Greek
+                entity_dossier = align_dossier(entity_dossier, style, target_lang)
             record_dossier(entity_dossier, out_dir)
             system_instruction += dossier_header("translation", target_lang) + f"{entity_dossier}\n"
 
-        # Inject matching glossary terms (style-aware: excludes IT/DevOps terms for literature)
-        glossary_items = load_glossary(style=style)
+        # Inject matching glossary terms (style-aware: excludes IT/DevOps terms for literature); the Glossary is
+        # English <-> Greek, so a translation from or into another language goes without it
+        from backend import languages as _languages
+        glossary_items = load_glossary(style=style) if _languages.glossary_pair(source_lang, target_lang) else {}
         if glossary_items and target_lang.lower() not in ("greek", "el"):
             system_instruction += english_glossary_rules(glossary_items, full_original)
         elif glossary_items:
@@ -3197,7 +3247,8 @@ async def translate_and_polish_direct_with_gemini(
 
     final_text = collapse_empty_duplicate_markers("\n\n".join(dedup_results))
     final_text = sanitize_ai_output(final_text, source_text=full_original)
-    final_text = apply_glossary(final_text, target_lang, style=style, translated=True)
+    if _languages.glossary_pair(source_lang, target_lang):  # the Glossary is English <-> Greek
+        final_text = apply_glossary(final_text, target_lang, style=style, translated=True)
     if target_lang.lower() in ("greek", "el"):
         from backend.typography import format_greek_typography
         final_text = format_greek_typography(final_text)
@@ -3281,9 +3332,11 @@ async def repair_mixed_script_words(
     return text, [t for t in tokens if t not in fixes]
 
 
-def translation_leftover_notes(translated: str, original: str, greek_target: bool = True) -> list[str]:
+def translation_leftover_notes(translated: str, original: str, greek_target: bool = True,
+                               target_lang: Optional[str] = None) -> list[str]:
     """What the finished translation still carries that the reader would notice, for the job's final message."""
-    if not greek_target or not translated:
+    from backend import languages as _languages
+    if not translated or not (greek_target or _languages.is_new(target_lang)):
         return []
     notes = []
     pages = find_untranslated_pages(translated, original or "")
@@ -3291,7 +3344,7 @@ def translation_leftover_notes(translated: str, original: str, greek_target: boo
         shown = ", ".join(map(str, pages[:10])) + (" …" if len(pages) > 10 else "")
         notes.append(f"{len(pages)} page(s) still contain text in the original language (pages {shown} of the "
                      f"original): translate again to retry them.")
-    words = _exotic_greek_tokens(translated, original or "")
+    words = _exotic_greek_tokens(translated, original or "") if greek_target else []
     if words:
         notes.append(f"{len(words)} word(s) contain letters of another alphabet ({', '.join(words[:5])}): "
                      f"please check them.")
@@ -3355,6 +3408,9 @@ async def revise_translation_against_source(
     text keeps every page marker and a plausible length; any failure keeps the first-pass translation untouched.
     Returns a JSON-safe report.
     """
+    from backend import languages as _languages
+    if _languages.is_new(target_lang):
+        set_language_pair(None, target_lang)
     from backend.translation_prompts import build_revision_prompt
     started = time.time()
     report: dict[str, Any] = {"status": "skipped", "reason": None}

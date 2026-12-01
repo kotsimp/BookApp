@@ -247,6 +247,9 @@ def series_terms(job_id: str, outputs: Path, owner: Optional[str] = None) -> Dic
                 if name_like(src) and rendered_as_name(dst):  # its names, not its common terms ("logbook")
                     characters[src] = dst
             names = load(out_dir)
+            from backend import languages
+            if not languages.glossary_pair(names.get("source_lang"), names.get("target_lang")):
+                names = {"names": []}  # a French or Russian translation's names are no English -> Greek pairs
             for n in names["names"]:
                 en, gr = english_greek(n["source"], n["target"], names.get("target_lang") or "greek")
                 translated[en] = gr

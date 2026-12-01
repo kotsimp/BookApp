@@ -1822,6 +1822,10 @@ async def translate_comic_document(
     preserving 100% of the artwork, and outputs a translated PDF and dialogue text file.
     """
     update_job(job_id, status="running", current_step="Opening graphic novel...", progress=2)
+    from backend import languages
+    if languages.involves_new(source_lang, target_lang):  # a Russian balloon is no stray Cyrillic (ai_polisher)
+        from backend.ai_polisher import set_language_pair
+        set_language_pair(source_lang, target_lang)
 
     font_path = _get_comic_font_path()
     logger.info(f"[{job_id}] Translating graphic novel with comic font: {font_path}")

@@ -224,6 +224,9 @@ def align_dossier(dossier: str, style: Optional[str] = None, target_lang: str = 
     English the register runs Greek -> English, so the term is looked up by its Greek."""
     if not dossier:
         return dossier
+    from backend import languages
+    if languages.is_new(target_lang):  # the Glossary is English <-> Greek: no spelling of it for another language
+        return dossier
     terms = load_glossary(style=style)
     if not terms:
         return dossier
