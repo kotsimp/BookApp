@@ -175,7 +175,9 @@ def run_suite():
         for name, dur, err in failed:
             print(f"\n--- {name} ({dur:.2f}s) ---")
             lines = err.splitlines()
-            print("\n".join(lines[-25:]))
+            # BOOKAPP_TEST_TAIL: more of each failure (GitHub Actions turns them into annotations)
+            tail = max(int(os.environ.get("BOOKAPP_TEST_TAIL", "") or 25), 1)
+            print("\n".join(lines[-tail:]))
         print("=" * 72)
         sys.exit(1)
     else:
