@@ -1,0 +1,80 @@
+# The test suite on Linux, on every push and pull request: BookApp is developed on Windows and runs on Linux (an
+# Ubuntu server, a Synology NAS) in its Docker image. Two jobs:
+#   linux  - the full suite on Ubuntu with Python 3.11 (the image's), Node.js (the page tests) and the image's packages
+#   docker - builds the image, runs the full suite inside it, then starts it as docker-compose does and checks that it
+#            answers, takes a book and copes with a few users at once (scripts/load_test.py)
+# Nothing here uses API keys or paid services: the suite runs offline (free translation and voices are stood in for).
+name: Tests on Linux
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Test suite (Ubuntu, Python 3.11)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+          cache-dependency-path: requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: System packages (as in the Docker image)
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg libarchive-tools fonts-dejavu-core \
+            fonts-dejavu-extra fonts-liberation fontconfig
+      - name: Python packages
+        run: python -m pip install -r requirements.txt
+      - name: Test suite
+        run: python run_all_tests.py
+
+  docker:
+    name: Docker image (build, test suite inside, start)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build the image
+        run: docker build -t bookapp:ci .
+      - name: Test suite inside the image
+        run: |
+          docker run --rm -e BOOKAPP_VOICE_CHECK=0 \
+            -v "$PWD/tests:/app/tests:ro" -v "$PWD/run_all_tests.py:/app/run_all_tests.py:ro" \
+            bookapp:ci python run_all_tests.py
+      - name: Start it as docker-compose does
+        run: |
+          mkdir -p ci/data ci/config ci/temp
+          docker run -d --name bookapp -p 8000:8000 -e BOOKAPP_VOICE_CHECK=0 \
+            -v "$PWD/ci/data:/app/data" -v "$PWD/ci/config:/app/config" -v "$PWD/ci/temp:/app/temp" bookapp:ci
+          for i in $(seq 1 60); do
+            curl -fsS http://127.0.0.1:8000/api/health && break
+            sleep 2
+          done
+          curl -fsS http://127.0.0.1:8000/api/health
+          curl -fsS http://127.0.0.1:8000/ | grep -q 'id="tab-translate"'
+          curl -fsS http://127.0.0.1:8000/api/voices/health
+      - name: A few users at once (scripts/load_test.py inside the container)
+        run: |
+          set -o pipefail
+          docker exec bookapp python scripts/load_test.py --users 1,3 --pages 10 | tee load.txt
+          grep -q "3 user(s) at once" load.txt
+          grep -q "server (process" load.txt
+      - name: Server log
+        if: always()
+        run: docker logs bookapp 2>&1 | tail -n 200 || true
