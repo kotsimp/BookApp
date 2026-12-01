@@ -181,7 +181,9 @@ async def auth_logout(request: Request):
 async def auth_me():
     user = _me()
     from backend.ai_polisher import get_daily_gemini_usage_by_user
-    return {"user": user, "gemini_usage_today": get_daily_gemini_usage_by_user().get(user["id"], dict(_ZERO_USAGE))}
+    from backend.ai_engines import paid_usage_by_user_today
+    return {"user": user, "gemini_usage_today": get_daily_gemini_usage_by_user().get(user["id"], dict(_ZERO_USAGE)),
+            "paid_usage_today": paid_usage_by_user_today().get(user["id"], {})}  # Claude / OpenAI: cost in US dollars
 
 
 @router.post("/api/auth/change-password")
@@ -207,6 +209,8 @@ async def auth_list_users():
     from backend.job_manager import list_jobs
     users = await asyncio.to_thread(auth.list_users)
     usage = get_daily_gemini_usage_by_user()
+    from backend.ai_engines import paid_usage_by_user_today
+    paid = paid_usage_by_user_today()
     jobs_per_owner: Dict[str, int] = {}
     known = {u["id"] for u in users}
     for j in list_jobs():
@@ -214,6 +218,7 @@ async def auth_list_users():
         jobs_per_owner[owner] = jobs_per_owner.get(owner, 0) + 1
     for u in users:
         u["gemini_usage_today"] = usage.get(u["id"], dict(_ZERO_USAGE))
+        u["paid_usage_today"] = paid.get(u["id"], {})
         u["jobs"] = jobs_per_owner.get(u["id"], 0)
     return {"users": users, "me": me["id"], "unowned_jobs": jobs_per_owner.get("", 0)}
 

@@ -120,7 +120,7 @@ def _failover_key() -> str:
     """The Gemini key that may stand in for the free engines, or ""."""
     try:
         from backend.gemini_key_pool import resolve_gemini_api_key
-        key = resolve_gemini_api_key()
+        key = resolve_gemini_api_key(gemini_only=True)  # never a paid engine for the free translation
         if not key or key.startswith(("AQ.Test", "AIzaTest")):
             return ""
         from backend.ai_polisher import is_gemini_quota_exhausted

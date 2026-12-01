@@ -134,7 +134,8 @@ async function openAccountModal() {
     box.innerHTML =
       `<div><strong>${escHtml(u.username || '')}</strong> · ${escHtml(AUTH_ROLE_LABELS[u.role] || u.role || '')}</div>` +
       `<div class="auth-muted">Τελευταία σύνδεση: ${escHtml(_authDate(u.last_login))}</div>` +
-      `<div class="auth-muted">Gemini σήμερα: ${escHtml(_authUsageText(data.gemini_usage_today))}</div>`;
+      `<div class="auth-muted">Gemini σήμερα: ${escHtml(_authUsageText(data.gemini_usage_today))}</div>` +
+      (typeof paidUsageTodayHtml === 'function' ? paidUsageTodayHtml(data.paid_usage_today) : '');
   } catch (err) {
     box.textContent = err.message;
   }
@@ -253,6 +254,7 @@ function renderUsersList(users, meId) {
       <div class="auth-user-head"><strong>${escHtml(u.username)}</strong>${flags}</div>
       <div class="auth-muted">Τελευταία σύνδεση: ${escHtml(_authDate(u.last_login))} · Εργασίες: ${Number(u.jobs) || 0} · Ενεργές συνδέσεις: ${Number(u.active_sessions) || 0}</div>
       <div class="auth-muted">Gemini σήμερα: ${escHtml(_authUsageText(u.gemini_usage_today))}</div>
+      ${typeof paidUsageTodayHtml === 'function' ? paidUsageTodayHtml(u.paid_usage_today) : ''}
       <div class="auth-user-actions">${actions}</div>
     </div>`;
   }).join('');

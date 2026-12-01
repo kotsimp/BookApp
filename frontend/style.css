@@ -976,6 +976,11 @@ select option:disabled {
   border-color: rgba(168, 85, 247, 0.4);
   background: rgba(18, 20, 29, 0.95);
 }
+/* light theme: the card's own colour (the dark one left the title, dark text, on black) */
+[data-theme="light"] .editor-card {
+  background: var(--bg-card);
+  border-color: rgba(124, 58, 237, 0.35);
+}
 .editor-header {
   display: flex;
   justify-content: space-between;
@@ -2239,3 +2244,35 @@ p.reader-page-target { background: rgba(124, 58, 237, 0.08); border-radius: 6px;
   .ins-glance-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .ins-bar-row { grid-template-columns: minmax(0, 45%) 1fr auto; }
 }
+
+/* ---- The AI engine (ai_engine.js): Gemini free, Claude / OpenAI paid per request ---- */
+.ai-engine-section { padding: 12px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-input); }
+.ai-engine-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+.ai-engine-current { font-size: 0.78rem; font-weight: 600; color: var(--emerald); }
+.ai-engine-current.paid { color: var(--violet); }
+.ai-engine-choices { display: flex; flex-wrap: wrap; gap: 6px 14px; margin-bottom: 8px; }
+.ai-engine-choice { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; font-size: 0.88rem; }
+.ai-engine-choice input { width: 16px; height: 16px; accent-color: var(--violet); }
+.ai-engine-free { color: var(--emerald); font-weight: 600; }
+.ai-engine-paid-tag { color: var(--amber); font-weight: 600; }
+.ai-engine-warning, .paid-engine-note {
+  font-size: 0.8rem; line-height: 1.5; color: var(--text-secondary); padding: 8px 10px; border-radius: 8px;
+  background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.45); overflow-wrap: anywhere;
+}
+.paid-engine-note { margin-top: 10px; }
+.ai-engine-paid { margin-top: 10px; display: grid; gap: 8px; }
+.ai-engine-field { display: grid; gap: 4px; font-size: 0.82rem; color: var(--text-secondary); }
+.ai-engine-field .form-input, .ai-engine-field .form-select { width: 100%; min-width: 0; }
+.ai-engine-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-top: 8px; }
+.ai-engine-row .btn-primary { width: auto; }
+.ai-engine-check { font-size: 0.8rem; color: var(--text-secondary); overflow-wrap: anywhere; }
+.ai-engine-check.ok { color: var(--emerald); }
+.ai-engine-check.bad { color: var(--rose); }
+.ai-engine-links, .ai-engine-prices-note { font-size: 0.76rem; color: var(--text-muted); }
+.ai-engine-links a { color: var(--violet); }
+.paid-engine-change {
+  background: none; border: none; padding: 0 2px; color: var(--violet); font: inherit; font-weight: 600;
+  text-decoration: underline; cursor: pointer;
+}
+.ai-engine-measured { font-size: 0.78rem; color: var(--text-muted); }
+.ai-engine-measured.measured { color: var(--emerald); }

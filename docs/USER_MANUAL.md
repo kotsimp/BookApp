@@ -14,6 +14,7 @@ Welcome to the **AI Book Companion** (DocTranslate & AudioBook) user guide. This
    - [Signing In & Your Account](#-signing-in--your-account)
    - [Managing Users (Administrators)](#-managing-users-administrators)
    - [What Uses Gemini (AI Tokens) and What Is Free](#-what-uses-gemini-ai-tokens-and-what-is-free)
+   - [Claude and OpenAI: Optional Paid AI Engines](#-claude-and-openai-optional-paid-ai-engines)
 2. [Operating Modes: Basic Mode vs Advanced Mode](#2-operating-modes-basic-mode-vs-advanced-mode)
 3. [Document Translation](#3-document-translation)
    - [Supported File Formats](#supported-file-formats)
@@ -85,7 +86,7 @@ The **ΕΛ | EN** switch at the top right (next to Refresh and Theme, and on the
 * Product and format names stay as they are in both languages (AI Polish, Smart Batch Queue, Gemini, PDF, EPUB…), and so do technical details quoted inside a message (an HTTP code, a model's error text).
 
 ### ❓ Help: Guide & FAQ
-The **❓ Help** button in the tab bar opens a short guide (translation, audiobooks, Book Insights, Gemini keys, what uses Gemini and what is free) and answers to frequently asked questions: whether you need a Gemini key, why a translation can take hours, what happens when the daily Gemini limit runs out, whether several keys from one Google account help, what survives closing the page or a server restart, how accurate the time left is, what Maximum quality does, trying a few pages first, asking questions about a book, reading on an e-reader, translating a scanned PDF (no OCR needed, but a Gemini key is), names translated inconsistently, where your files go, a forgotten password, the iPhone home screen and an old look after an update. It shows in the interface language (ΕΛ | EN). Close it with ✕, Esc or a click outside.
+The **❓ Help** button in the tab bar opens a short guide (translation, audiobooks, Book Insights, Gemini keys, what uses Gemini and what is free, Claude and OpenAI) and answers to frequently asked questions: whether you need a Gemini key, why a translation can take hours, what happens when the daily Gemini limit runs out, whether several keys from one Google account help, what survives closing the page or a server restart, how accurate the time left is, what Maximum quality does, trying a few pages first, asking questions about a book, reading on an e-reader, translating a scanned PDF (no OCR needed, but a Gemini key is), names translated inconsistently, where your files go, a forgotten password, the iPhone home screen and an old look after an update. It shows in the interface language (ΕΛ | EN). Close it with ✕, Esc or a click outside.
 
 ### ☀️ / 🌙 Light by Day, Dark at Night
 The interface is light from sunrise to sunset and dark at night, by itself (the times follow the date; on Greek time they are those of Athens). The **Theme** button at the top right still switches it whenever you like: your choice holds until the next sunrise or sunset, and then the automatic theme takes over again. Hover over the button to see until when your choice lasts.
@@ -153,6 +154,8 @@ Administrators see the **👥 Χρήστες** button next to their name:
 ### 🪙 What Uses Gemini (AI Tokens) and What Is Free
 Everything that uses Google Gemini runs on **your own keys** and counts toward their free daily limit: Google counts requests per model per day, and tokens (pieces of text) per minute. **Gemini σήμερα** (*Gemini today*) in the 👤 menu and in the 🔑 key window shows your requests and tokens of the day; administrators see every user's in 👥 Users. Everything else in BookApp never touches your keys or your limit.
 
+If you pick **Claude** or **OpenAI** as the AI engine (see the next section), every ✅ row below runs on that engine instead, with your key for it, and **each request is charged** to your account with that company; comics still use Gemini. The ❌ rows stay free either way.
+
 | Feature | Uses Gemini? | How much, and what to know |
 |---|---|---|
 | Translation with **✨ AI Polish (Gemini)**, or **✨ Μετάφραση βιβλίου με AI (1 κλικ)** in Basic Mode | ✅ Yes | One request per group of pages (a DOCX or EPUB kept in its own format: per group of paragraphs), and one or two at the start for the book's names and terms. The line above Start estimates the number ([Gemini Request Estimate](#-gemini-request-estimate)). |
@@ -174,6 +177,66 @@ Everything that uses Google Gemini runs on **your own keys** and counts toward t
 | **✏️ Έλεγχος & διόρθωση**, the bilingual edition, the reader, every download and export (PDF, DOCX, EPUB, TXT, MP3, M4B) | ❌ No | |
 | 🔎 Search in every book, the e-reader catalogue, reading-position sync, 📲 devices, 💾 backup and restore, user accounts | ❌ No | |
 | Anything already made | ❌ No | Text translated before, an insight already made, a question already asked: given again from the cache and counted as *cached*, not as a request. |
+
+### 💳 Claude and OpenAI: Optional Paid AI Engines
+Gemini is free and stays the default. If you have a key for **Claude** (Anthropic) or **OpenAI**, you can use it instead,
+for every AI feature: translation with AI, Maximum quality, AI Polish, the audiobook's AI Polish for spoken audio,
+reading scanned pages, Book Insights and the questions to the book.
+
+**💳 Claude and OpenAI charge your own account for every request**: each group of pages of a translation, each Book
+Insights result, each question. BookApp never switches to them by itself, and says so wherever they work.
+
+1. Open **🔑** (the window is now called **🔑 Μηχανή AI & κλειδιά API**). At the top, under **🤖 Μηχανή AI**, choose
+   **Claude (Anthropic)** or **OpenAI** (marked **💳 επί πληρωμή**).
+2. Paste your key (from [Anthropic](https://console.anthropic.com/settings/keys) or
+   [OpenAI](https://platform.openai.com/api-keys)) and choose the model; each one shows its price per million tokens.
+   **🔍 Έλεγχος κλειδιού (δωρεάν)** asks the company whether it accepts the key, without any charge.
+3. Press **💾 Αποθήκευση μηχανής AI**. A 💳 notice confirms the engine.
+
+| Engine | Models (price per million tokens, input / output) | Default |
+|---|---|---|
+| Claude (Anthropic) | Opus 5.5 ($4 / $20), Sonnet 5.5 ($2 / $10), Haiku 5.5 ($0.10 / $0.50) | Opus 5.5 |
+| OpenAI | GPT-6.2 Astra ($8 / $40), GPT-6.2 Sol ($2 / $10), GPT-6.1 Terra ($1 / $5), GPT-6 Luna ($0.10 / $0.50) | GPT-6.2 Astra |
+
+Prices are as the companies published them on 1 December 2026; the **Τιμές ↗** links show the current ones. Claude
+Haiku 5.5 costs more for a request whose input is above 100,000 tokens ($0.50 / $2.50), and the OpenAI models above
+272,000 tokens (for example GPT-6.2 Astra $16 / $60); BookApp counts those prices when a request is that long (a whole
+book sent with one question can be).
+
+**🧪 The real cost, measured.** How many tokens a page really takes depends on the model, on Greek or English, and on
+how much the model "thinks" (billed as output too), so BookApp measures it instead of guessing:
+* Every real request to a paid engine (a translation, a Book Insights result, a question) adds what it sent and what
+  it was billed to the measurements of that model. Only totals are kept (characters, tokens, dollars), never the text.
+* **🧪 Δοκιμή πραγματικού κόστους** (under each paid engine in 🔑) sends **one real request**: a page of a novel,
+  translated into Greek with your key and model. It first asks you, with its price (a few cents with Opus 5.5 or
+  GPT-6.2 Astra, a fraction of a cent with Haiku 5.5 or GPT-6 Luna), then shows what it really cost (for example
+  *✅ Real cost: $0.0213 for 1 request (2,100 input tokens, 2,400 output). Translating 100 pages: about $8.10–$11.40.*).
+  Save the key and the model first.
+* Under the model, **📏** says what 100 pages cost: *📏 Μετρημένο* (measured, with the number of real requests) or
+  *📏 Πρόχειρα* (rough, before any request of that model was measured).
+* The estimate above Start uses the measurements: it ends with *📏 Από N πραγματικά αιτήματα* (from N real requests),
+  or *📏 Πρόχειρη εκτίμηση* (a rough estimate, with a wider range) until there are some. A sample translation of a few
+  pages also measures, so the whole book's estimate after it is close to what it will cost.
+
+**What you see while a paid engine is picked:**
+* The top bar shows **💳 Claude Opus 5.5** (or the engine you picked) instead of the Gemini keys' state.
+* A 💳 note next to the translation's Start, the audiobook, Book Insights and **💬 Ρωτήστε το βιβλίο** says which engine
+  runs and that each request is charged.
+* The estimate above Start gives the requests and **the cost in dollars**, from the measured real cost when there is one (a narrower range) or a rough one before (see 🧪 above).
+* When a job ends, or stops, a 💳 notice gives its requests, tokens and cost; Book Insights results show it in their
+  details. **👤** shows today's spend (and the administrators see each user's in **👥**).
+* Answers already made come from the cache, free, as with Gemini.
+
+**Good to know:**
+* **Comics always use Gemini** (it marks where each balloon is on the page). With a paid engine picked, comics use your
+  Gemini key, or the free engine for balloons with real text.
+* The free translation (Google, MyMemory) never switches to a paid engine.
+* With user accounts, the engine, the keys and the model are **yours alone**, like the Gemini keys, and are deleted with
+  the account. Nobody else sees them, not even masked.
+* If the company refuses the key, your account has no credit, or a spending or request limit is reached, the job stops
+  with a message that says what happened and what to do (for example *💳 Your Anthropic account has no credit left…*).
+  It is not retried by itself, since each retry would cost.
+* To go back, choose **✨ Gemini** and save. Emptying a paid key's field and saving removes the key.
 
 ---
 
@@ -842,7 +905,7 @@ Open BookApp in Safari, tap **Share** (the square with the arrow) and then **Add
 On an iPhone or iPad a file opened in the page covers BookApp; in the Home Screen app (since iOS 26 every Home Screen shortcut opens as one) there is then no way back. Now, on every iPhone and iPad, in Safari or the Home Screen app, each download (a translation, an audiobook, the bilingual edition, a Book Insights PDF, DOCX, TXT or MP3, the History's links) opens the iPhone's **Share** sheet: choose **Save to Files**, **Books**, **Mail** and so on, and BookApp stays where it was. If the file took a while to prepare, a bar **✅ The file is ready** appears at the bottom: tap **📤 Save or share**. On computers and Android, files download as before.
 
 #### ❓ Do I need to pay for an API key?
-* **No.** Microsoft Edge neural voices are free, and so is a Google Gemini API key from Google AI Studio. Translation without any key uses Google's free web service and MyMemory, but Google currently refuses most automated requests, so a long book without a key may stop with a message. A free Gemini key makes translation reliable; it is also needed for AI Polish and for scanned PDFs (books and comics).
+* **No.** Microsoft Edge neural voices are free, and so is a Google Gemini API key from Google AI Studio. Translation without any key uses Google's free web service and MyMemory, but Google currently refuses most automated requests, so a long book without a key may stop with a message. A free Gemini key makes translation reliable; it is also needed for AI Polish and for scanned PDFs (books and comics). A Claude or OpenAI key can be used instead of Gemini, but it is paid per request: see [Claude and OpenAI](#-claude-and-openai-optional-paid-ai-engines).
 
 #### ❓ How long does translation or audio generation take?
 * Small documents (1–5 pages): **2 to 10 seconds**.

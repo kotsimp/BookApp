@@ -105,6 +105,10 @@ def rejected_key_message(error: Any) -> Optional[str]:
     The message a user reads when a Gemini error means that Google rejected the key itself (not valid, expired, not
     allowed to use the Gemini API), else None. It names Google's reason and what to do.
     """
+    from backend.ai_engines import PaidEngineError
+    if isinstance(error, PaidEngineError):
+        return None  # a paid engine's own message (ai_engines.py), never a Gemini one
+
     text = str(error or "")
     if not any(marker in text.lower() for marker in _REJECTED_MARKERS):
         return None
@@ -919,12 +923,25 @@ def parallel_requests(base: int, cap: int, api_key: Optional[str] = None) -> int
     return max(base, min(cap, 2 * usable))
 
 
-def resolve_gemini_api_key(explicit_key: Optional[str] = None) -> str:
+def resolve_gemini_api_key(explicit_key: Optional[str] = None, gemini_only: bool = False) -> str:
     """
     Resolves an active Gemini API key from explicit argument, the key pool,
     legacy setting, or environment variable. Returns empty string if none configured.
+
+    When the user picked a paid AI engine (Claude, OpenAI: ai_engines.py) and has its key, returns that engine's marker
+    instead of a key: _call_gemini_api hands such calls to that engine. `gemini_only`: work that always uses Gemini
+    (comics, the stand-in for the free engine when Google refuses) gets a Gemini key or "".
     """
+    from backend import ai_engines
     k = (explicit_key or "").strip()
+    if ai_engines.engine_of_key(k):
+        if not gemini_only:
+            return k
+        k = ""  # a paid engine's marker passed on to Gemini-only work: that work takes the Gemini key
+    if not k and not gemini_only:
+        paid = ai_engines.chosen_paid_engine()
+        if paid:
+            return ai_engines.marker(paid)
     if k and is_masked_key(k):
         # A masked display value (e.g. from an older UI) stands for a stored key, never for itself
         k = next(iter(unmask_keys([k], GeminiKeyPool.get_keys())), "")

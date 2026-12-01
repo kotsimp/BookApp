@@ -88,6 +88,7 @@ class InsightsError(Exception):
         "quota_exhausted": "Εξαντλήθηκε το ημερήσιο όριο του Gemini API. Δοκιμάστε αργότερα ή προσθέστε άλλο κλειδί.",
         "rate_limited": "Πάρα πολλά αιτήματα προς το Gemini αυτή τη στιγμή. Περιμένετε λίγο και δοκιμάστε ξανά.",
         "auth_failed": "Το κλειδί Gemini API απορρίφθηκε. Ελέγξτε ότι είναι σωστό στις Ρυθμίσεις.",
+        "paid_engine": "Η μηχανή AI που διαλέξατε (Claude ή OpenAI) σταμάτησε την εργασία. Δείτε το 🔑.",
         "network_error": "Πρόβλημα σύνδεσης με την υπηρεσία AI. Ελέγξτε τη σύνδεσή σας στο διαδίκτυο και δοκιμάστε ξανά.",
         "ai_failed": "Η δημιουργία κειμένου από το AI απέτυχε. Δοκιμάστε ξανά σε λίγο.",
         "ai_output_rejected": "Το AI παρήγαγε κείμενο που δεν πέρασε τον έλεγχο ποιότητας (π.χ. λάθος γλώσσα ή στοιχεία που δεν υπάρχουν στο βιβλίο), οπότε δεν εμφανίζεται. Δοκιμάστε ξανά.",
@@ -101,6 +102,8 @@ class InsightsError(Exception):
     def __init__(self, code: str, detail: str = "", http_status: int = 400):
         self.code = code
         self.user_message = self.MESSAGES.get(code, self.MESSAGES["ai_failed"])
+        if code == "paid_engine" and detail:
+            self.user_message = detail  # the paid engine's own message: what happened and what to do
         self.detail = detail
         self.http_status = http_status
         super().__init__(f"{code}: {detail or self.user_message}")
@@ -391,6 +394,9 @@ def _classify_ai_error(e: BaseException) -> InsightsError:
     msg = str(e).lower()
     if isinstance(e, InsightsError):
         return e
+    from backend.ai_engines import PaidEngineError
+    if isinstance(e, PaidEngineError):  # Claude or OpenAI: the key, the credit or a limit of the user's account
+        return InsightsError("paid_engine", str(e), http_status=402)
     if isinstance(e, DailyQuotaExhaustedError) or "quota" in msg or "resource_exhausted" in msg or "εξαντλήθηκε" in msg:
         return InsightsError("quota_exhausted", str(e), http_status=429)
     if "429" in msg or ("rate" in msg and "limit" in msg):

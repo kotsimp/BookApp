@@ -406,7 +406,8 @@ function renderInsightResult(rec) {
   document.getElementById('ins-result-meta').textContent =
     `${rec.word_count} λέξεις${target} · ${INS_LANG_LABELS[rec.language] || rec.language}` +
     (rec.from_notes ? ' · από ανάλυση ολόκληρου του βιβλίου ανά ενότητα' : '') +
-    (rec.gemini_usage ? ` · Gemini: ${formatGeminiUsage(rec.gemini_usage)}` : '');
+    (rec.gemini_usage ? (typeof usageMetaText === 'function' ? usageMetaText(rec.gemini_usage)
+      : ` · Gemini: ${formatGeminiUsage(rec.gemini_usage)}`) : '');
   const warnEl = document.getElementById('ins-result-warnings');
   const warnings = Array.isArray(rec.warnings) ? rec.warnings : [];
   warnEl.textContent = warnings.length ? `⚠️ Σημειώσεις ελέγχου: ${warnings.join(' · ')}` : '';

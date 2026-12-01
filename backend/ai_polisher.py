@@ -2160,6 +2160,62 @@ async def polish_text_with_gemini(
 polish_text = polish_text_with_gemini
 
 
+async def _call_paid_engine(engine: str, content_text: str, system_prompt: str, clean_answer: Callable,
+                            cache_source: str, image: Optional[tuple[str, bytes]] = None, bypass_cache: bool = False,
+                            meta_out: Optional[dict[str, Any]] = None,
+                            cache_gate: Optional[Callable[[str], bool]] = None, effort: str = "medium") -> str:
+    """
+    One request of any pipeline to the paid engine the user picked (Claude or OpenAI: ai_engines.py), charged to the
+    user's own account. The same answer checks and translation cache as Gemini, in cache entries of its own per engine
+    and model (a Gemini answer is never passed off as Claude's). Errors come back as the pipelines know them: a cut-off
+    answer as _TruncatedOutputError, a declined one as _ContentBlockedError, a stop as ai_engines.PaidEngineError (a
+    PermissionError: the job stops with its message, nothing goes on silently on another engine).
+    """
+    from backend import ai_engines
+    model = ai_engines.get_config()[engine]["model"]
+    cache_engine = f"paid_v1:{engine}:{model}"
+    cache_key = None
+    try:
+        from backend.database import compute_cache_key, db_get_cached_translation
+        prompt_hash = hashlib.sha256((system_prompt or "").encode("utf-8")).hexdigest()[:24]
+        cache_key = compute_cache_key(cache_source, "draft", "greek", engine=cache_engine, extra=f"{prompt_hash}:{effort}")
+        if not bypass_cache:
+            cached = db_get_cached_translation(cache_key)
+            if cached is not None:
+                ai_engines.record_paid_usage(engine, model, None, cached=True)  # no charge
+                return clean_answer(cached, source_text=content_text)
+    except Exception as ex:
+        logger.debug(f"Paid engine cache check skipped: {ex}")
+
+    if image is None:
+        prompt_greek, prompt_latin = _script_counts((system_prompt or "")[:600])
+        label = "ΚΕΙΜΕΝΟ ΠΡΟΣ ΕΠΙΜΕΛΕΙΑ" if prompt_greek > prompt_latin else "INPUT TEXT"
+        text = f"--- {label} ---\n{content_text}"
+    else:
+        text = content_text
+    try:
+        answer = await ai_engines.generate(engine, system_prompt, text, image=image, effort=effort)
+    except ai_engines.PaidAnswerTruncated as e:
+        raise _TruncatedOutputError(str(e.args[0])) from e
+    except ai_engines.PaidAnswerBlocked as e:
+        raise _ContentBlockedError(str(e.args[0])) from e
+    polished = clean_answer(answer.text, source_text=content_text)
+    if not polished:
+        raise _ContentBlockedError(f"{ai_engines.engine_label(engine)} returned empty text after sanitization.")
+    if meta_out is not None:
+        meta_out["model"] = answer.model or model
+        meta_out["engine"] = engine
+    cacheable = (cache_gate(polished) if cache_gate is not None
+                 else image is not None or not detect_greek_output_issues(polished, source_text=content_text))
+    if cache_key and cacheable:
+        try:
+            from backend.database import db_set_cached_translation
+            db_set_cached_translation(cache_key, cache_source, polished, "draft", "greek", engine=cache_engine)
+        except Exception:
+            pass
+    return polished
+
+
 def _mark_key_spent_if_no_model_left(key: str, ranked: list[str], not_found: set[str]) -> bool:
     """
     A key with no usable model left (each reached its daily limit or is not offered to it) is spent until the first of
@@ -2228,6 +2284,16 @@ async def _call_gemini_api(
     clean_answer = sanitize_ai_output if image is None else (lambda t, source_text="": clean_transcription(t))
     image_hash = hashlib.sha256(image[1]).hexdigest() if image is not None else ""
     cache_source = content_text if image is None else f"{content_text}\n#image:{image_hash}"
+
+    # The user picked a paid engine (Claude, OpenAI): resolve_gemini_api_key gave its marker instead of a key
+    from backend import ai_engines
+    paid_engine = ai_engines.engine_of_key(api_key)
+    if paid_engine:
+        effort = "high" if _FULL_MODELS_ONLY.get() else ("low" if prefer_models else "medium")
+        return await _call_paid_engine(paid_engine, content_text, system_prompt, clean_answer, cache_source,
+                                       image=image, bypass_cache=bypass_cache, meta_out=meta_out,
+                                       cache_gate=cache_gate, effort=effort)
+
     from backend.gemini_key_pool import GeminiKeyPool, GeminiRateLimiter, parse_gemini_error, mask_api_key
 
     # Resolve active key: use provided key or next available key from the pool (up to 8 keys)

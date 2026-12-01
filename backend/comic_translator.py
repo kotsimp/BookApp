@@ -1826,9 +1826,10 @@ async def translate_comic_document(
     font_path = _get_comic_font_path()
     logger.info(f"[{job_id}] Translating graphic novel with comic font: {font_path}")
 
-    # Resolve Gemini API Key for vision fallback if available
+    # Resolve Gemini API Key for vision fallback if available (comics always use Gemini, whatever AI engine the user
+    # picked: Gemini Vision returns each balloon's position)
     from backend.gemini_key_pool import resolve_gemini_api_key
-    resolved_api_key = resolve_gemini_api_key(api_key)
+    resolved_api_key = resolve_gemini_api_key(api_key, gemini_only=True)
 
     # Handle CBZ files (convert image archive to temporary PDF)
     temp_pdf_to_clean: Optional[Path] = None

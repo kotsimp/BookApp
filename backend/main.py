@@ -90,6 +90,9 @@ def _is_quota_failure(error: Exception, uses_ai: bool) -> bool:
     from backend.ai_polisher import DailyQuotaExhaustedError, is_gemini_quota_exhausted
     from backend.translator import TranslationUnavailableError
     from backend.tts_engine import NarrationError
+    from backend.ai_engines import PaidEngineError
+    if isinstance(error, PaidEngineError):
+        return False  # a paid engine's stop (key, credit, limits): never retried by itself, each retry would cost
     if isinstance(error, DailyQuotaExhaustedError):
         return True
     if isinstance(error, (TranslationUnavailableError, NarrationError, FileNotFoundError)):
@@ -820,7 +823,8 @@ def _ai_batches(lengths: list[tuple[int, int]]) -> list[list[int]]:
 
 
 def _estimate_requests(job, ai_polish: bool, max_quality: bool, layout_mode: str, output_format: str,
-                       read_scanned_text: Optional[bool], page_from: Optional[int], page_to: Optional[int]) -> dict:
+                       read_scanned_text: Optional[bool], page_from: Optional[int], page_to: Optional[int],
+                       source_lang: Optional[str] = None) -> dict:
     """About how many Gemini requests a translation with these settings sends, and what the keys allow a day."""
     import math
     from backend.ai_polisher import PREFERRED_FLASH_MODELS
@@ -830,8 +834,11 @@ def _estimate_requests(job, ai_polish: bool, max_quality: bool, layout_mode: str
     ft = (job.file_type or "").lower().lstrip(".")
     fmt = (output_format or job.output_format or ft or "pdf").lower().lstrip(".")
     layout = (layout_mode or "standard").lower()
-    has_key = bool(resolve_gemini_api_key(None))
-    keys = max(len(GeminiKeyPool.get_keys()), 1 if has_key else 0)
+    from backend import ai_engines
+    paid = ai_engines.chosen_paid_engine()  # Claude or OpenAI, picked by the user: charged per request
+    has_gemini = bool(resolve_gemini_api_key(None, gemini_only=True))
+    has_key = has_gemini or bool(paid)
+    keys = max(len(GeminiKeyPool.get_keys()), 1 if has_gemini else 0)
     total_pages = int(job.total_pages or 0) or count_pages(job.file_path, ft)
     sample = _requested_sample(job, page_from, page_to)
     lo, hi = sample or (1, max(total_pages, 1))
@@ -842,11 +849,13 @@ def _estimate_requests(job, ai_polish: bool, max_quality: bool, layout_mode: str
     comic = layout == "comic" or ft in ("cbz", "cbr", "zip") or (scanned and not read_scanned)
     requests = {"read": 0, "translate": 0, "revise": 0}
     best_model = PREFERRED_FLASH_MODELS[0]
+    text_chars = 0
 
     if comic:
         from backend.comic_translator import VISION_MODELS_PRIORITY
         best_model = VISION_MODELS_PRIORITY[0]
         pages = max(0, min(hi, total_pages) - lo + 1)
+        has_key = has_gemini  # comics always use Gemini, whatever engine is picked
         if has_key and (scanned or ft in ("cbz", "cbr", "zip") or ai_polish):
             requests["translate"] = pages  # one Vision (or balloon polish) request per page
     else:
@@ -864,6 +873,7 @@ def _estimate_requests(job, ai_polish: bool, max_quality: bool, layout_mode: str
         pages = len(chosen)
         if ai_polish and has_key:
             chars = sum(c for _, c in chosen)
+            text_chars = chars
             in_place = not sample and ((ft == "docx" and fmt in ("docx", "doc")) or (ft == "epub" and fmt == "epub"))
             if in_place:
                 requests["translate"] = max(1, math.ceil(chars / 3800)) if chars else 0  # paragraphs in ~4,000 chars
@@ -878,7 +888,19 @@ def _estimate_requests(job, ai_polish: bool, max_quality: bool, layout_mode: str
 
     best_per_day = keys * (model_daily_limit(best_model) or 20)
     light_per_day = keys * (model_daily_limit(LIGHT_MODELS_FIRST[0]) or 1500)
+    paid_estimate = None
+    if paid and not comic and sum(requests.values()):
+        # the translation reads the text and writes it again; the 2nd pass reads text and draft, and writes it again
+        revise = 1 if requests["revise"] else 0
+        model = ai_engines.get_config()[paid]["model"]
+        greek_source = (source_lang or getattr(job, "source_lang", "") or "").lower() in ("greek", "el")
+        paid_estimate = ai_engines.estimate_cost(
+            paid, model, sum(requests.values()), text_chars=int(text_chars * (1 + 2.1 * revise)),
+            out_chars=int(text_chars * 1.1 * (1 + revise)), images=requests["read"],
+            source_script="greek" if greek_source else "latin", target_script="latin" if greek_source else "greek")
     return {
+        "engine": paid or "gemini",
+        "paid": paid_estimate,  # Claude / OpenAI: about what it costs, in US dollars (low_usd - high_usd)
         "pages": pages,
         "sample": sample,
         "comic": comic,
@@ -900,8 +922,9 @@ def _estimate_requests(job, ai_polish: bool, max_quality: bool, layout_mode: str
 async def translation_estimate(job_id: str, ai_polish: bool = False, max_quality: bool = False,
                                layout_mode: str = "standard", output_format: str = "",
                                read_scanned_text: Optional[bool] = None, page_from: Optional[int] = None,
-                               page_to: Optional[int] = None):
-    """About how many Gemini requests a translation of this document with these settings needs (before starting)."""
+                               page_to: Optional[int] = None, source_lang: str = ""):
+    """About how many Gemini requests a translation of this document with these settings needs (before starting);
+    with a paid engine also what it costs (from the requests measured on this server when there are any)."""
     _validate_job_id(job_id)
     job = get_job(job_id)
     if not job:
@@ -909,7 +932,7 @@ async def translation_estimate(job_id: str, ai_polish: bool = False, max_quality
     if not job.file_path or not Path(job.file_path).exists():
         raise HTTPException(404, "The uploaded file is no longer on the server.")
     return await asyncio.to_thread(_estimate_requests, job, ai_polish, max_quality, layout_mode, output_format,
-                                   read_scanned_text, page_from, page_to)
+                                   read_scanned_text, page_from, page_to, source_lang or None)
 
 
 async def _read_scanned_book(job_id: str, file_path: str, api_key: str, page_range=None) -> None:
@@ -1291,6 +1314,7 @@ async def _run_translation(job_id, file_path, file_type, source_lang, target_lan
             output_format=fmt,
             done_chunks=final_total,
             total_chunks=final_total,
+            gemini_usage=dict(usage),  # with the final state: the page reports it (a paid engine: the cost)
         )
         await asyncio.to_thread(_learn_from_translation, job_id, out_dir, is_comic_flow)
     except asyncio.CancelledError:
@@ -1307,10 +1331,11 @@ async def _run_translation(job_id, file_path, file_type, source_lang, target_lan
                 status="error",
                 error=_quota_stop_error(err_str, q_info),
                 current_step=_quota_stop_step(e, q_info),
+                gemini_usage=dict(usage),
             )
         else:
             from backend.gemini_key_pool import rejected_key_message
-            update_job(job_id, status="error", error=rejected_key_message(err_str) or err_str)
+            update_job(job_id, status="error", error=rejected_key_message(e) or err_str, gemini_usage=dict(usage))
     finally:
         glossary_mod.reset_job_terms(terms_ctx)
         book_names.end_job(names_ctx)
@@ -1484,10 +1509,11 @@ async def _run_audiobook(
                 status="error",
                 error=_quota_stop_error(err_str, q_info),
                 current_step=_quota_stop_step(e, q_info),
+                gemini_usage=dict(usage),
             )
         else:
             from backend.gemini_key_pool import rejected_key_message
-            update_job(job_id, status="error", error=rejected_key_message(err_str) or err_str)
+            update_job(job_id, status="error", error=rejected_key_message(e) or err_str, gemini_usage=dict(usage))
     finally:
         usage_cm.__exit__(None, None, None)
         update_job(job_id, gemini_usage=dict(usage))
@@ -2528,6 +2554,13 @@ class SettingsRequest(BaseModel):
     gemini_api_keys: Optional[list[str]] = None
     default_quota_behavior: Optional[str] = None
     final_refinement_enabled: Optional[bool] = None
+    # The AI engine (ai_engines.py): 'gemini' (free, the default), 'anthropic' (Claude) or 'openai' - paid per request.
+    # Keys: a masked value keeps the stored key, "" removes it. With user accounts: the user's own.
+    ai_engine: Optional[str] = None
+    anthropic_api_key: Optional[str] = None
+    anthropic_model: Optional[str] = None
+    openai_api_key: Optional[str] = None
+    openai_model: Optional[str] = None
 
 
 def _shared_settings_forbidden() -> bool:
@@ -2556,6 +2589,9 @@ async def get_app_settings():
     # Keys never leave the server in clear text: the UI only needs masked forms (it sends them back unchanged to keep
     # a key; GeminiKeyPool.set_keys maps masked values back to the stored keys). User accounts mode: these are the
     # signed-in user's own keys; nobody sees another user's keys, not even masked.
+    from backend import ai_engines
+    engines = ai_engines.public_config()  # the picked AI engine; paid engines' keys masked
+    paid = engines["ai_engine"] if engines["ai_engine"] in ai_engines.PAID else ""
     return {
         "gemini_api_key": mask_api_key(key),
         "gemini_api_keys": [mask_api_key(k) for k in keys],
@@ -2565,7 +2601,9 @@ async def get_app_settings():
         "final_refinement_enabled": refinement_on,
         "m4b_available": bool(find_ffmpeg()),
         "has_gemini_key": has_key,
-        "default_engine": "gemini" if has_key else "free",
+        "has_ai_key": has_key or bool(paid),  # AI work can run: Gemini keys, or a picked paid engine with its key
+        "default_engine": paid or ("gemini" if has_key else "free"),
+        **engines,
     }
 
 
@@ -2591,6 +2629,17 @@ async def update_app_settings(req: SettingsRequest):
         reset_model_cache()
         reset_vision_model_cache()
 
+    engine_fields = (req.ai_engine, req.anthropic_api_key, req.anthropic_model, req.openai_api_key, req.openai_model)
+    if any(v is not None for v in engine_fields):
+        from backend import ai_engines
+        try:
+            await asyncio.to_thread(
+                ai_engines.set_config, req.ai_engine,
+                {"anthropic": req.anthropic_api_key, "openai": req.openai_api_key},
+                {"anthropic": req.anthropic_model, "openai": req.openai_model})
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+
     if req.default_quota_behavior is not None:
         val = req.default_quota_behavior.strip().lower()
         if val in ("wait", "fallback"):
@@ -2601,7 +2650,38 @@ async def update_app_settings(req: SettingsRequest):
     keys_changed = req.gemini_api_keys is not None or req.gemini_api_key is not None
     if keys_changed and is_queue_paused_for_quota() and GeminiKeyPool.get_keys():
         resume_queue_after_quota(_execute_queue_item)
-    return {"status": "ok", "pool": GeminiKeyPool.get_pool_status()}
+    from backend import ai_engines
+    return {"status": "ok", "pool": GeminiKeyPool.get_pool_status(), **ai_engines.public_config()}
+
+
+class AiKeyCheckRequest(BaseModel):
+    engine: str
+    key: Optional[str] = None  # a new key to check, or empty / masked: the stored one
+
+
+@app.post("/api/ai/check-key")
+async def check_ai_engine_key(req: AiKeyCheckRequest):
+    """Whether Anthropic or OpenAI accepts a key and which of BookApp's models it may use. Uses the company's model
+    list, which is free: no request is charged."""
+    from backend import ai_engines
+    if req.engine not in ai_engines.PAID:
+        raise HTTPException(400, "Unknown AI engine.")
+    return await ai_engines.check_key(req.engine, (req.key or "").strip())
+
+
+class AiCostTestRequest(BaseModel):
+    engine: str
+
+
+@app.post("/api/ai/cost-test")
+async def ai_engine_cost_test(req: AiCostTestRequest):
+    """🧪 One real request (a page of a novel into Greek) with the user's own paid key and model: CHARGED to the
+    user's account (about a few cents; the page shows the amount before asking). Returns what it cost and what 100
+    pages cost; every later estimate uses this measurement."""
+    from backend import ai_engines
+    if req.engine not in ai_engines.PAID:
+        raise HTTPException(400, "Unknown AI engine.")
+    return await ai_engines.cost_test(req.engine)
 
 
 @app.get("/api/gemini/pool")
@@ -2683,6 +2763,12 @@ async def get_gemini_status():
     else:
         info["usage_today"] = get_daily_gemini_usage()
     info["waiting_jobs"] = _jobs_waiting_for_quota()
+    from backend import ai_engines
+    cfg = ai_engines.get_config()
+    info["ai_engine"] = cfg["engine"]
+    info["ai_engine_label"] = (ai_engines.engine_label(cfg["engine"], cfg[cfg["engine"]]["model"])
+                               if cfg["engine"] in ai_engines.PAID else "Gemini")
+    info["paid_usage_today"] = ai_engines.paid_usage_today()  # Claude / OpenAI: requests, tokens, cost in US dollars
     return info
 
 
@@ -2860,6 +2946,10 @@ async def polish_translation(req: PolishRequest):
         logger.error(f"AI Polishing failed: {e}", exc_info=True)
         polish_usage_cm.__exit__(None, None, None)
         from backend.gemini_key_pool import rejected_key_message
+        from backend.ai_engines import PaidEngineError
+        if isinstance(e, PaidEngineError):  # Claude or OpenAI stopped the work: its own message, what to do
+            update_polish_job_status(req.job_id, step=str(e))
+            raise HTTPException(400, str(e))
         rejected = rejected_key_message(e)
         if rejected:
             update_polish_job_status(req.job_id, step=rejected)

@@ -39,7 +39,9 @@ function getClientApiKey() {
 
 function applyGeminiKeyState(sData) {
   if (!sData) return;
-  geminiKeyState.hasKey = Boolean(sData.has_gemini_key);
+  // AI work can run: Gemini keys, or a paid engine (Claude, OpenAI) picked with its key (ai_engine.js)
+  geminiKeyState.hasKey = Boolean(sData.has_ai_key !== undefined ? sData.has_ai_key : sData.has_gemini_key);
+  if (typeof applyAiEngineState === 'function') applyAiEngineState(sData);
   m4bAvailable = sData.m4b_available !== false;
   geminiKeyState.masked = Array.isArray(sData.gemini_api_keys) ? sData.gemini_api_keys.filter(Boolean) : [];
 }
@@ -638,6 +640,7 @@ function estimateQuery(sample = null) {
     max_quality: String(isMaxQualityRequested()),
     layout_mode: document.getElementById('tr-layout-mode')?.value || 'standard',
     output_format: document.getElementById('tr-output-format')?.value || '',
+    source_lang: document.getElementById('tr-source-lang')?.value || '',
   });
   if (state.tr.scanKind) p.set('read_scanned_text', String(state.tr.scanKind === 'book'));
   if (sample) {
@@ -669,6 +672,7 @@ async function refreshTranslationEstimate() {
 }
 
 function formatEstimate(e, s = null) {
+  if (e.paid && typeof formatPaidEstimate === 'function') return formatPaidEstimate(e, s);  // Claude / OpenAI: the cost
   const r = e.requests || {};
   if (e.read_scanned_text && !e.has_key) return '<span>📖 Χρειάζεται κλειδί Gemini για να διαβαστεί το κείμενο των σελίδων.</span>';
   if (e.comic && e.scanned && !e.has_key) return '<span>🎨 Χρειάζεται κλειδί Gemini για τις σκαναρισμένες σελίδες.</span>';
@@ -1800,6 +1804,9 @@ const _shownUsageReports = new Set();
 
 function notifyGeminiUsage(jobId, data) {
   const u = data && data.gemini_usage;
+  if (jobId && data && (data.status === 'done' || data.status === 'error') && typeof notifyPaidJobCost === 'function') {
+    notifyPaidJobCost(jobId, u);  // Claude / OpenAI: what the job cost
+  }
   if (!u || data.status !== 'done' || !jobId || _shownUsageReports.has(jobId)) return;
   _shownUsageReports.add(jobId);
   if ((u.requests || 0) + (u.cached || 0) > 0) toast(`🔢 Gemini: ${formatGeminiUsage(u)}`, 'info');
@@ -3791,6 +3798,7 @@ function renderGeminiPoolStatus(poolData) {
 function updateNavGeminiBadge(poolData) {
   const navBadge = document.getElementById('nav-gemini-quota-badge');
   if (!navBadge) return;
+  if (typeof showPaidEngineBadge === 'function' && showPaidEngineBadge()) return;  // a paid engine is picked
 
   const total = poolData?.total_keys || 0;
   const avail = poolData?.available_keys || 0;
@@ -3864,8 +3872,8 @@ async function openAiPolishModal(mode = 'polish') {
   if (_currentAiModalMode === 'settings') {
     if (typeof loadPairingPanel === 'function') loadPairingPanel();
     loadGeminiUsageToday();
-    if (modalTitle) modalTitle.innerHTML = '🔑 Gemini Multi-Key Pool &amp; Ρυθμίσεις API';
-    if (modalDesc) modalDesc.innerHTML = 'Διαχειριστείτε τα δωρεάν Google Gemini API Keys (έως 8 κλειδιά) για αυτόματη εναλλαγή (auto-failover) και αδιάλειπτη ροή χωρίς διακοπές:';
+    if (modalTitle) modalTitle.innerHTML = '🔑 Μηχανή AI &amp; κλειδιά API';
+    if (modalDesc) modalDesc.innerHTML = 'Διαλέξτε τη μηχανή AI και βάλτε τα κλειδιά σας: δωρεάν κλειδιά Google Gemini (έως 8, εναλλάσσονται αυτόματα), ή ένα κλειδί Claude ή OpenAI (επί πληρωμή).';
     if (toneGroup) toneGroup.style.display = 'none';
     if (bilingualGroup) bilingualGroup.style.display = 'none';
     if (btnRunPolish) btnRunPolish.style.display = 'none';
@@ -3890,6 +3898,7 @@ async function openAiPolishModal(mode = 'polish') {
 
   // Fetch latest settings & pool state from server (keys arrive masked; they never leave the server in clear)
   const sData = await refreshGeminiKeyState();
+  if (typeof renderAiEngineSection === 'function') renderAiEngineSection();
   if (sData && sData.pool) renderGeminiPoolStatus(sData.pool);
   const poolKeys = [...geminiKeyState.masked];
 
@@ -4348,6 +4357,16 @@ async function checkGlobalGeminiQuotaStatus() {
     const res = await fetch(`${API}/gemini/status`);
     if (!res.ok) return;
     const data = await res.json();
+    if (typeof applyAiEngineStatus === 'function') applyAiEngineStatus(data);
+    if (typeof isPaidEngine === 'function' && isPaidEngine(data.ai_engine)) {
+      // a paid engine does the AI work: Gemini's daily limits do not stop it (comics excepted)
+      stopGeminiQuotaCountdown(false);
+      const homeBanner = document.getElementById('home-gemini-quota-banner');
+      if (homeBanner) homeBanner.style.display = 'none';
+      if (data.pool) renderGeminiPoolStatus(data.pool);
+      showPaidEngineBadge();
+      return;
+    }
     if (data.pool) {
       renderGeminiPoolStatus(data.pool);
     } else {
@@ -4543,6 +4562,7 @@ async function runAiPolish() {
     if (pagesEl) pagesEl.textContent = 'Complete';
 
     toast('✨ AI Polish complete! Text has been refined.', 'success');
+    if (typeof notifyPaidUsage === 'function') notifyPaidUsage(null, data.gemini_usage);  // Claude / OpenAI: the cost
 
     // Update job state and show result card so user can download the polished file in any format
     state.tr.jobId = data.job_id;

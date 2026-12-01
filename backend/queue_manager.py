@@ -83,18 +83,25 @@ def item_key_owner(item: "QueueItem") -> str:
 
 
 def _owner_has_quota(owner: str) -> bool:
-    """The user has own keys and their quota is not used up."""
+    """The user has own keys and their quota is not used up (a picked paid engine has no daily allowance)."""
     from backend.ai_polisher import is_gemini_quota_exhausted
     from backend.gemini_key_pool import GeminiKeyPool
+    from backend import ai_engines
     with acting_for_keys(owner):
+        if ai_engines.chosen_paid_engine():
+            return True
         return bool(GeminiKeyPool.get_keys()) and not is_gemini_quota_exhausted()
 
 
 def _owner_out_of_quota(owner: str) -> bool:
-    """The user has own keys and their quota is used up (no keys: the free engines, nothing to wait for)."""
+    """The user has own keys and their quota is used up (no keys: the free engines, nothing to wait for; a picked
+    paid engine: nothing to wait for either, its limits stop the work with a message)."""
     from backend.ai_polisher import is_gemini_quota_exhausted
     from backend.gemini_key_pool import GeminiKeyPool
+    from backend import ai_engines
     with acting_for_keys(owner):
+        if ai_engines.chosen_paid_engine():
+            return False
         return bool(GeminiKeyPool.get_keys()) and is_gemini_quota_exhausted()
 
 

@@ -8,8 +8,8 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <link rel="stylesheet" href="style.css?v=2.24.0" />
-  <script src="i18n.js?v=1.20.0"></script>
+  <link rel="stylesheet" href="style.css?v=2.27.0" />
+  <script src="i18n.js?v=1.23.0"></script>
   <script src="theme.js?v=1.0.0"></script>
   <!-- App icon: SVG for Chrome/Firefox/Edge, PNG/ICO for Safari, apple-touch-icon for the iPhone/iPad home screen -->
   <link rel="icon" href="favicon.ico" sizes="48x48" />
@@ -467,6 +467,7 @@
       </div>
 
       <div id="tr-estimate" class="estimate-line" style="display:none" aria-live="polite"></div>
+      <div class="paid-engine-note" data-paid-note="translate" style="display:none" aria-live="polite"></div>
 
       <div id="tr-sample-row" class="sample-row" style="display:none">
         <span class="sample-title">🧪 Δείγμα πρώτα:</span>
@@ -841,7 +842,8 @@
         <span>Audiobook uses Microsoft Edge neural voices — high-quality, free, requires internet. Output is a single MP3 file. Very large documents may take a long time to process.</span>
       </div>
 
-      <button class="btn btn-primary" id="ab-start-btn" onclick="startAudiobook()" disabled>
+      <div class="paid-engine-note" data-paid-note="audiobook" style="display:none" aria-live="polite"></div>
+            <button class="btn btn-primary" id="ab-start-btn" onclick="startAudiobook()" disabled>
         🎧 Generate Audiobook
       </button>
     </div>
@@ -1044,7 +1046,8 @@
         1-Click Insights
       </div>
       <p style="font-size:0.85rem; color:var(--text-muted); margin:0 0 14px">Το αποτέλεσμα γράφεται αυτόματα στη γλώσσα του βιβλίου.</p>
-      <div class="ins-basic-grid">
+      <div class="paid-engine-note" data-paid-note="insights" style="display:none" aria-live="polite"></div>
+            <div class="ins-basic-grid">
         <button type="button" class="btn btn-primary ins-big-btn" id="ins-basic-summary-btn" onclick="runInsight('basic', 'summary')" disabled>
           📝 1-Click Summary<small>Σύντομη περίληψη</small>
         </button>
@@ -1179,6 +1182,7 @@
           <button type="button" class="btn-sm btn-primary" id="ins-ask-btn" onclick="askBook()" disabled>💬 Ερώτηση</button>
         </div>
         <p class="sample-hint">Η απάντηση βγαίνει μόνο από το βιβλίο, με τις σελίδες όπου στηρίζεται. Κάθε ερώτηση είναι ένα μεγάλο αίτημα Gemini.</p>
+        <div class="paid-engine-note" data-paid-note="ask" style="display:none" aria-live="polite"></div>
         <div class="ins-ask-limit">
           <label class="result-extras-toggle"><input type="checkbox" id="ins-ask-limit" onchange="updateAskLimit()" /> <span>🛡️ Χωρίς spoilers: μόνο από όσα έχω διαβάσει, ως</span></label>
           <label class="sample-field"><span id="ins-ask-unit">σελίδα</span>
@@ -1291,6 +1295,60 @@
         <small style="color:var(--text-muted); display:block; margin-left:24px; font-size:0.75rem; margin-top:2px">
           Συγκρίνει τη μετάφραση με το πρωτότυπο κείμενο για διόρθωση παρερμηνειών, αγγλισμών και διατήρηση context.
         </small>
+      </div>
+
+      <!-- The AI engine (ai_engine.js): Gemini, free and the default, or a paid engine with the user's own key and model -->
+      <div class="form-group ai-engine-section" id="ai-engine-section">
+        <div class="ai-engine-head">
+          <span class="form-label" style="margin:0; font-weight:600; font-size:0.92rem">🤖 Μηχανή AI</span>
+          <span id="ai-engine-current" class="ai-engine-current"></span>
+        </div>
+        <div class="ai-engine-choices" role="radiogroup" aria-label="Μηχανή AI">
+          <label class="ai-engine-choice"><input type="radio" name="ai-engine" value="gemini" onchange="onAiEngineChange()" /> <span>✨ Gemini</span> <small class="ai-engine-free">δωρεάν</small></label>
+          <label class="ai-engine-choice"><input type="radio" name="ai-engine" value="anthropic" onchange="onAiEngineChange()" /> <span>Claude (Anthropic)</span> <small class="ai-engine-paid-tag">💳 επί πληρωμή</small></label>
+          <label class="ai-engine-choice"><input type="radio" name="ai-engine" value="openai" onchange="onAiEngineChange()" /> <span>OpenAI</span> <small class="ai-engine-paid-tag">💳 επί πληρωμή</small></label>
+        </div>
+        <div class="ai-engine-warning" id="ai-engine-warning">💳 Το Claude (Anthropic) και το OpenAI χρεώνουν τον δικό σας λογαριασμό σε κάθε αίτημα: κάθε ομάδα σελίδων μιας μετάφρασης, κάθε αποτέλεσμα των Book Insights, κάθε ερώτηση. Το Gemini είναι δωρεάν και μένει η προεπιλογή. Τα κόμικ μεταφράζονται πάντα με το Gemini.</div>
+        <div class="ai-engine-paid" id="ai-engine-anthropic" style="display:none">
+          <label class="ai-engine-field"><span>Κλειδί Claude (Anthropic)</span>
+            <input type="password" id="ai-engine-anthropic-key" class="form-input" placeholder="sk-ant-..." autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore />
+          </label>
+          <label class="ai-engine-field"><span>Μοντέλο</span>
+            <select id="ai-engine-anthropic-model" class="form-select" onchange="renderAiEngineCosts('anthropic')"></select>
+          </label>
+          <div id="ai-engine-anthropic-measured" class="ai-engine-measured"></div>
+          <div class="ai-engine-row">
+            <button type="button" class="btn-sm btn-outline" onclick="checkAiEngineKey('anthropic')">🔍 Έλεγχος κλειδιού (δωρεάν)</button>
+            <span id="ai-engine-anthropic-check" class="ai-engine-check"></span>
+          </div>
+          <div class="ai-engine-row">
+            <button type="button" class="btn-sm btn-outline ai-engine-cost-btn" id="ai-engine-anthropic-cost-btn" onclick="runAiCostTest('anthropic')">🧪 Δοκιμή πραγματικού κόστους</button>
+            <span id="ai-engine-anthropic-cost" class="ai-engine-check"></span>
+          </div>
+          <div class="ai-engine-links"><a id="ai-engine-anthropic-keys-link" href="https://console.anthropic.com/settings/keys" target="_blank" rel="noopener">Κλειδί από την Anthropic ↗</a> · <a id="ai-engine-anthropic-pricing-link" href="https://platform.claude.com/docs/en/about-claude/pricing" target="_blank" rel="noopener">Τιμές ↗</a></div>
+        </div>
+        <div class="ai-engine-paid" id="ai-engine-openai" style="display:none">
+          <label class="ai-engine-field"><span>Κλειδί OpenAI</span>
+            <input type="password" id="ai-engine-openai-key" class="form-input" placeholder="sk-..." autocomplete="off" spellcheck="false" data-lpignore="true" data-1p-ignore data-bwignore />
+          </label>
+          <label class="ai-engine-field"><span>Μοντέλο</span>
+            <select id="ai-engine-openai-model" class="form-select" onchange="renderAiEngineCosts('openai')"></select>
+          </label>
+          <div id="ai-engine-openai-measured" class="ai-engine-measured"></div>
+          <div class="ai-engine-row">
+            <button type="button" class="btn-sm btn-outline" onclick="checkAiEngineKey('openai')">🔍 Έλεγχος κλειδιού (δωρεάν)</button>
+            <span id="ai-engine-openai-check" class="ai-engine-check"></span>
+          </div>
+          <div class="ai-engine-row">
+            <button type="button" class="btn-sm btn-outline ai-engine-cost-btn" id="ai-engine-openai-cost-btn" onclick="runAiCostTest('openai')">🧪 Δοκιμή πραγματικού κόστους</button>
+            <span id="ai-engine-openai-cost" class="ai-engine-check"></span>
+          </div>
+          <div class="ai-engine-links"><a id="ai-engine-openai-keys-link" href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">Κλειδί από την OpenAI ↗</a> · <a id="ai-engine-openai-pricing-link" href="https://developers.openai.com/api/docs/pricing" target="_blank" rel="noopener">Τιμές ↗</a></div>
+        </div>
+        <div class="ai-engine-row">
+          <button type="button" class="btn-sm btn-primary" id="ai-engine-save-btn" onclick="saveAiEngine()">💾 Αποθήκευση μηχανής AI</button>
+          <span id="ai-engine-prices-note" class="ai-engine-prices-note"></span>
+        </div>
       </div>
 
       <div class="form-group">
@@ -1803,6 +1861,11 @@
           <li>Η <strong>🔎 Αναζήτηση</strong>, ο κατάλογος e-reader, ο συγχρονισμός της ανάγνωσης, οι συσκευές, το αντίγραφο ασφαλείας και οι λογαριασμοί.</li>
           <li>Ό,τι έχει ήδη γίνει: μια περίληψη ή μια ερώτηση ξανά, ή ένα κείμενο που έχει ήδη μεταφραστεί, έρχεται από ό,τι κρατήθηκε, χωρίς αίτημα.</li>
         </ul>
+        <h4>💳 Claude και OpenAI (επί πληρωμή)</h4>
+        <p>Το Gemini είναι δωρεάν και μένει η προεπιλογή. Αν έχετε κλειδί <strong>Claude</strong> (Anthropic) ή <strong>OpenAI</strong>, μπορείτε να το διαλέξετε στο <strong>🔑</strong>, στη <strong>🤖 Μηχανή AI</strong>: βάλτε το κλειδί, διαλέξτε μοντέλο (φαίνεται η τιμή του) και πατήστε <strong>💾 Αποθήκευση μηχανής AI</strong>. Το <strong>🔍 Έλεγχος κλειδιού</strong> είναι δωρεάν.</p>
+        <p><strong>Κάθε αίτημα χρεώνεται στον δικό σας λογαριασμό</strong> στην Anthropic ή στην OpenAI: κάθε ομάδα σελίδων μιας μετάφρασης, κάθε αποτέλεσμα των Book Insights, κάθε ερώτηση. Γι' αυτό η εφαρμογή το λέει παντού: σημείωση 💳 δίπλα στη μετάφραση, στο ηχητικό βιβλίο, στα Book Insights και στις ερωτήσεις, 💳 στην πάνω μπάρα, το κόστος σε δολάρια στην εκτίμηση πριν από την Έναρξη, και τι κόστισε μια εργασία όταν τελειώσει. Το 👤 δείχνει πόσα ξοδέψατε σήμερα.</p>
+        <p>Η εκτίμηση του κόστους βγαίνει από το <strong>πραγματικό κόστος</strong>: κάθε αίτημα σε μηχανή επί πληρωμής μετριέται (πόσα tokens χρεώθηκαν για πόσο κείμενο). Η <strong>🧪 Δοκιμή πραγματικού κόστους</strong> στέλνει ένα πραγματικό αίτημα, μία σελίδα, αφού σας πει την τιμή του (λίγα λεπτά του δολαρίου), και δείχνει τι κόστισε και πόσο κοστίζουν 100 σελίδες. Ως τότε η εκτίμηση λέει ότι είναι πρόχειρη.</p>
+        <p>Τα κόμικ μεταφράζονται πάντα με το Gemini, και η δωρεάν μετάφραση δεν περνά ποτέ σε μηχανή επί πληρωμή. Αν η εταιρεία απορρίψει το κλειδί ή τελειώσει το υπόλοιπό σας, η εργασία σταματά με μήνυμα και δεν ξαναδοκιμάζει μόνη της. Για να γυρίσετε στο Gemini, διαλέξτε <strong>✨ Gemini</strong> και αποθηκεύστε.</p>
         <h4>🧰 Επίσης</h4>
         <ul>
           <li><strong>ΕΛ | EN</strong>: η γλώσσα της εφαρμογής. Το κείμενο των βιβλίων δεν αλλάζει.</li>
@@ -1973,6 +2036,11 @@
           <li><strong>🔎 Search</strong>, the e-reader catalogue, reading sync, devices, backup and accounts.</li>
           <li>Anything already made: a summary or a question asked again, or text already translated, comes from what was kept, with no request.</li>
         </ul>
+        <h4>💳 Claude and OpenAI (paid)</h4>
+        <p>Gemini is free and stays the default. If you have a <strong>Claude</strong> (Anthropic) or <strong>OpenAI</strong> key, you can pick it in <strong>🔑</strong>, under <strong>🤖 AI engine</strong>: add the key, choose the model (its price is shown) and press <strong>💾 Save AI engine</strong>. <strong>🔍 Check the key</strong> is free.</p>
+        <p><strong>Every request is charged to your own account</strong> with Anthropic or OpenAI: every group of pages of a translation, every Book Insights result, every question. That is why the app says so everywhere: a 💳 note next to translation, audiobooks, Book Insights and questions, 💳 in the top bar, the cost in dollars in the estimate before Start, and what a job cost when it ends. 👤 shows what you spent today.</p>
+        <p>The cost estimate comes from the <strong>real cost</strong>: every request to a paid engine is measured (how many tokens were billed for how much text). <strong>🧪 Test the real cost</strong> sends one real request, one page, after telling you its price (a few cents), and shows what it cost and what 100 pages cost. Until then the estimate says it is rough.</p>
+        <p>Comics are always translated with Gemini, and the free translation never switches to a paid engine. If the company rejects the key or your credit runs out, the job stops with a message and does not retry by itself. To go back to Gemini, choose <strong>✨ Gemini</strong> and save.</p>
         <h4>🧰 Also</h4>
         <ul>
           <li><strong>ΕΛ | EN</strong>: the app's language. The text of your books does not change.</li>
@@ -2146,10 +2214,11 @@
   <button type="button" class="btn-sm btn-outline" onclick="hideFileReady()" aria-label="Κλείσιμο">✖</button>
 </div>
 
-<script src="app.js?v=2.28.0"></script>
-<script src="insights.js?v=2.18.1"></script>
+<script src="app.js?v=2.31.0"></script>
+<script src="insights.js?v=2.18.2"></script>
 <script src="library.js?v=1.1.1"></script>
 <script src="pairing.js?v=2.9.1"></script>
-<script src="auth.js?v=1.1.2"></script>
+<script src="auth.js?v=1.1.3"></script>
+<script src="ai_engine.js?v=1.1.0"></script>
 </body>
 </html>
