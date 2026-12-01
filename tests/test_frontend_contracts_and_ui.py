@@ -850,7 +850,8 @@ const ok = (name) => ({ job_id: name, file_name: name, file_type: 'pdf', estimat
             self.assertIn(f'id="{ident}" translate="no"', index, f"{ident} holds book content: never translated")
         self.assertTrue(auth.is_open_path("/i18n.js"), "the sign-in page loads it before signing in")
 
-        same = {"DocTranslate & AudioBook", "Smart Batch Queue:", "Graphic Novel / Comic", "AI Polish (Gemini)",
+        same = {"DocTranslate & AudioBook", "AI Book Companion", "AI Book Companion — DocTranslate & AudioBook",
+                "Smart Batch Queue:", "Graphic Novel / Comic", "AI Polish (Gemini)",
                 "✨ AI Polish (Gemini)", "1-Click Insights", "⚡ Edge-TTS Neural", "George Kotsimpos", "Book Insights",
                 "CBZ / CBR COMIC", "✨ Gemini Flash",
                 "sudo journalctl -u bookapp | grep \"setup code\"", "docker logs bookapp"}

@@ -1,9 +1,10 @@
-# 📚 DocTranslate & AudioBook Generator
+# 📚 AI Book Companion
+### DocTranslate & AudioBook · Comprehensive Translation & Localization Platform
 
 [![Python 3.11+](https://img.shields.io/badge/python-3.11+-blue.svg)](https://www.python.org/downloads/)
 [![FastAPI](https://img.shields.io/badge/FastAPI-0.100+-green.svg)](https://fastapi.tiangolo.com)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
-[![Tests: Passing](https://img.shields.io/badge/Tests-69%2F69%20Suites%20Passed-brightgreen.svg)](tests/)
+[![Tests: Passing](https://img.shields.io/badge/Tests-70%2F70%20Suites%20Passed-brightgreen.svg)](tests/)
 
 A modern, high-performance local web application to **translate documents** between English and Greek with **Single-Pass Direct AI Translation & Polish**, **in-place format preservation** (fonts, sizes, headings, tables, styles), **automatic Graphic Novel / Scanned Comic & Manga translation** with 100% artwork preservation, **professional AI audiobooks** (including multi-voice dramatization, M4B export, and synchronized read-along text) using Microsoft Edge neural voices, **deep Book Insights** (summaries, synopses, characters, chapter breakdowns, story recaps, blurbs, verified quotes, study guides, timelines, relationship maps, vocabulary for Anki, a book-at-a-glance card, and grounded Q&A, also without spoilers up to the page you have read), and an **integrated Personal Library & E-reader ecosystem** (series continuity with "previously in the series" recaps, self-learning glossary, search in every book, OPDS catalogue with series and reading-now folders, and KOReader reading-position sync). Supports a **Hybrid AI Architecture** allowing seamless operation with an up to 8-key Google Gemini pool or completely free, local/web alternatives.
 

@@ -1,7 +1,7 @@
 {
-  "name": "BookApp — DocTranslate & AudioBook",
+  "name": "BookApp — AI Book Companion",
   "short_name": "BookApp",
-  "description": "Translate books and documents between English and Greek, and turn them into audiobooks.",
+  "description": "AI book companion: translate books between English and Greek, turn them into audiobooks, and get to know them through summaries, characters and questions.",
   "start_url": "./",
   "display": "browser",
   "background_color": "#07091a",

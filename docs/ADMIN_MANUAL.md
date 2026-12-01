@@ -1,7 +1,7 @@
 # 🛠️ Administrator & Deployment Manual
-### DocTranslate & AudioBook Generator
+### AI Book Companion · DocTranslate & AudioBook
 
-This manual is intended for System Administrators, DevOps Engineers, and technical maintainers responsible for deploying, configuring, monitoring, and scaling **DocTranslate & AudioBook Generator** in local, on-premises, or cloud server environments.
+This manual is intended for System Administrators, DevOps Engineers, and technical maintainers responsible for deploying, configuring, monitoring, and scaling **AI Book Companion** (DocTranslate & AudioBook) in local, on-premises, or cloud server environments.
 
 ---
 

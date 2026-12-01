@@ -11,7 +11,7 @@ const UI_LANG_KEY = 'bookapp_ui_lang';
 // [Greek, English, ...other wordings found in the pages]
 const I18N_PAIRS = [
   // ── Top bar, account, modes, tabs ──
-  ['DocTranslate & AudioBook — Επεξεργασία εγγράφων Αγγλικά ↔ Ελληνικά', 'DocTranslate & AudioBook — English ↔ Greek Document Processor'],
+  ['DocTranslate & AudioBook · Ολοκληρωμένη πλατφόρμα μετάφρασης & τοπικοποίησης', 'DocTranslate & AudioBook · Comprehensive Translation & Localization Platform'],
   ['Ο λογαριασμός μου · αλλαγή κωδικού', 'My account · change password'],
   ['Διαχείριση χρηστών', 'Manage users'],
   ['👥 Χρήστες', '👥 Users'],
@@ -28,9 +28,9 @@ const I18N_PAIRS = [
   ['Αυτόματο θέμα: φωτεινό τη μέρα, σκοτεινό τη νύχτα · πατήστε για αλλαγή', 'Automatic theme: light by day, dark at night · press to switch'],
   ['Δική σας επιλογή έως τις {t}, μετά αυτόματα', 'Your choice until {t}, then automatic'],
   ['Με νευρωνική τεχνητή νοημοσύνη', 'Neural AI Powered'],
-  ['Μεταφράστε μεγάλα έγγραφα ανάμεσα σε', 'Translate large documents between'],
+  ['Μεταφράστε ολόκληρα βιβλία ανάμεσα σε', 'Translate whole books between'],
   ['Αγγλικά & Ελληνικά', 'English & Greek'],
-  ['και δημιουργήστε επαγγελματικά audiobooks με νευρωνικές φωνές — ολόκληρα βιβλία, αρχεία έως 250 MB το καθένα.', 'and generate professional-quality audiobooks with neural voices — whole books, files up to 250 MB each.'],
+  ['και φτιάξτε από αυτά ηχητικά βιβλία με νευρωνικές φωνές· γνωρίστε κάθε βιβλίο με περιλήψεις, πρόσωπα και ερωτήσεις. Αρχεία έως 250 MB το καθένα.', 'and turn them into audiobooks with neural voices; get to know every book through summaries, characters and questions. Files up to 250 MB each.'],
   ['Απλή λειτουργία (AI με 1 κλικ)', 'Basic Mode (1-Click AI)', 'Απλή Λειτουργία (1-Click AI Magic)'],
   ['Προχωρημένη λειτουργία (πλήρης έλεγχος)', 'Advanced Mode (Full Control)', 'Advanced Mode (Πλήρης Έλεγχος)', 'Προχωρημένη Λειτουργία (Πλήρεις Ρυθμίσεις & Έλεγχος)'],
   ['⚡ Ενεργοποιήθηκε η απλή λειτουργία (AI με 1 κλικ)', '⚡ Basic Mode (1-Click AI) is on', '⚡ Ενεργοποιήθηκε η Απλή Λειτουργία (1-Click AI)'],
