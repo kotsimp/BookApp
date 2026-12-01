@@ -99,9 +99,18 @@ def _is_quota_failure(error: Exception, uses_ai: bool) -> bool:
     return uses_ai and not isinstance(error, (ValueError, OSError)) and is_gemini_quota_exhausted()
 
 
+def _quota_stop_error(err_str: str, quota: dict) -> str:
+    """The error a quota stop leaves on the job (every key rejected: what to do about it, not a renewal time)."""
+    if quota.get("keys_invalid"):
+        return quota["message"]
+    return err_str if "Εξαντλήθηκε" in err_str else f"⚠️ {quota['message'] or err_str}"
+
+
 def _quota_stop_step(error: Exception, quota: dict) -> str:
     """A per-minute 429 also pauses a job, but then the day's allowance is not used up."""
     from backend.ai_polisher import DailyQuotaExhaustedError
+    if quota.get("keys_invalid"):
+        return "⚠️ Σταμάτησε: η Google απέρριψε το κλειδί Gemini"
     if quota.get("exhausted") or isinstance(error, DailyQuotaExhaustedError) or "429" not in str(error):
         return "⚠️ Σταμάτησε: Εξαντλήθηκε το ημερήσιο όριο Gemini API"
     return "⚠️ Σταμάτησε: όριο αιτημάτων Gemini (429)· συνεχίστε σε ένα λεπτό"
@@ -1296,11 +1305,12 @@ async def _run_translation(job_id, file_path, file_type, source_lang, target_lan
             update_job(
                 job_id,
                 status="error",
-                error=err_str if "Εξαντλήθηκε" in err_str else f"⚠️ {q_info['message'] or err_str}",
+                error=_quota_stop_error(err_str, q_info),
                 current_step=_quota_stop_step(e, q_info),
             )
         else:
-            update_job(job_id, status="error", error=err_str)
+            from backend.gemini_key_pool import rejected_key_message
+            update_job(job_id, status="error", error=rejected_key_message(err_str) or err_str)
     finally:
         glossary_mod.reset_job_terms(terms_ctx)
         book_names.end_job(names_ctx)
@@ -1472,11 +1482,12 @@ async def _run_audiobook(
             update_job(
                 job_id,
                 status="error",
-                error=err_str if "Εξαντλήθηκε" in err_str else f"⚠️ {q_info['message'] or err_str}",
+                error=_quota_stop_error(err_str, q_info),
                 current_step=_quota_stop_step(e, q_info),
             )
         else:
-            update_job(job_id, status="error", error=err_str)
+            from backend.gemini_key_pool import rejected_key_message
+            update_job(job_id, status="error", error=rejected_key_message(err_str) or err_str)
     finally:
         usage_cm.__exit__(None, None, None)
         update_job(job_id, gemini_usage=dict(usage))
@@ -2848,6 +2859,11 @@ async def polish_translation(req: PolishRequest):
         )
         logger.error(f"AI Polishing failed: {e}", exc_info=True)
         polish_usage_cm.__exit__(None, None, None)
+        from backend.gemini_key_pool import rejected_key_message
+        rejected = rejected_key_message(e)
+        if rejected:
+            update_polish_job_status(req.job_id, step=rejected)
+            raise HTTPException(400, rejected)
         raise HTTPException(500, f"AI Polishing failed: {str(e)}")
 
     # Update or create output files on disk

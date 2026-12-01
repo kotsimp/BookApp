@@ -405,6 +405,22 @@ def get_gemini_quota_info() -> dict[str, Any]:
             "pool": pool_status,
         }
 
+    if pool_status.get("all_invalid"):
+        from backend.gemini_key_pool import google_error_message
+        reasons = [s.get("invalid_reason") for s in pool_status.get("slots") or [] if s.get("invalid_reason")]
+        why = f" ({google_error_message(reasons[0])})" if reasons else ""
+        return {
+            "exhausted": True,
+            "keys_invalid": True,
+            "remaining_seconds": 0,
+            "reset_timestamp": 0.0,
+            "reset_time_str": "",
+            "cooldown_time_str": "",
+            "message": f"❌ Η Google απέρριψε τα κλειδιά Gemini{why}. Βάλτε ένα έγκυρο κλειδί στο 🔑 Gemini API Key "
+                       f"για να συνεχιστεί η εργασία.",
+            "pool": pool_status,
+        }
+
     now = time.time()
     earliest = pool_status.get("earliest_reset_timestamp", 0.0) if pool_status else 0.0
     owner = _breaker_owner()
@@ -2177,6 +2193,8 @@ async def _call_gemini_api(
 
     if not current_key.startswith(("AQ.Test", "AIzaTest")) and is_gemini_quota_exhausted():
         q_info = get_gemini_quota_info()
+        if q_info.get("keys_invalid"):  # every key was rejected: a renewal will not help, a valid key will
+            raise DailyQuotaExhaustedError(q_info["message"])
         raise DailyQuotaExhaustedError(
             f"⚠️ Εξαντλήθηκε το ημερήσιο όριο του Gemini API (Free Tier). "
             f"Έτοιμο ξανά στις {q_info['reset_time_str']} (απομένουν ~{q_info['cooldown_time_str']}). "
@@ -2414,7 +2432,7 @@ async def _call_gemini_api(
                             elif resp.status in (401, 403):
                                 err_text = await resp.text()
                                 if allow_pool_rotation:
-                                    GeminiKeyPool.mark_key_exhausted(active_key, 86400.0, reason=f"Auth error ({resp.status}): {err_text[:120]}")
+                                    GeminiKeyPool.mark_key_invalid(active_key, resp.status, err_text)
                                     next_pool_key = GeminiKeyPool.get_active_key(exclude_keys=attempted_keys)
                                     if next_pool_key:
                                         logger.warning(
@@ -2526,7 +2544,7 @@ async def _call_gemini_api(
                                 last_error = f"Gemini API error ({resp.status}): {err_text}"
                                 if resp.status == 400 and "API_KEY_INVALID" in err_text:
                                     if allow_pool_rotation:
-                                        GeminiKeyPool.mark_key_exhausted(active_key, 86400.0, reason=f"Invalid API Key: {err_text[:120]}")
+                                        GeminiKeyPool.mark_key_invalid(active_key, resp.status, err_text)
                                         next_pool_key = GeminiKeyPool.get_active_key(exclude_keys=attempted_keys)
                                         if next_pool_key:
                                             logger.warning(

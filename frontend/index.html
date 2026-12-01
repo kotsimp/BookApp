@@ -9,7 +9,7 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <link rel="stylesheet" href="style.css?v=2.22.0" />
-  <script src="i18n.js?v=1.16.0"></script>
+  <script src="i18n.js?v=1.17.0"></script>
   <script src="theme.js?v=1.0.0"></script>
   <!-- App icon: SVG for Chrome/Firefox/Edge, PNG/ICO for Safari, apple-touch-icon for the iPhone/iPad home screen -->
   <link rel="icon" href="favicon.ico" sizes="48x48" />
@@ -111,16 +111,16 @@
   <section id="tab-translate" class="tab-content active" role="tabpanel" aria-labelledby="btn-translate">
 
     <!-- Global Gemini Quota Banner on Initial Page -->
-    <div id="home-gemini-quota-banner" style="display:none; margin-bottom:16px; padding:12px 18px; background:rgba(245,158,11,0.14); border:1.5px solid rgba(245,158,11,0.65); border-radius:12px; font-size:0.88rem; color:var(--text-primary); line-height:1.45; box-shadow:0 3px 12px rgba(245,158,11,0.12)">
+    <div id="home-gemini-quota-banner" style="display:none; margin-bottom:16px; padding:12px 18px; background:rgba(244,63,94,0.12); border:1.5px solid rgba(244,63,94,0.6); border-radius:12px; font-size:0.88rem; color:var(--text-primary); line-height:1.45; box-shadow:0 3px 12px rgba(244,63,94,0.12)">
       <div style="display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:10px">
         <div style="display:flex; align-items:center; gap:10px">
           <span style="font-size:1.35rem">⚠️</span>
           <div>
-            <strong>Ημερήσιο Όριο Google Gemini (Free Tier Quota):</strong>
+            <strong id="home-gemini-quota-label">Ημερήσιο Όριο Google Gemini (Free Tier Quota):</strong>
             <span id="home-gemini-quota-text">Εξαντλήθηκε το ημερήσιο όριο χρήσης.</span>
           </div>
         </div>
-        <button type="button" class="btn btn-sm btn-outline" onclick="openApiKeyModal()" style="border-color:var(--amber); color:var(--amber); font-weight:600; white-space:nowrap; padding:5px 12px">
+        <button type="button" class="btn btn-sm btn-outline" onclick="openApiKeyModal()" style="border-color:var(--rose); color:var(--rose); font-weight:600; white-space:nowrap; padding:5px 12px">
           🔑 Αλλαγή API Key
         </button>
       </div>
@@ -1777,6 +1777,7 @@
         <p>Κάθε αποτέλεσμα φαίνεται στην οθόνη, κατεβαίνει ως PDF, DOCX ή TXT, ακούγεται με <strong>🎧 Δημιουργία ήχου</strong> και κρατιέται με το βιβλίο. Χρειάζεται κλειδί Gemini.</p>
         <h4>🔑 Κλειδιά Gemini</h4>
         <p>Η μετάφραση με AI γίνεται με το Google Gemini. Ένα δωρεάν κλειδί φτιάχνεται στο <strong>aistudio.google.com/apikey</strong> και το προσθέτετε στο <strong>🔑 Gemini API Key</strong>. Χωράνε έως 8 κλειδιά, που δουλεύουν εκ περιτροπής.</p>
+        <p>Ένα κλειδί που εξάντλησε το ημερήσιο όριό του γίνεται κόκκινο, με την ώρα που ξαναδουλεύει, και ένα μήνυμα το λέει τη στιγμή που συμβαίνει· τα άλλα κλειδιά συνεχίζουν. Αν η Google απορρίψει ένα κλειδί (μη έγκυρο ή ληγμένο), η θέση του δείχνει <strong>❌ Μη έγκυρο κλειδί</strong> με τον λόγο: η αναμονή δεν βοηθά, βάλτε στη θέση του ένα έγκυρο κλειδί και πατήστε <strong>💾 Αποθήκευση Pool</strong>.</p>
         <p>Με λογαριασμούς χρηστών κάθε χρήστης έχει τα δικά του κλειδιά, και οι διαχειριστές επίσης: μόνο εκείνος τα βλέπει και μόνο οι δικές του εργασίες τα χρησιμοποιούν. Όταν εξαντληθεί το όριό τους, περιμένουν μόνο οι δικές του εργασίες· των άλλων συνεχίζουν. Χωρίς δικά σας κλειδιά, οι εργασίες σας γίνονται με τη δωρεάν μετάφραση.</p>
         <h4>🧰 Επίσης</h4>
         <ul>
@@ -1925,6 +1926,7 @@
         <p>Every result shows on screen, downloads as PDF, DOCX or TXT, can be heard with <strong>🎧 Create audio</strong> and is kept with the book. It needs a Gemini key.</p>
         <h4>🔑 Gemini keys</h4>
         <p>AI translation uses Google Gemini. A free key is made at <strong>aistudio.google.com/apikey</strong>, and you add it under <strong>🔑 Gemini API Key</strong>. Up to 8 keys fit, and they take turns.</p>
+        <p>A key that has used up its daily limit turns red, with the time it works again, and a message says so the moment it happens; the other keys go on. If Google rejects a key (not valid or expired), its slot shows <strong>❌ Invalid key</strong> with the reason: waiting does not help, put a valid key in its place and press <strong>💾 Save pool</strong>.</p>
         <p>With user accounts every user has their own keys, administrators too: only they see them, and only their own jobs use them. When those keys reach their limit, only that user's jobs wait; everyone else's go on. Without keys of your own, your jobs use the free translation.</p>
         <h4>🧰 Also</h4>
         <ul>
@@ -2099,7 +2101,7 @@
   <button type="button" class="btn-sm btn-outline" onclick="hideFileReady()" aria-label="Κλείσιμο">✖</button>
 </div>
 
-<script src="app.js?v=2.26.1"></script>
+<script src="app.js?v=2.27.0"></script>
 <script src="insights.js?v=2.18.0"></script>
 <script src="library.js?v=1.1.0"></script>
 <script src="pairing.js?v=2.9.0"></script>

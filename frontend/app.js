@@ -2368,7 +2368,7 @@ async function copyTranslatedText() {
 
 function isQuotaMessage(msg) {
   const text = String(msg || '').replace(/\S+\.(pdf|docx|doc|epub|txt|cbz|cbr|zip)\b/gi, ' ');
-  return /quota|resource_exhausted|(^|[^\w.-])429(?![\w-])|εξαντλήθηκε|εξάντλησης|are in cooldown/i.test(text);
+  return /quota|resource_exhausted|(^|[^\w.-])429(?![\w-])|εξαντλήθηκε|εξάντλησης|are in cooldown|απέρριψε τα κλειδιά gemini/i.test(text);
 }
 
 function showError(prefix, msg) {
@@ -3606,8 +3606,17 @@ function renderGeminiWaitStatus(q) {
   const jobs = (q && q.waiting_jobs) || [];
   const left = (sec) => formatMinutesEl(Math.max(1, Math.ceil(Number(sec || 0) / 60)));
   const lines = [];
-  if (q && q.exhausted) {
+  const rejected = (pool.slots || []).filter((s) => s.is_invalid);
+  for (const s of rejected) {
+    lines.push(`Η Google απέρριψε το κλειδί της θέσης ${s.slot} (${s.invalid_reason || 'API key not valid'}): βάλτε στη θέση του ένα έγκυρο κλειδί και πατήστε 💾 Αποθήκευση Pool.`);
+  }
+  const spent = (pool.slots || []).filter((s) => s.is_exhausted && !s.is_invalid);
+  if (q && q.exhausted && !q.keys_invalid) {
     lines.push(`Εξαντλήθηκε το ημερήσιο όριο σε όλα τα κλειδιά. Έτοιμο ξανά στις ${localClock(q.reset_timestamp)} (σε ${left(q.remaining_seconds)}).`);
+  } else {
+    for (const s of spent) {
+      lines.push(`Το κλειδί της θέσης ${s.slot} εξάντλησε το ημερήσιο όριό του — ξανά στις ${localClock(s.reset_timestamp)} (σε ${left(s.cooldown_remaining_sec)}).`);
+    }
   }
   for (const m of models) {
     lines.push(`${m.model}: όριο ημέρας σε ${m.keys} από ${totalKeys} κλειδιά — ξανά στις ${localClock(m.reset_timestamp)} (σε ${left(m.remaining_sec)}).`);
@@ -3623,8 +3632,16 @@ function renderGeminiWaitStatus(q) {
   lines.push(waiting
     ? 'Ένα κλειδί από άλλον λογαριασμό Google συνεχίζει αμέσως την εργασία.'
     : 'Η εφαρμογή συνεχίζει με τα άλλα μοντέλα και κλειδιά όσο υπάρχει διαθέσιμο όριο.');
-  if (title) title.textContent = waiting ? '⏳ Αναμονή για ανανέωση του ορίου Gemini' : 'ℹ️ Μοντέλα Gemini στο όριό τους';
+  if (title) {
+    title.textContent = (q && q.keys_invalid) ? '❌ Μη έγκυρο κλειδί Gemini'
+      : waiting ? '⏳ Αναμονή για ανανέωση του ορίου Gemini' : 'ℹ️ Μοντέλα Gemini στο όριό τους';
+  }
   body.innerHTML = lines.map((line) => `<div>${escHtml(line)}</div>`).join('');
+  // red: a key is spent or rejected; amber: only some models wait
+  const red = rejected.length > 0 || spent.length > 0 || Boolean(q && q.exhausted);
+  box.style.background = red ? 'rgba(244,63,94,0.12)' : 'rgba(245,158,11,0.14)';
+  box.style.borderColor = red ? 'rgba(244,63,94,0.6)' : 'rgba(245,158,11,0.6)';
+  if (title) title.style.color = red ? 'var(--rose)' : '';
   box.style.display = 'block';
 }
 
@@ -3649,6 +3666,23 @@ function watchGeminiWaitStatus(on) {
   if (on) _geminiWaitTimer = setInterval(refreshGeminiWaitStatus, 5000);
 }
 
+// What each key was at the last look (masked key -> 'ok' | 'spent' | 'rejected'): a change is announced once
+const _geminiKeySeen = {};
+
+function announceGeminiKeyChange(slotInfo) {
+  const now = slotInfo.is_invalid ? 'rejected' : slotInfo.is_exhausted ? 'spent' : 'ok';
+  const id = slotInfo.masked_key || `slot-${slotInfo.slot}`;
+  const before = _geminiKeySeen[id];
+  _geminiKeySeen[id] = now;
+  if (!before || before === now) return;  // the first look only learns the state (no notice on every page load)
+  if (now === 'spent') {
+    const at = slotInfo.reset_timestamp ? localClock(slotInfo.reset_timestamp) : '';
+    toast(`⏳ Το κλειδί Gemini της θέσης ${slotInfo.slot} εξάντλησε το ημερήσιο όριό του· ξανά στις ${at}`, 'error');
+  } else if (now === 'rejected') {
+    toast(`❌ Η Google απέρριψε το κλειδί Gemini της θέσης ${slotInfo.slot}: βάλτε ένα έγκυρο στο 🔑 Gemini API Key.`, 'error');
+  }
+}
+
 function renderGeminiPoolStatus(poolData) {
   if (!poolData) return;
   const slots = poolData.slots || [];
@@ -3668,11 +3702,19 @@ function renderGeminiPoolStatus(poolData) {
       continue;
     }
     const cooling = slotInfo.cooling_models || [];
-    if (slotInfo.is_exhausted) {
+    announceGeminiKeyChange(slotInfo);
+    if (slotInfo.is_invalid) {
+      // Google refused the key itself: waiting will not help, another key will
+      badge.textContent = '❌ Μη έγκυρο κλειδί';
+      badge.title = slotInfo.invalid_reason || '';
+      badge.style.background = 'rgba(244,63,94,0.16)';
+      badge.style.color = 'var(--rose)';
+    } else if (slotInfo.is_exhausted) {
       const at = slotInfo.reset_timestamp ? localClock(slotInfo.reset_timestamp) : 'σε αναμονή';
       badge.textContent = `⏳ Όριο (${at})`;
-      badge.style.background = 'rgba(245,158,11,0.18)';
-      badge.style.color = 'var(--amber)';
+      badge.title = 'Εξαντλήθηκε το ημερήσιο όριο αυτού του κλειδιού';
+      badge.style.background = 'rgba(244,63,94,0.16)';
+      badge.style.color = 'var(--rose)';
     } else if (cooling.length) {
       // the key works, but some of its models used up their daily allowance
       badge.textContent = `🟡 Ενεργό · ${cooling.length} μοντέλα στο όριο`;
@@ -3692,8 +3734,14 @@ function renderGeminiPoolStatus(poolData) {
     if (total === 0) {
       sumBadge.textContent = 'Pool: 0 κλειδιά (Δωρεάν fallback)';
       sumBadge.style.color = 'var(--text-muted)';
+    } else if (poolData.invalid_keys) {
+      sumBadge.textContent = `❌ Η Google απέρριψε ${poolData.invalid_keys}/${total} κλειδιά`;
+      sumBadge.style.color = 'var(--rose)';
     } else if (allExh) {
       sumBadge.textContent = `⚠️ Όλα τα ${total} κλειδιά εξαντλήθηκαν`;
+      sumBadge.style.color = 'var(--rose)';
+    } else if (avail < total) {
+      sumBadge.textContent = `🟡 ${avail}/${total} κλειδιά διαθέσιμα`;
       sumBadge.style.color = 'var(--amber)';
     } else {
       sumBadge.textContent = `🟢 ${avail}/${total} Κλειδιά Διαθέσιμα`;
@@ -3715,10 +3763,16 @@ function updateNavGeminiBadge(poolData) {
   navBadge.style.display = 'inline-block';
 
   if (total > 0) {
-    if (allExh || avail === 0) {
-      navBadge.style.background = 'rgba(245,158,11,0.18)';
-      navBadge.style.color = 'var(--amber, #f59e0b)';
-      navBadge.style.border = '1px solid rgba(245,158,11,0.4)';
+    if (poolData.all_invalid) {
+      navBadge.style.background = 'rgba(244,63,94,0.15)';
+      navBadge.style.color = 'var(--rose)';
+      navBadge.style.border = '1px solid rgba(244,63,94,0.4)';
+      navBadge.textContent = '❌ Μη έγκυρο κλειδί';
+      navBadge.title = 'Η Google απέρριψε τα κλειδιά Gemini σας: βάλτε ένα έγκυρο κλειδί στο 🔑 Gemini API Key';
+    } else if (allExh || avail === 0) {
+      navBadge.style.background = 'rgba(244,63,94,0.15)';
+      navBadge.style.color = 'var(--rose)';
+      navBadge.style.border = '1px solid rgba(244,63,94,0.4)';
       navBadge.textContent = '⏳ Cooldown';
       navBadge.title = `Όλα τα ${total} Gemini API keys βρίσκονται σε cooldown (${poolData.earliest_reset_time_str || 'σε αναμονή'})`;
     } else if (avail < total) {
@@ -3935,9 +3989,9 @@ function _tickGeminiQuotaCountdown() {
   const navBadge = document.getElementById('nav-gemini-quota-badge');
   if (navBadge) {
     navBadge.style.display = 'inline-block';
-    navBadge.style.background = 'rgba(245,158,11,0.2)';
-    navBadge.style.color = 'var(--amber)';
-    navBadge.style.border = '1px solid rgba(245,158,11,0.5)';
+    navBadge.style.background = 'rgba(244,63,94,0.18)';
+    navBadge.style.color = 'var(--rose)';
+    navBadge.style.border = '1px solid rgba(244,63,94,0.5)';
     navBadge.innerHTML = `⚠️ Quota (${mmss})`;
     navBadge.title = `Ημερήσιο όριο Gemini: Έτοιμο ξανά στις ${clockStr} (απομένουν ${formattedTime})`;
   }
@@ -3945,12 +3999,14 @@ function _tickGeminiQuotaCountdown() {
   // 2. Home banner at top of Translate tab
   const homeBanner = document.getElementById('home-gemini-quota-banner');
   const homeText = document.getElementById('home-gemini-quota-text');
+  const homeLabel = document.getElementById('home-gemini-quota-label');
+  if (homeLabel) homeLabel.textContent = 'Ημερήσιο όριο Google Gemini (δωρεάν πρόγραμμα):';
   if (homeBanner) {
     homeBanner.style.display = 'block';
-    homeBanner.style.background = 'rgba(245,158,11,0.14)';
-    homeBanner.style.borderColor = 'rgba(245,158,11,0.65)';
+    homeBanner.style.background = 'rgba(244,63,94,0.12)';
+    homeBanner.style.borderColor = 'rgba(244,63,94,0.6)';
     if (homeText) {
-      homeText.innerHTML = `Εξαντλήθηκε το όριο (Free Tier). <strong style="color:var(--amber)">Έτοιμο ξανά στις ${clockStr}</strong> (Αντίστροφη μέτρηση: <span style="font-family:monospace; font-weight:700; font-size:1.05rem; color:var(--amber)">${mmss}</span>). Μπορείτε να αλλάξετε API Key στις Ρυθμίσεις για άμεση συνέχιση.`;
+      homeText.innerHTML = `Εξαντλήθηκε το όριο (Free Tier). <strong style="color:var(--rose)">Έτοιμο ξανά στις ${clockStr}</strong> (Αντίστροφη μέτρηση: <span style="font-family:monospace; font-weight:700; font-size:1.05rem; color:var(--rose)">${mmss}</span>). Μπορείτε να αλλάξετε API Key στις Ρυθμίσεις για άμεση συνέχιση.`;
     }
   }
 
@@ -4264,14 +4320,28 @@ async function checkGlobalGeminiQuotaStatus() {
     const resetTs = Number(data.reset_timestamp || 0);
     const resetTimeStr = data.reset_time_str || '';
 
-    if (isExhausted && resetTs > Date.now() / 1000) {
+    if (data.keys_invalid) {
+      // every key was rejected by Google: no countdown, the user replaces the key
+      stopGeminiQuotaCountdown(false);
+      const homeBanner = document.getElementById('home-gemini-quota-banner');
+      const homeText = document.getElementById('home-gemini-quota-text');
+      const homeLabel = document.getElementById('home-gemini-quota-label');
+      if (homeLabel) homeLabel.textContent = 'Κλειδί Google Gemini:';
+      if (homeText) homeText.textContent = 'Η Google απέρριψε το κλειδί Gemini σας (μη έγκυρο). Βάλτε ένα έγκυρο κλειδί για να συνεχιστούν οι εργασίες με AI.';
+      if (homeBanner) {
+        homeBanner.style.display = 'block';
+        homeBanner.style.background = 'rgba(244,63,94,0.12)';
+        homeBanner.style.borderColor = 'rgba(244,63,94,0.6)';
+      }
+      if (data.pool) updateNavGeminiBadge(data.pool);
+    } else if (isExhausted && resetTs > Date.now() / 1000) {
       startGeminiQuotaCountdown(resetTs, resetTimeStr);
       const navBadge = document.getElementById('nav-gemini-quota-badge');
       if (navBadge) {
         navBadge.style.display = 'inline-block';
-        navBadge.style.background = 'rgba(245,158,11,0.18)';
-        navBadge.style.color = 'var(--amber, #f59e0b)';
-        navBadge.style.border = '1px solid rgba(245,158,11,0.4)';
+        navBadge.style.background = 'rgba(244,63,94,0.15)';
+        navBadge.style.color = 'var(--rose)';
+        navBadge.style.border = '1px solid rgba(244,63,94,0.4)';
         navBadge.textContent = '⏳ Cooldown';
         navBadge.title = `Gemini Quota εξαντλήθηκε. Επαναφορά σε: ${resetTimeStr || 'σύντομα'}`;
       }

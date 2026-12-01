@@ -62,6 +62,7 @@ QUOTA_RETRY_SECONDS = 60.0  # between automatic attempts while the pool claims q
 _quota_paused_at: float = 0.0  # 0 after a restart: try at once
 _owner_quota_paused_at: Dict[str, float] = {}  # user accounts: when a user's documents last stopped for quota
 QUOTA_WAIT_STEP = "⏳ Αναμονή ανανέωσης ορίου Gemini (Αυτόματη συνέχιση μόλις γίνει reset)"
+KEYS_REJECTED_STEP = "❌ Η Google απέρριψε το κλειδί Gemini: βάλτε ένα έγκυρο στο 🔑 Gemini API Key (συνεχίζει μόλις αποθηκευτεί)"
 
 
 def _per_user_keys() -> bool:
@@ -506,6 +507,20 @@ def get_completed_queue_job_ids() -> List[str]:
     return [it.job_id for it in _queue_items if it.status == "done" and _visible(it)]
 
 
+def _quota_wait_step(item: QueueItem) -> str:
+    """What a waiting document says: a renewal, or (every key of its keys rejected by Google) a valid key."""
+    from backend.gemini_key_pool import GeminiKeyPool
+    try:
+        if _per_user_keys():
+            with acting_for_keys(item_key_owner(item)):
+                rejected = GeminiKeyPool.get_pool_status().get("all_invalid")
+        else:
+            rejected = GeminiKeyPool.get_pool_status().get("all_invalid")
+    except Exception:
+        rejected = False
+    return KEYS_REJECTED_STEP if rejected else QUOTA_WAIT_STEP
+
+
 def _hold_for_quota(item: QueueItem, log_message: str) -> bool:
     """
     The item waits for its Gemini quota to renew. Shared keys (accounts off): the whole queue waits; returns True
@@ -514,7 +529,7 @@ def _hold_for_quota(item: QueueItem, log_message: str) -> bool:
     global _queue_paused, _queue_paused_for_quota, _quota_paused_at
     _queue_paused_for_quota = True
     item.status = "waiting_quota"
-    update_job(item.job_id, status="waiting_quota", current_step=QUOTA_WAIT_STEP)
+    update_job(item.job_id, status="waiting_quota", current_step=_quota_wait_step(item))
     if _per_user_keys():
         _owner_quota_paused_at[item_key_owner(item)] = time.time()
         logger.warning(f"[Queue] Job {item.job_id} waits for its user's own Gemini quota; the queue goes on.")

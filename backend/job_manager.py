@@ -233,7 +233,8 @@ def is_quota_error(message: Optional[str]) -> bool:
     """Recognises quota stops by their text, including the Greek messages BookApp itself raises."""
     text = re.sub(r"\S+\.(?:pdf|docx|doc|epub|txt|cbz|cbr|zip)\b", " ", (message or "").lower())  # not file names
     return bool(re.search(r"(?<![\w.-])429(?![\w-])", text)) or any(
-        k in text for k in ("quota", "resource_exhausted", "εξαντλήθηκε", "εξάντλησης", "are in cooldown"))
+        k in text for k in ("quota", "resource_exhausted", "εξαντλήθηκε", "εξάντλησης", "are in cooldown",
+                            "απέρριψε τα κλειδιά gemini"))  # every key rejected: continues once a valid key is saved
 
 
 def is_quota_stop(job: "Job") -> bool:

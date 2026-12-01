@@ -439,10 +439,15 @@ Under **AI Polish** you can tick **🏆 Μέγιστη ποιότητα**. After
 * **With user accounts, the keys are yours alone:** every user has their own up to 8 keys. Only you see them, only your jobs use them (also the documents you put in the batch queue), and when they reach their limit only your jobs wait. A note in the window (👤) reminds you of this.
 * **Keys stay on the server:** keys are stored only on the server (`config/settings.json`; with user accounts, each user's in `data/auth.db`) and shown masked in the page (e.g. `AIzaSy...4f2D`). The browser keeps no copy; keys saved in the browser by older versions are moved to the server once. Saving the window without typing a new key keeps your existing keys, so they're never accidentally wiped or duplicated when you switch tabs or refresh.
 * **Auto-Resume on Save:** If a translation was waiting on quota, clicking **«💾 Save Pool»** with new keys immediately resumes the job automatically without requiring a manual resume click!
+* **A spent or rejected key is shown in red, with a message:**
+  * **Daily limit used up:** the key's slot turns red, `⏳ Όριο (10:00)`, with the time it works again. The window lists every such key (*The key in slot 3 has used up its daily limit — available again at 10:00 (in 2 hours)*), and a red notice pops up the moment it happens, also with the window closed (the page checks every 30 seconds; every 5 seconds while the window is open). The other keys go on working.
+  * **Rejected by Google** (not valid, expired, or not allowed to use the Gemini API): the slot shows `❌ Μη έγκυρο κλειδί` in red, with Google's reason (for example *API key not valid*). Waiting does not help: put a valid key in that slot and press **💾 Save Pool**. A job that met the rejected key says so (*❌ Google rejected the Gemini key (…). Put a valid key in 🔑 Gemini API Key and try again*) instead of Google's raw answer. When every key you have was rejected, the home page and the top bar say so (no countdown), and your waiting jobs and queued documents continue as soon as you save a valid key.
+  * Once nothing is spent or rejected any more, the colours go back to green.
 * **Navbar Pool Status Indicator:**
   * `🟢 4/4 Keys`: All configured keys are active and available.
   * `🟡 2/4 Keys`: Some keys are cooling down, but backup keys remain available.
-  * `⏳ Cooldown`: All configured keys have temporarily exhausted their daily quota.
+  * `⏳ Cooldown` (red): All configured keys have temporarily exhausted their daily quota; while it counts down, `⚠️ Quota (59:43)`.
+  * `❌ Μη έγκυρο κλειδί` (red): Google rejected all your keys.
   * `🆓 Free Mode`: Operating with free models without API keys.
 
 ### ⚙️ Categorized Custom Glossary

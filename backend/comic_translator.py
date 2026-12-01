@@ -1283,7 +1283,7 @@ async def _detect_comic_balloons_vision_async(
                                         f"[Gemini Key Pool] Comic Vision key {mask_api_key(api_key)} auth error ({resp.status}): {err_detail[:120]}. "
                                         f"Marking key and rotating..."
                                     )
-                                    GeminiKeyPool.mark_key_exhausted(api_key, 86400.0, reason=f"Auth error ({resp.status}): {err_detail[:120]}")
+                                    GeminiKeyPool.mark_key_invalid(api_key, resp.status, err_detail)
                                     next_pool_key = GeminiKeyPool.get_active_key(exclude_keys={api_key})
                                     if next_pool_key:
                                         logger.info(f"[Gemini Key Pool] Comic Vision rotated to next key {mask_api_key(next_pool_key)}")

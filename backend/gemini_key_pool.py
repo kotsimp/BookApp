@@ -27,6 +27,7 @@ _KEY_COOLDOWNS: Dict[str, float] = {}  # key -> timestamp until which it is exha
 _MODEL_COOLDOWNS: Dict[Tuple[str, str], float] = {}  # (key, model) -> timestamp until which this model is cooling down
 MAX_KEYS = 8  # each from another Google account adds its own daily allowance per model
 _RR_INDEX: Dict[str, int] = {}  # pool owner -> where next_key() continues: requests take the pool's keys in turn
+_INVALID_KEYS: Dict[str, str] = {}  # key -> why Google rejected it (invalid, expired, no permission); shown while it cools
 
 # Known default quotas for Google Gemini Free Tier
 # Google sets and changes them per project and model: the quota in its 429 answer decides, these are only defaults.
@@ -77,6 +78,39 @@ def mask_api_key(key: str) -> str:
     if len(k) <= 8:
         return f"{k[:2]}...{k[-2:]}"
     return f"{k[:6]}...{k[-4:]}"
+
+
+def google_error_message(error_text: Any) -> str:
+    """Google's own sentence from an error answer ('API key not valid. Please pass a valid API key.'), short."""
+    text = str(error_text or "")
+    start = text.find("{")
+    if start >= 0:
+        try:
+            err = json.JSONDecoder().raw_decode(text[start:])[0].get("error") or {}  # text may follow the answer
+            if isinstance(err, dict) and err.get("message"):
+                return " ".join(str(err["message"]).split())[:160]
+        except (ValueError, AttributeError):
+            pass
+        text = text[:start]  # an answer that is not Google's JSON: the words before it
+    first = next((line.strip() for line in text.splitlines() if line.strip(" {}:")), "")
+    return first[:160]
+
+
+_REJECTED_MARKERS = ("api_key_invalid", "api key not valid", "api key expired", "authentication error (401",
+                     "authentication error (403")
+
+
+def rejected_key_message(error: Any) -> Optional[str]:
+    """
+    The message a user reads when a Gemini error means that Google rejected the key itself (not valid, expired, not
+    allowed to use the Gemini API), else None. It names Google's reason and what to do.
+    """
+    text = str(error or "")
+    if not any(marker in text.lower() for marker in _REJECTED_MARKERS):
+        return None
+    reason = google_error_message(text) or "API key not valid"
+    return (f"❌ Η Google απέρριψε το κλειδί Gemini ({reason}). Βάλτε ένα έγκυρο κλειδί στο 🔑 Gemini API Key "
+            f"και δοκιμάστε ξανά.")
 
 
 def is_masked_key(value: str) -> bool:
@@ -590,11 +624,26 @@ class GeminiKeyPool:
             return None
 
     @staticmethod
+    def mark_key_invalid(key: str, status: int, error_text: str) -> None:
+        """
+        Google rejected the key itself (HTTP 400 API_KEY_INVALID, 401, 403): it rests like a spent key for a day and
+        the keys window says why, so its owner replaces it instead of waiting for a renewal that will not help.
+        """
+        k = (key or "").strip()
+        if not k:
+            return
+        why = google_error_message(error_text).replace(k, mask_api_key(k)) or f"HTTP {status}"
+        GeminiKeyPool.mark_key_exhausted(k, 86400.0, reason=f"Rejected by Google ({status}): {why[:120]}")
+        with _pool_lock:
+            _INVALID_KEYS[k] = why
+
+    @staticmethod
     def mark_key_exhausted(key: str, cooldown_seconds: float = 3600.0, reason: str = "") -> None:
         """Marks a specific key as exhausted for cooldown_seconds and checks pool status."""
         k = (key or "").strip()
         if not k:
             return
+        _INVALID_KEYS.pop(k, None)  # reached a limit: Google accepts it (mark_key_invalid sets it again after this)
 
         now = time.time()
         target = now + max(0.05, float(cooldown_seconds))
@@ -765,9 +814,12 @@ class GeminiKeyPool:
             available_count = 0
             earliest_reset = 0.0
 
+            invalid_count = 0
             for i, key in enumerate(keys):
                 cooldown_until = _KEY_COOLDOWNS.get(key, 0.0)
                 is_exh = now < cooldown_until
+                is_invalid = is_exh and key in _INVALID_KEYS
+                invalid_count += int(is_invalid)
                 rem_sec = int(max(0, cooldown_until - now)) if is_exh else 0
                 reset_str = datetime.datetime.fromtimestamp(cooldown_until).strftime("%H:%M:%S") if is_exh else ""
 
@@ -792,6 +844,8 @@ class GeminiKeyPool:
                     "masked_key": mask_api_key(key),
                     "is_active": (active_idx == i),
                     "is_exhausted": is_exh,
+                    "is_invalid": is_invalid,
+                    "invalid_reason": _INVALID_KEYS.get(key, "") if is_invalid else "",
                     "cooldown_remaining_sec": rem_sec,
                     "reset_timestamp": cooldown_until if is_exh else 0.0,
                     "reset_time_str": reset_str,
@@ -825,6 +879,8 @@ class GeminiKeyPool:
                 "available_keys": available_count,
                 "active_key_index": active_idx,
                 "all_exhausted": (len(keys) > 0 and available_count == 0),
+                "invalid_keys": invalid_count,
+                "all_invalid": (len(keys) > 0 and invalid_count == len(keys)),
                 "earliest_reset_timestamp": earliest_reset,
                 "earliest_reset_time_str": earliest_str,
                 "slots": slots,

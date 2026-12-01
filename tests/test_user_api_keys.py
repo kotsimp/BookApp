@@ -468,7 +468,196 @@ class TestOwnKeysHttp(Base):
         self.assertNotEqual(os.environ.get("GEMINI_API_KEY"), K_ANNA1)
 
 
+# ===========================================================================
+# A key Google rejected: said so, instead of a renewal that will not help
+# ===========================================================================
+
+GOOGLE_400 = ('{\n  "error": {\n    "code": 400,\n    "message": "API key not valid. Please pass a valid API key.",\n'
+              '    "status": "INVALID_ARGUMENT",\n    "details": [{"@type": "type.googleapis.com/google.rpc.ErrorInfo",'
+              ' "reason": "API_KEY_INVALID", "domain": "googleapis.com"}]\n  }\n}\n')
+GOOGLE_403 = ('{"error": {"code": 403, "message": "Generative Language API has not been used in project 123 before or '
+              'it is disabled.", "status": "PERMISSION_DENIED"}}')
+
+
+class TestRejectedKeys(Base):
+
+    def test_messages_from_googles_answers(self):
+        from backend.gemini_key_pool import google_error_message, rejected_key_message
+        self.assertEqual(google_error_message(f"Gemini API error (400): {GOOGLE_400}"),
+                         "API key not valid. Please pass a valid API key.")
+        msg = rejected_key_message(f"Gemini API error (400): {GOOGLE_400}")
+        self.assertTrue(msg.startswith("❌ Η Google απέρριψε το κλειδί Gemini (API key not valid."), msg)
+        self.assertIn("🔑 Gemini API Key", msg)
+        self.assertIn("has not been used", rejected_key_message(
+            f"Gemini API authentication error (403): {GOOGLE_403}"))
+        for other in ("Gemini API error (429): RESOURCE_EXHAUSTED", "Gemini API error (500): overloaded",
+                      "User location is not supported for the API use.", ""):
+            self.assertIsNone(rejected_key_message(other), other)
+        self.assertFalse(job_manager.is_quota_error(msg), "the first refusal is an error to act on, not a wait")
+
+    def test_pool_status_names_the_rejected_key(self):
+        anna = self.users("anna")[0]
+        with acting_for_keys(anna):
+            GeminiKeyPool.set_keys([K_ANNA1, K_ANNA2])
+            GeminiKeyPool.mark_key_invalid(K_ANNA1, 400, f"{GOOGLE_400} {K_ANNA1}")
+            st = GeminiKeyPool.get_pool_status()
+            first, second = st["slots"]
+            self.assertEqual((first["is_invalid"], second["is_invalid"]), (True, False))
+            self.assertEqual(first["invalid_reason"], "API key not valid. Please pass a valid API key.")
+            self.assertEqual((st["invalid_keys"], st["all_invalid"]), (1, False))
+            self.assertNotIn(K_ANNA1, json.dumps(st))
+            self.assertFalse(ai_polisher.get_gemini_quota_info().get("keys_invalid"))
+            # a later daily limit means Google accepts it again; a reset forgets the refusal
+            GeminiKeyPool.mark_key_exhausted(K_ANNA1, 600)
+            self.assertFalse(GeminiKeyPool.get_pool_status()["slots"][0]["is_invalid"])
+            GeminiKeyPool.mark_key_invalid(K_ANNA1, 401, GOOGLE_400)
+            GeminiKeyPool.reset_quota()
+            self.assertEqual(GeminiKeyPool.get_pool_status()["invalid_keys"], 0)
+
+    def test_every_key_rejected_stops_with_what_to_do(self):
+        anna, ben = self.users("anna", "ben")
+        with acting_for_keys(ben):
+            GeminiKeyPool.set_keys([K_BEN])
+        with acting_for_keys(anna):
+            GeminiKeyPool.set_keys([K_ANNA1])
+            GeminiKeyPool.mark_key_invalid(K_ANNA1, 400, GOOGLE_400)
+            q = ai_polisher.get_gemini_quota_info()
+            self.assertTrue(q["exhausted"] and q["keys_invalid"] and q["pool"]["all_invalid"])
+            self.assertEqual((q["reset_timestamp"], q["reset_time_str"]), (0.0, ""))
+            self.assertIn("απέρριψε τα κλειδιά Gemini (API key not valid", q["message"])
+            with self.assertRaises(ai_polisher.DailyQuotaExhaustedError) as stop:
+                run(ai_polisher._call_gemini_api(f"text {time.time()}", "", "sys", bypass_cache=True))
+            self.assertEqual(str(stop.exception), q["message"])
+            self.assertTrue(job_manager.is_quota_error(str(stop.exception)), "it continues once a key is saved")
+            self.assertEqual(main._quota_stop_error(str(stop.exception), q), q["message"])
+            self.assertEqual(main._quota_stop_step(stop.exception, q), "⚠️ Σταμάτησε: η Google απέρριψε το κλειδί Gemini")
+        with acting_for_keys(ben):  # Ben's key is fine
+            self.assertFalse(ai_polisher.get_gemini_quota_info()["exhausted"])
+
+    def test_waiting_document_says_the_key_was_rejected(self):
+        anna = self.users("anna")[0]
+        with acting_for_keys(anna):
+            GeminiKeyPool.set_keys([K_ANNA1])
+        job = job_manager.create_job("", "a.pdf", "pdf", owner=anna)
+        self.jobs.append(job.job_id)
+        from backend.request_context import set_current_user, reset_current_user
+        token = set_current_user({"id": anna, "username": "", "role": "user"})
+        try:
+            item = qm.add_to_queue(job.job_id, quota_behavior="wait")
+        finally:
+            reset_current_user(token)
+        with acting_for_keys(anna):
+            GeminiKeyPool.mark_key_invalid(K_ANNA1, 400, GOOGLE_400)
+        run(qm._process_queue_loop(mock.AsyncMock()))
+        self.assertEqual(item.status, "waiting_quota")
+        self.assertEqual(job_manager._load_job(job.job_id).current_step, qm.KEYS_REJECTED_STEP)
+
+
 class TestOwnKeysPage(unittest.TestCase):
+
+    def test_key_window_shows_a_rejected_key(self):
+        import shutil
+        import subprocess
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node.js not installed")
+        harness = r"""
+const fs = require('fs'); const vm = require('vm'); const assert = require('assert');
+const els = new Map();
+const el = (id) => { if (!els.has(id)) els.set(id, { id, textContent: '', innerHTML: '', title: '', value: '',
+  style: { display: '' }, querySelector: () => null }); return els.get(id); };
+const ctx = vm.createContext({ console, setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1,
+  clearInterval() {}, localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+  window: { location: { origin: 'http://x', protocol: 'http:' }, addEventListener() {} },
+  document: { getElementById: el, querySelector: () => null, querySelectorAll: () => [], addEventListener() {},
+    body: { classList: { add() {}, contains: () => false } }, documentElement: {} },
+  fetch: async () => ({ ok: false, json: async () => ({}) }) });
+vm.runInContext(fs.readFileSync('frontend/app.js', 'utf8'), ctx);
+const toasts = [];
+ctx.toast = (m, t) => toasts.push([m, t]);
+// a spent key: red, named in the window, and announced once when it happens (not at the first look)
+const ok = { total_keys: 2, available_keys: 2, invalid_keys: 0, all_invalid: false, all_exhausted: false, cooling_models: [],
+  slots: [{ slot: 1, masked_key: 'AIzaSy...aaaa', is_exhausted: false, is_invalid: false, cooling_models: [] },
+          { slot: 2, masked_key: 'AIzaSy...bbbb', is_exhausted: false, is_invalid: false, cooling_models: [] }] };
+ctx.renderGeminiPoolStatus(ok);
+assert.strictEqual(toasts.length, 0);
+const spent = JSON.parse(JSON.stringify(ok));
+Object.assign(spent, { available_keys: 1 });
+Object.assign(spent.slots[0], { is_exhausted: true, reset_timestamp: Date.now() / 1000 + 3600, cooldown_remaining_sec: 3600 });
+ctx.renderGeminiPoolStatus(spent);
+assert.strictEqual(el('pool-slot-status-1').style.color, 'var(--rose)', 'a spent key turns red');
+assert.ok(el('pool-slot-status-1').textContent.startsWith('⏳ Όριο ('));
+assert.strictEqual(el('gemini-pool-summary-badge').textContent, '🟡 1/2 κλειδιά διαθέσιμα');
+assert.strictEqual(toasts.length, 1);
+assert.ok(toasts[0][0].startsWith('⏳ Το κλειδί Gemini της θέσης 1 εξάντλησε το ημερήσιο όριό του'));
+assert.strictEqual(toasts[0][1], 'error');
+ctx.renderGeminiPoolStatus(spent);
+assert.strictEqual(toasts.length, 1, 'announced once');
+ctx.renderGeminiWaitStatus({ exhausted: false, pool: spent, waiting_jobs: [] });
+assert.ok(el('ai-polish-quota-warning-text').innerHTML.includes('Το κλειδί της θέσης 1 εξάντλησε το ημερήσιο όριό του'));
+assert.strictEqual(el('ai-polish-quota-warning-banner').style.borderColor, 'rgba(244,63,94,0.6)', 'the box turns red');
+const allSpent = JSON.parse(JSON.stringify(spent));
+Object.assign(allSpent, { available_keys: 0, all_exhausted: true });
+Object.assign(allSpent.slots[1], { is_exhausted: true, reset_timestamp: Date.now() / 1000 + 600 });
+ctx.renderGeminiPoolStatus(allSpent);
+assert.strictEqual(el('gemini-pool-summary-badge').style.color, 'var(--rose)');
+assert.strictEqual(el('nav-gemini-quota-badge').style.color, 'var(--rose)');
+assert.strictEqual(toasts.length, 2);
+const pool = { total_keys: 2, available_keys: 1, invalid_keys: 1, all_invalid: false, all_exhausted: false,
+  cooling_models: [], slots: [
+    { slot: 1, is_invalid: true, is_exhausted: true, invalid_reason: 'API key not valid. Please pass a valid API key.',
+      cooling_models: [] },
+    { slot: 2, is_invalid: false, is_exhausted: false, cooling_models: [] }] };
+ctx.renderGeminiPoolStatus(pool);
+assert.strictEqual(el('pool-slot-status-1').textContent, '❌ Μη έγκυρο κλειδί');
+assert.strictEqual(el('pool-slot-status-1').style.color, 'var(--rose)');
+assert.strictEqual(el('pool-slot-status-1').title, 'API key not valid. Please pass a valid API key.');
+assert.strictEqual(el('pool-slot-status-2').textContent, '🟢 Ενεργό (Active)');
+assert.strictEqual(el('gemini-pool-summary-badge').textContent, '❌ Η Google απέρριψε 1/2 κλειδιά');
+ctx.renderGeminiWaitStatus({ exhausted: false, pool, waiting_jobs: [] });
+assert.ok(el('ai-polish-quota-warning-text').innerHTML.includes('Η Google απέρριψε το κλειδί της θέσης 1 (API key not valid.'));
+assert.strictEqual(el('ai-polish-quota-warning-banner').style.display, 'block');
+const all = Object.assign({}, pool, { available_keys: 0, invalid_keys: 2, all_invalid: true, all_exhausted: true,
+  slots: [pool.slots[0], Object.assign({}, pool.slots[0], { slot: 2 })] });
+ctx.renderGeminiWaitStatus({ exhausted: true, keys_invalid: true, pool: all, waiting_jobs: [] });
+assert.strictEqual(el('ai-polish-quota-warning-title').textContent, '❌ Μη έγκυρο κλειδί Gemini');
+assert.ok(!el('ai-polish-quota-warning-text').innerHTML.includes('Εξαντλήθηκε'), 'no renewal time for a rejected key');
+ctx.updateNavGeminiBadge(all);
+assert.strictEqual(el('nav-gemini-quota-badge').textContent, '❌ Μη έγκυρο κλειδί');
+assert.ok(ctx.isQuotaMessage('❌ Η Google απέρριψε τα κλειδιά Gemini. Βάλτε ένα έγκυρο κλειδί στο 🔑 Gemini API Key για να συνεχιστεί η εργασία.'));
+assert.ok(!ctx.isQuotaMessage('❌ Η Google απέρριψε το κλειδί Gemini (x). Βάλτε ένα έγκυρο κλειδί στο 🔑 Gemini API Key και δοκιμάστε ξανά.'));
+// in English
+const i18n = vm.createContext({ console, MutationObserver: class { observe() {} }, CustomEvent: class {},
+  localStorage: { getItem: () => null, setItem() {} }, navigator: { language: 'el-GR' },
+  document: { documentElement: {}, addEventListener() {}, querySelectorAll: () => [], dispatchEvent() {} },
+  window: { alert() {}, confirm() { return true; }, prompt() {} }, NodeFilter: {} });
+vm.runInContext(fs.readFileSync('frontend/i18n.js', 'utf8') + ';globalThis.I18N = I18N;', i18n);
+const en = (t) => i18n.I18N.text(t, 'en');
+assert.strictEqual(en('❌ Η Google απέρριψε 1/2 κλειδιά'), '❌ Google rejected 1/2 keys');
+assert.strictEqual(en('🟡 1/2 κλειδιά διαθέσιμα'), '🟡 1/2 keys available');
+assert.strictEqual(en('Το κλειδί της θέσης 3 εξάντλησε το ημερήσιο όριό του — ξανά στις 10:00 (σε 2 ώρες 5 λεπτά).'),
+  'The key in slot 3 has used up its daily limit — available again at 10:00 (in 2 hours 5 minutes).');
+assert.strictEqual(en('⏳ Το κλειδί Gemini της θέσης 2 εξάντλησε το ημερήσιο όριό του· ξανά στις 10:00 π.μ.'),
+  '⏳ The Gemini key in slot 2 has used up its daily limit; available again at 10:00 π.μ.');
+assert.strictEqual(en('❌ Η Google απέρριψε το κλειδί Gemini της θέσης 2: βάλτε ένα έγκυρο στο 🔑 Gemini API Key.'),
+  '❌ Google rejected the Gemini key in slot 2: put a valid one in 🔑 Gemini API Key.');
+assert.strictEqual(en('Η Google απέρριψε το κλειδί της θέσης 1 (API key not valid. Please pass a valid API key.): βάλτε στη θέση του ένα έγκυρο κλειδί και πατήστε 💾 Αποθήκευση Pool.'),
+  'Google rejected the key in slot 1 (API key not valid. Please pass a valid API key.): put a valid key in its place and press 💾 Save pool.');
+assert.strictEqual(en('❌ Η Google απέρριψε το κλειδί Gemini (API key not valid. Please pass a valid API key.). Βάλτε ένα έγκυρο κλειδί στο 🔑 Gemini API Key και δοκιμάστε ξανά.'),
+  '❌ Google rejected the Gemini key (API key not valid. Please pass a valid API key.). Put a valid key in 🔑 Gemini API Key and try again.');
+for (const t of ['❌ Μη έγκυρο κλειδί', '❌ Μη έγκυρο κλειδί Gemini', 'Κλειδί Google Gemini:',
+  '⚠️ Σταμάτησε: η Google απέρριψε το κλειδί Gemini',
+  '❌ Η Google απέρριψε το κλειδί Gemini: βάλτε ένα έγκυρο στο 🔑 Gemini API Key (συνεχίζει μόλις αποθηκευτεί)',
+  '❌ Η Google απέρριψε τα κλειδιά Gemini. Βάλτε ένα έγκυρο κλειδί στο 🔑 Gemini API Key για να συνεχιστεί η εργασία.',
+  'Η Google απέρριψε το κλειδί Gemini σας (μη έγκυρο). Βάλτε ένα έγκυρο κλειδί για να συνεχιστούν οι εργασίες με AI.']) {
+  assert.ok(!/[Ͱ-Ͽ]/.test(en(t)), 'no English for: ' + t);
+}
+process.stdout.write('OK');
+"""
+        root = Path(__file__).resolve().parent.parent
+        r = subprocess.run([node, "-e", harness], capture_output=True, text=True, encoding="utf-8", timeout=30,
+                           cwd=str(root))
+        self.assertEqual(r.stdout.strip(), "OK", r.stdout + r.stderr)
 
     def test_key_window_is_everyones(self):
         index = (Path(__file__).resolve().parent.parent / "frontend" / "index.html").read_text(encoding="utf-8")
