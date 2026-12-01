@@ -105,6 +105,7 @@ class TestCheck(Base):
     def test_never_in_the_sandbox_and_can_be_turned_off(self):
         self.assertFalse(voice_health.monitoring_enabled(), "the test sandbox")
         os.environ.pop("BOOKAPP_TEST_MODE")
+        os.environ.pop("BOOKAPP_VOICE_CHECK", None)  # (GitHub's Docker job turns it off for the whole container)
         self.assertTrue(voice_health.monitoring_enabled())
         os.environ["BOOKAPP_VOICE_CHECK"] = "0"
         self.assertFalse(voice_health.monitoring_enabled())

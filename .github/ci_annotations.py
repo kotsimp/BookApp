@@ -19,7 +19,8 @@ def failures(text: str):
     blocks = re.split(r"(?m)^--- (\S+\.py) \([\d.]+s\) ---$", part[1])
     out = []
     for i in range(1, len(blocks) - 1, 2):
-        body = re.split(r"(?m)^={20,}$", blocks[i + 1])[0].strip()
+        # the runner closes with 72 "="; unittest's own report lines have 70, and must stay
+        body = re.split(r"(?m)^={72}$", blocks[i + 1])[0].strip()
         out.append((blocks[i], body))
     return out
 
