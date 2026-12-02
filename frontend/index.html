@@ -8,8 +8,8 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <link rel="stylesheet" href="style.css?v=2.33.0" />
-  <script src="i18n.js?v=1.28.0"></script>
+  <link rel="stylesheet" href="style.css?v=2.35.0" />
+  <script src="i18n.js?v=1.29.0"></script>
   <script src="theme.js?v=1.0.0"></script>
   <!-- App icon: SVG for Chrome/Firefox/Edge, PNG/ICO for Safari, apple-touch-icon for the iPhone/iPad home screen -->
   <link rel="icon" href="favicon.ico" sizes="48x48" />
@@ -25,29 +25,30 @@
 
 <div class="app-wrapper">
 
-  <!-- ── Signed-in user (only with user accounts, BOOKAPP_AUTH=1) ── -->
-  <div class="auth-bar auth-only" id="auth-bar">
-    <button type="button" class="theme-toggle-btn" id="auth-account-btn" onclick="openAccountModal()" title="Ο λογαριασμός μου · αλλαγή κωδικού">
-      👤 <span id="auth-user-label"></span> <span class="auth-pill" id="auth-role-badge"></span>
+  <!-- ── Top right, in one row: the signed-in user (only with user accounts, BOOKAPP_AUTH=1), the page's language,
+       refresh and theme. In the page's flow, so on a phone it wraps above the title instead of covering it ── -->
+  <div class="top-bar">
+    <div class="auth-bar auth-only" id="auth-bar">
+      <button type="button" class="theme-toggle-btn" id="auth-account-btn" onclick="openAccountModal()" title="Ο λογαριασμός μου · αλλαγή κωδικού">
+        👤 <span id="auth-user-label"></span> <span class="auth-pill" id="auth-role-badge"></span>
+      </button>
+      <button type="button" class="theme-toggle-btn auth-admin-only" id="auth-users-btn" onclick="openUsersModal()" title="Διαχείριση χρηστών">👥 Χρήστες</button>
+      <button type="button" class="theme-toggle-btn" id="auth-logout-btn" onclick="logoutAccount()" title="Αποσύνδεση">🚪 Αποσύνδεση</button>
+    </div>
+    <div class="lang-switch" role="group" aria-label="Γλώσσα / Language" translate="no">
+      <button type="button" data-ui-lang="el" onclick="setUiLanguage('el')" title="Ελληνικά">ΕΛ</button>
+      <button type="button" data-ui-lang="en" onclick="setUiLanguage('en')" title="English">EN</button>
+    </div>
+    <button id="refresh-page-btn" class="theme-toggle-btn" onclick="refreshPageApp()" title="Ανανέωση Σελίδας & Δεδομένων (Refresh)" aria-label="Refresh Page">
+      <span id="refresh-icon">🔄</span> <span id="refresh-label">Refresh</span>
     </button>
-    <button type="button" class="theme-toggle-btn auth-admin-only" id="auth-users-btn" onclick="openUsersModal()" title="Διαχείριση χρηστών">👥 Χρήστες</button>
-    <button type="button" class="theme-toggle-btn" id="auth-logout-btn" onclick="logoutAccount()" title="Αποσύνδεση">🚪 Αποσύνδεση</button>
+    <button id="theme-toggle-btn" class="theme-toggle-btn" onclick="toggleTheme()" title="Εναλλαγή Dark / Light Mode" aria-label="Toggle Theme">
+      <span id="theme-icon">🌙</span> <span id="theme-label">Theme</span>
+    </button>
   </div>
 
   <!-- ── Hero ── -->
   <header class="hero animate-in" style="position:relative">
-    <div style="position:absolute; top:1.2rem; right:1.5rem; display:flex; gap:0.5rem; align-items:center;">
-      <div class="lang-switch" role="group" aria-label="Γλώσσα / Language" translate="no">
-        <button type="button" data-ui-lang="el" onclick="setUiLanguage('el')" title="Ελληνικά">ΕΛ</button>
-        <button type="button" data-ui-lang="en" onclick="setUiLanguage('en')" title="English">EN</button>
-      </div>
-      <button id="refresh-page-btn" class="theme-toggle-btn" onclick="refreshPageApp()" title="Ανανέωση Σελίδας & Δεδομένων (Refresh)" aria-label="Refresh Page">
-        <span id="refresh-icon">🔄</span> <span id="refresh-label">Refresh</span>
-      </button>
-      <button id="theme-toggle-btn" class="theme-toggle-btn" onclick="toggleTheme()" title="Εναλλαγή Dark / Light Mode" aria-label="Toggle Theme">
-        <span id="theme-icon">🌙</span> <span id="theme-label">Theme</span>
-      </button>
-    </div>
     <div class="hero-badge">
       <span class="hero-badge-dot"></span>
       Neural AI Powered
@@ -1620,8 +1621,9 @@
         <summary>💡 Προτάσεις από τις μεταφράσεις σας <span class="glossary-count-badge" id="glossary-suggestions-count">0</span></summary>
         <p class="glossary-suggestions-help">Τα ονόματα που έγραψαν οι μεταφράσεις σας, και όσα γράψατε αλλιώς στον Έλεγχο &amp; Διόρθωση (παντού, π.χ. με Replace All). Όσα δεχτείτε μπαίνουν στο Γλωσσάρι και γράφονται ίδια σε κάθε επόμενο βιβλίο.</p>
         <div class="glossary-suggestions-actions">
-          <button type="button" class="btn-sm btn-primary" id="glossary-accept-all-btn" onclick="acceptAllSuggestions()" title="Όλες εκτός από όσες έχουν ⚠️ ή άλλη γραφή στο Γλωσσάρι">✅ Αποδοχή όλων</button>
-          <span class="glossary-suggestions-legend">✏️ δική σας διόρθωση · ⚠️ και συνηθισμένη λέξη · ↔️ το Γλωσσάρι το γράφει αλλιώς</span>
+          <button type="button" class="btn-sm btn-primary" id="glossary-accept-all-btn" onclick="acceptAllSuggestions()" title="Όλες εκτός από όσες έχουν ⚠️, 🤔 ή άλλη γραφή στο Γλωσσάρι">✅ Αποδοχή όλων</button>
+          <button type="button" class="btn-sm btn-outline" id="glossary-dismiss-all-btn" onclick="dismissAllSuggestions()" title="Καμία δεν μπαίνει στο Γλωσσάρι ούτε προτείνεται ξανά με την ίδια γραφή">✕ Απόρριψη όλων</button>
+          <span class="glossary-suggestions-legend">✏️ δική σας διόρθωση · ⚠️ και συνηθισμένη λέξη · ↔️ το Γλωσσάρι το γράφει αλλιώς · 🤔 τα ελληνικά μοιάζουν λάθος</span>
         </div>
         <div class="glossary-table-wrapper" style="max-height:260px">
           <table class="glossary-table">
@@ -1878,7 +1880,7 @@
           <li>Η γλώσσα ενός βιβλίου αναγνωρίζεται στο ανέβασμα, και όταν δεν είναι ενεργοποιημένη. Στην Απλή λειτουργία μεταφράζεται στα Ελληνικά (ένα ελληνικό στα Αγγλικά).</li>
           <li>Ένα βιβλίο σε <strong>άλλη γλώσσα</strong> (Ολλανδικά, Πολωνικά, Τουρκικά, Ουκρανικά, Αραβικά…) παίρνει μια σημείωση κάτω από το αρχείο. Δεν μπλοκάρεται: η εφαρμογή το παίρνει για την πιο κοντινή της γλώσσα (Ολλανδικά για Αγγλικά, Ουκρανικά για Ρωσικά). Η μετάφραση με AI συχνά βγαίνει, αλλά οι έλεγχοί της και οι φωνές είναι φτιαγμένοι για τις οκτώ γλώσσες: ελέγξτε το αποτέλεσμα.</li>
           <li>Όλα λειτουργούν όπως στα Αγγλικά ⇄ Ελληνικά: AI Polish, Μέγιστη ποιότητα, δείγμα, ουρά, επεξεργασία, δίγλωσση έκδοση, όλες οι μορφές αρχείων.</li>
-          <li>Μια σύντομη γραμμή που έμεινε στη γλώσσα του πρωτοτύπου (επικεφαλίδα, λεζάντα) μεταφράζεται ξανά στο τέλος. Στα Γαλλικά μπαίνει το αδιάσπαστο κενό πριν από ; : ! ? και μέσα στα « », στα Ρωσικά τα εισαγωγικά «».</li>
+          <li>Μια σύντομη γραμμή που έμεινε στη γλώσσα του πρωτοτύπου (επικεφαλίδα, λεζάντα) μεταφράζεται ξανά στο τέλος, σε κάθε κατεύθυνση (και Αγγλικά ⇄ Ελληνικά). Στα Γαλλικά μπαίνει το αδιάσπαστο κενό πριν από ; : ! ? και μέσα στα « », στα Ρωσικά τα εισαγωγικά «».</li>
           <li>Τα ονόματα μιας <strong>📚 σειράς</strong> περνούν από βιβλίο σε βιβλίο σε κάθε γλώσσα, όταν η κατεύθυνση είναι η ίδια (π.χ. Γαλλικά → Ελληνικά), μαζί με τις διορθώσεις σας στο <strong>✏️ Έλεγχος &amp; διόρθωση</strong>· τα λέμε στο AI, που τα κλίνει όπως θέλει η πρόταση.</li>
           <li>Το <strong>Γλωσσάρι</strong> και η σελίδα «Πρόσωπα» του EPUB ισχύουν μόνο για Αγγλικά ⇄ Ελληνικά. Τα Book Insights διαβάζουν βιβλία σε όλες τις γλώσσες· στην Προχωρημένη λειτουργία γράφουν στα Ελληνικά ή στα Αγγλικά, στην Απλή στη γλώσσα του βιβλίου.</li>
         </ul>
@@ -1941,7 +1943,7 @@
           <li><strong>🕑 Ιστορικό εργασιών</strong>: κατεβάζετε ξανά ή συνεχίζετε παλαιότερες εργασίες.</li>
           <li><strong>📲 Συσκευές</strong>: κατάλογος για εφαρμογές e-reader (OPDS) και συγχρονισμός της θέσης ανάγνωσης με το KOReader και το Readest.</li>
           <li><strong>📚 Σειρές</strong> (στο Ιστορικό ή κάτω από το αρχείο): τα βιβλία μιας σειράς γράφουν τα ονόματα ίδια, όπως τα έγραψαν τα προηγούμενα βιβλία και όπως τα διορθώσατε.</li>
-          <li><strong>💡 Προτάσεις στο Γλωσσάρι</strong>: μετά από κάθε μετάφραση προτείνονται τα ονόματα που χρησιμοποίησε, και όσα γράψατε αλλιώς στον Έλεγχο &amp; Διόρθωση. Μπαίνουν στο Γλωσσάρι μόνο αν τα δεχτείτε.</li>
+          <li><strong>💡 Προτάσεις στο Γλωσσάρι</strong>: μετά από κάθε μετάφραση προτείνονται τα ονόματα που χρησιμοποίησε, και όσα γράψατε αλλιώς στον Έλεγχο &amp; Διόρθωση. Μπαίνουν στο Γλωσσάρι μόνο αν τα δεχτείτε· το «Απόρριψη όλων» τα απορρίπτει όλα μαζί. Όσα η μετάφραση έγραψε σε ελληνικά που μοιάζουν λάθος (π.χ. «Περνερσότητα») παίρνουν 🤔, με τον λόγο και μια καλύτερη μορφή που μπαίνει με ένα κλικ, και μένουν έξω από την «Αποδοχή όλων».</li>
           <li><strong>👥 Σελίδα «Πρόσωπα»</strong>: στην αρχή του EPUB, από τα 👥 Πρόσωπα &amp; όροι του Book Insights, όπως τα γνωρίζει ο αναγνώστης όταν πρωτοεμφανίζονται.</li>
           <li><strong>💾 Αντίγραφο ασφαλείας</strong> (στο Ιστορικό): όλα τα βιβλία σας σε ένα ZIP, για φύλαξη ή για μεταφορά σε άλλον διακομιστή.</li>
           <li><strong>🔎 Αναζήτηση</strong> (στο Ιστορικό): μια λέξη ή φράση σε όλα τα βιβλία σας, πρωτότυπα και μεταφράσεις· ένα αποτέλεσμα ανοίγει το βιβλίο σε εκείνη τη σελίδα.</li>
@@ -2093,7 +2095,7 @@
           <li>A book's language is recognised on upload, also when it is not turned on. In Basic mode it is translated into Greek (a Greek one into English).</li>
           <li>A book in <strong>another language</strong> (Dutch, Polish, Turkish, Ukrainian, Arabic…) gets a note under the file. It is not blocked: the app takes it for its closest language (Dutch for English, Ukrainian for Russian). An AI translation often still works, but its checks and the voices are made for the eight languages: check the result.</li>
           <li>Everything works as for English ⇄ Greek: AI Polish, Maximum quality, samples, the queue, editing, the bilingual edition, every file format.</li>
-          <li>A short line left in the original language (a heading, a caption) is translated again at the end. French gets its no-break space before ; : ! ? and inside « », Russian its «» quotation marks.</li>
+          <li>A short line left in the original language (a heading, a caption) is translated again at the end, in every direction (English ⇄ Greek too). French gets its no-break space before ; : ! ? and inside « », Russian its «» quotation marks.</li>
           <li>A <strong>📚 series'</strong> names go on from book to book in every language when the direction is the same (French → Greek, say), with your corrections in <strong>✏️ Review &amp; Edit</strong>; they are told to the AI, which puts them in the case the sentence needs.</li>
           <li>The <strong>Glossary</strong> and the EPUB's Characters page apply to English ⇄ Greek only. Book Insights read books in every language; in Advanced mode they write in Greek or English, in Basic mode in the book's own language.</li>
         </ul>
@@ -2156,7 +2158,7 @@
           <li><strong>🕑 Session History</strong>: download again or continue earlier jobs.</li>
           <li><strong>📲 Devices</strong>: a catalogue for e-reader apps (OPDS) and reading-position sync with KOReader and Readest.</li>
           <li><strong>📚 Series</strong> (in Session History or under the file): the books of a series write the names the same way, as the earlier books wrote them and as you corrected them.</li>
-          <li><strong>💡 Glossary suggestions</strong>: after each translation, the names it used are suggested, and those you wrote another way in Review &amp; Edit. They go into the Glossary only if you accept them.</li>
+          <li><strong>💡 Glossary suggestions</strong>: after each translation, the names it used are suggested, and those you wrote another way in Review &amp; Edit. They go into the Glossary only if you accept them; “Dismiss all” dismisses them all at once. Those whose Greek looks wrong (no real Greek word, misspelt or wrongly accented) get 🤔, with the reason and a better form you can add with one click, and are left out of “Accept all”.</li>
           <li><strong>👥 «Characters» page</strong>: at the start of the EPUB, from 👥 Characters &amp; terms in Book Insights, as the reader first meets them.</li>
           <li><strong>💾 Backup</strong> (in Session History): all your books in one ZIP, to keep them safe or to move them to another server.</li>
           <li><strong>🔎 Search</strong> (in Session History): a word or phrase in all your books, originals and translations; a result opens the book at that page.</li>
@@ -2342,10 +2344,10 @@
   <button type="button" class="btn-sm btn-outline" onclick="hideFileReady()" aria-label="Κλείσιμο">✖</button>
 </div>
 
-<script src="app.js?v=2.35.0"></script>
+<script src="app.js?v=2.36.0"></script>
 <script src="languages.js?v=1.1.0"></script>
 <script src="insights.js?v=2.19.0"></script>
-<script src="library.js?v=1.1.1"></script>
+<script src="library.js?v=1.2.0"></script>
 <script src="pairing.js?v=2.9.1"></script>
 <script src="auth.js?v=1.1.3"></script>
 <script src="ai_engine.js?v=1.1.0"></script>

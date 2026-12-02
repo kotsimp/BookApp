@@ -8,12 +8,15 @@ user accounts, every user).
 
 data/glossary_suggestions.json, by user id ("" with accounts off):
   {owner: {"items": {source casefolded: {"source", "target", "origin", "books": {job_id: title}, "seen",
-                                         "ordinary_word"}},
+                                         "ordinary_word", "checked": target, "doubt": {"reason", "better"}}},
            "dismissed": {source casefolded: target}}}
 
 A suggestion is marked when the Glossary already writes the name another way (`glossary`), or when the name is also
 an ordinary English word of the book ("Will", "Hope", "Mark"): a Glossary rule would then apply to the word too.
-Such suggestions are left out of "accept all".
+After a translation into Greek, the suggestions not checked yet go to Gemini in one light request (check_suggestions);
+a Greek form that does not look right ("Perverseness" -> "Περνερσότητα") gets a `doubt`: the reason and a better form.
+The user's own corrections and the Greek of a Greek original are never questioned. All of these are left out of
+"accept all".
 """
 
 import json
@@ -150,7 +153,8 @@ def listing(owner: str, alive: Optional[Callable[[str], bool]] = None) -> List[D
                         "origin": item.get("origin") or "translation",
                         "books": [{"job_id": j, "title": t} for j, t in (item.get("books") or {}).items()],
                         "glossary": known[1] if known else "",
-                        "ordinary_word": bool(item.get("ordinary_word")), "seen": item.get("seen") or 0})
+                        "ordinary_word": bool(item.get("ordinary_word")), "seen": item.get("seen") or 0,
+                        "doubt": _doubt_of(item)})
         if stale:
             for key in stale:
                 del items[key]
@@ -160,14 +164,15 @@ def listing(owner: str, alive: Optional[Callable[[str], bool]] = None) -> List[D
 
 
 def safe_to_accept(item: Dict[str, Any]) -> bool:
-    """For "accept all": neither another spelling in the Glossary nor an ordinary word."""
-    return not item.get("glossary") and not item.get("ordinary_word")
+    """For "accept all": neither another spelling in the Glossary, nor an ordinary word, nor a doubtful Greek form."""
+    return not item.get("glossary") and not item.get("ordinary_word") and not item.get("doubt")
 
 
-def accept(owner: str, sources: Optional[List[str]],
-           alive: Optional[Callable[[str], bool]] = None) -> List[Tuple[str, str]]:
+def accept(owner: str, sources: Optional[List[str]], alive: Optional[Callable[[str], bool]] = None,
+           better: bool = False) -> List[Tuple[str, str]]:
     """Puts the chosen suggestions (all safe ones when `sources` is None) in the Glossary; returns them. Only those
-    `listing` shows: "accept all" never takes one the user cannot see."""
+    `listing` shows: "accept all" never takes one the user cannot see. `better`: the better form the check proposed
+    goes in instead (a suggestion without one is left as it is)."""
     from backend.glossary import set_term
     chosen = listing(owner, alive)
     if sources is None:
@@ -175,15 +180,20 @@ def accept(owner: str, sources: Optional[List[str]],
     else:
         wanted = {s.casefold() for s in sources if isinstance(s, str)}
         chosen = [s for s in chosen if s["source"].casefold() in wanted]
+    pairs = []
     for s in chosen:
-        set_term(s["source"], s["target"], "general")
+        target = ((s.get("doubt") or {}).get("better") or "") if better else s["target"]
+        if target:
+            pairs.append((s["source"], target))
+    for source, target in pairs:
+        set_term(source, target, "general")
     with _lock:
         data = _load()
         items = _mine(data, owner)["items"]
-        for s in chosen:
-            items.pop(s["source"].casefold(), None)
+        for source, _target in pairs:
+            items.pop(source.casefold(), None)
         _save(data)
-    return [(s["source"], s["target"]) for s in chosen]
+    return pairs
 
 
 def dismiss(owner: str, sources: List[str]) -> int:
@@ -276,3 +286,204 @@ def learn_from_edit(owner: str, job_id: str, title: str, out_dir: Path, old_text
         original = book_names.original_text(out_dir)
         add(owner, pairs, job_id, title, _english_text(source_lang, original, new_text))
     return changes
+
+
+# ---------------------------------------------------------------------------
+# A Greek form that does not look right ("Perverseness" -> "Περνερσότητα"): checked by Gemini after a translation
+# ---------------------------------------------------------------------------
+
+CHECK_MAX = 60  # suggestions in the one light request after a translation
+DOUBT_REASONS = ("not_a_word", "misspelt", "wrong_sense")
+_GREEK_LETTER_RE = re.compile(r"[Ͱ-Ͽἀ-῿]")
+_checking: set = set()  # (owner, suggestion) pairs in a running check: a translation finishing meanwhile skips them
+
+_CHECK_TASK = (
+    "You review suggested entries of an English -> Greek glossary kept by a book translator. Each line is 'N. "
+    "English => Greek': a name or a term of a book, and the Greek form a machine translation wrote for it. Mark ONLY "
+    "the Greek forms that are clearly wrong:\n"
+    "- not_a_word: neither a real Greek word or phrase nor a usual Greek transliteration of the English, but a "
+    "garbled, half-transliterated or invented form (e.g. 'Perverseness => Περνερσότητα');\n"
+    "- misspelt: the right word or transliteration, misspelt or wrongly accented (e.g. 'Pluto => Πλουτων');\n"
+    "- wrong_sense: a real Greek word that cannot render the English (e.g. a name taken for a common word, "
+    "'Will => Θα').\n"
+    "A name transliterated by any usual Greek convention is right, even when other spellings exist (Keeton => "
+    "Κίτον). A name given its established Greek form or its meaning is right (London => Λονδίνο, Hope => Ελπίδα), and "
+    "so is a learned or older form beside the everyday one (Πλούτων and Πλούτωνας, Δίας and Ζευς). "
+    "When unsure, do not mark it. For every marked line, \"better\" is required: the right form in Greek letters (the "
+    "Greek word or phrase for a term, e.g. 'Lighthouse => Φάρος'; the usual Greek transliteration for a name), "
+    "never empty and never in English. Return ONLY a JSON object: {\"doubts\": [{\"n\": N, \"reason\": \"not_a_word\" "
+    "| \"misspelt\" | \"wrong_sense\", \"better\": \"...\"}]}, and {\"doubts\": []} when every form is right."
+)
+
+# The light model finds a garbled form but may not know the Greek word (live: "Perverseness" offered back in English or
+# in French): those few are asked once more, of the usual (full) model
+_BETTER_TASK = (
+    "You help an English -> Greek book translator. Each line is 'N. English => Greek', a term or a name of a book and "
+    "a Greek form that is wrong. Give the right form in Greek letters for each: the Greek word or phrase a good Greek "
+    "literary translation uses for a term, as the same part of speech (a noun for a noun, in the nominative), the "
+    "usual Greek transliteration for a name. Return ONLY a JSON object: "
+    "{\"better\": [{\"n\": N, \"better\": \"...\"}]}."
+)
+
+
+def _doubt_of(item: Dict[str, Any]) -> Optional[Dict[str, str]]:
+    """The check's doubt about the suggestion's Greek as it is now; never about the user's own correction."""
+    doubt = item.get("doubt")
+    if (not isinstance(doubt, dict) or item.get("origin") == "edit" or item.get("checked") != item.get("target")
+            or doubt.get("reason") not in DOUBT_REASONS):
+        return None
+    return {"reason": doubt["reason"], "better": str(doubt.get("better") or "")}
+
+
+def parse_doubts(raw: str, count: int, targets: List[str]) -> Dict[int, Dict[str, str]]:
+    """{line number: {"reason", "better"}} from the check's answer; ValueError when it is no such answer (then nothing
+    counts as checked). A better form must be Greek and differ from the suggestion's; a "doubt" whose better form is
+    the suggestion itself is no doubt."""
+    doubts = _json_object(raw).get("doubts")
+    if not isinstance(doubts, list):
+        raise ValueError("no list of doubts in the answer")
+    out: Dict[int, Dict[str, str]] = {}
+    for d in doubts:
+        n = _line_number(d, count)
+        reason = str(d.get("reason") or "").strip().lower() if n else ""
+        if not n or n in out or reason not in DOUBT_REASONS:
+            continue
+        better = " ".join(str(d.get("better") or "").split())
+        if better.casefold() == targets[n - 1].casefold():
+            continue
+        out[n] = {"reason": reason, "better": better if _greek_form(better) else ""}
+    return out
+
+
+def parse_better(raw: str, count: int, targets: List[str]) -> Dict[int, str]:
+    """{line number: better form} from the follow-up's answer (Greek forms that differ from the wrong one only);
+    ValueError when it is no such answer."""
+    forms = _json_object(raw).get("better")
+    if not isinstance(forms, list):
+        raise ValueError("no list of better forms in the answer")
+    out: Dict[int, str] = {}
+    for d in forms:
+        n = _line_number(d, count)
+        better = " ".join(str(d.get("better") or "").split()) if n else ""
+        if n and n not in out and _greek_form(better) and better.casefold() != targets[n - 1].casefold():
+            out[n] = better
+    return out
+
+
+def _json_object(raw: str) -> Dict[str, Any]:
+    s = re.sub(r"^```(?:json)?\s*|\s*```$", "", (raw or "").strip())
+    start, end = s.find("{"), s.rfind("}")
+    if start < 0 or end <= start:
+        raise ValueError("no JSON object in the answer")
+    data = json.loads(s[start:end + 1])
+    if not isinstance(data, dict):
+        raise ValueError("the answer is not a JSON object")
+    return data
+
+
+def _line_number(d: Any, count: int) -> int:
+    try:
+        n = int(d.get("n")) if isinstance(d, dict) else 0
+    except (TypeError, ValueError):
+        return 0
+    return n if 1 <= n <= count else 0
+
+
+def _greek_form(text: str) -> bool:
+    """Written in Greek letters (live: Flash-Lite offered "Perversité" for a Greek form), and of a glossary's size."""
+    letters = [c for c in text if c.isalpha()]
+    return (0 < len(text) <= 120 and bool(letters)
+            and sum(1 for c in letters if _GREEK_LETTER_RE.match(c)) >= 0.8 * len(letters))
+
+
+async def check_suggestions(owner: str, api_key: str, first: Optional[str] = None,
+                            greek_written: Optional[Callable[[str], bool]] = None) -> Optional[int]:
+    """The suggestions not checked yet (`first`'s, the finished translation's, first; then the newest; at most
+    CHECK_MAX) go to Gemini in one light request; a Greek form that does not look right is marked with the reason and
+    a better form. Only when `first` brought one; never the user's own corrections; `greek_written(job_id)`: whether
+    that book's Greek was written by a translation (a Greek original's own spelling is never questioned). Returns how
+    many were marked, None when nothing was asked. Errors (quota, key, network, an odd answer) propagate, and those
+    suggestions stay unchecked for the next translation."""
+    from backend.ai_polisher import _call_gemini_api
+    from backend.scan_reader import LIGHT_MODELS_FIRST
+
+    def checkable(item: Dict[str, Any]) -> bool:
+        books = item.get("books") or {}
+        return (item.get("origin") != "edit" and bool(item.get("source")) and bool(item.get("target"))
+                and item.get("checked") != item.get("target") and bool(books)
+                and (greek_written is None or all(greek_written(j) for j in books)))
+
+    with _lock:
+        data = _load()
+        items = _mine(data, owner)["items"]
+        if greek_written is not None:  # a Greek original writes it this way too: no longer in doubt
+            cleared = [k for k, it in items.items()
+                       if it.get("doubt") and not all(greek_written(j) for j in (it.get("books") or {}))]
+            for k in cleared:
+                items[k].pop("doubt", None)
+            if cleared:
+                _save(data)
+        todo = [k for k, it in items.items() if checkable(it) and (owner, k) not in _checking]
+        if first is None or not any(first in (items[k].get("books") or {}) for k in todo):
+            return None
+        todo.sort(key=lambda k: (first not in (items[k].get("books") or {}), -(items[k].get("seen") or 0)))
+        asked = [(k, items[k]["source"], items[k]["target"]) for k in todo[:CHECK_MAX]]
+        _checking.update((owner, k) for k, _s, _t in asked)
+    try:
+        targets = [t for _k, _s, t in asked]
+        request = "\n".join(f"{n}. {s} => {t}" for n, (_k, s, t) in enumerate(asked, 1))
+
+        def answer_ok(o: str) -> bool:
+            try:
+                parse_doubts(o, len(asked), targets)
+                return True
+            except Exception:
+                return False
+        raw = await _call_gemini_api(request, api_key, _CHECK_TASK, temperature=0.0, prefer_models=LIGHT_MODELS_FIRST,
+                                     cache_gate=answer_ok)
+        doubts = parse_doubts(raw, len(asked), targets)
+        await _ask_better_forms(doubts, asked, api_key)
+        with _lock:
+            data = _load()
+            items = _mine(data, owner)["items"]
+            marked = 0
+            for n, (key, _source, target) in enumerate(asked, 1):
+                item = items.get(key)
+                if not item or item.get("target") != target or item.get("origin") == "edit":
+                    continue  # changed meanwhile: checked again after the next translation
+                item["checked"] = target
+                if n in doubts:
+                    item["doubt"] = doubts[n]
+                    marked += 1
+                else:
+                    item.pop("doubt", None)
+            _save(data)
+    finally:
+        with _lock:
+            _checking.difference_update((owner, k) for k, _s, _t in asked)
+    if marked:
+        logger.info(f"Glossary suggestions: {marked} of {len(asked)} Greek form(s) do not look right.")
+    return marked
+
+
+async def _ask_better_forms(doubts: Dict[int, Dict[str, str]], asked: List[Tuple[str, str, str]], api_key: str) -> None:
+    """The doubts the light model gave no Greek better form: one small request to the usual (full) model for those
+    only. Fills `doubts` in place; on any failure they keep their doubt without a better form."""
+    from backend.ai_polisher import _call_gemini_api
+    missing = [n for n in sorted(doubts) if not doubts[n]["better"]]
+    if not missing:
+        return
+    targets = [asked[n - 1][2] for n in missing]
+    request = "\n".join(f"{i}. {asked[n - 1][1]} => {asked[n - 1][2]}" for i, n in enumerate(missing, 1))
+
+    def answer_ok(o: str) -> bool:
+        try:
+            return bool(parse_better(o, len(missing), targets))
+        except Exception:
+            return False
+    try:
+        raw = await _call_gemini_api(request, api_key, _BETTER_TASK, temperature=0.0, cache_gate=answer_ok)
+        for i, better in parse_better(raw, len(missing), targets).items():
+            doubts[missing[i - 1]]["better"] = better
+    except Exception as e:  # quota, key, network, an odd answer: the doubt stays, without a better form
+        logger.info(f"Glossary suggestions: no better Greek form found for {len(missing)} ({e}).")

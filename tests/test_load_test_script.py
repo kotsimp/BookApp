@@ -113,5 +113,20 @@ class TestLoadTest(unittest.TestCase):
             self.assertAlmostEqual(cpu, wanted[1], places=1, msg=shown)
 
 
+class TestWeeklyRun(unittest.TestCase):
+    """The suite also runs once a week on GitHub with nothing changed: the requirements are minimum versions, so it
+    meets each new release of a library (edge-tts 7.4 reported a cut stream its own way) before the server does."""
+
+    def test_the_schedule(self):
+        workflow = ROOT / ".github" / "workflows" / "tests.yml"
+        if not workflow.exists():
+            self.skipTest("the Docker image has no .github folder")
+        self.assertRegex(workflow.read_text(encoding="utf-8"), r'(?m)^  schedule:\n    - cron: "0 5 \* \* 1"')
+        for line in (ROOT / "requirements.txt").read_text(encoding="utf-8").splitlines():
+            line = line.split("#")[0].strip()
+            if line:
+                self.assertNotIn("==", line, f"{line}: a pinned version never meets a new release")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -133,7 +133,7 @@ BookApp is also a sync server for **KOReader** and **Readest**: they send it whe
 If your administrator has switched on user accounts, BookApp first shows a sign-in page:
 * **Username and password** are given to you by an administrator. The first password is **temporary**: right after signing in you choose your own (at least 10 characters; a phrase of a few words is ideal).
 * **Να παραμείνω συνδεδεμένος/η** (ticked by default) keeps you signed in on that device for 60 days, and every visit starts the 60 days again. If you use BookApp regularly, you stay signed in until you press **🚪 Αποσύνδεση**. Untick it on a shared computer: you are then signed out when the browser closes.
-* **👤 your name** (top right) shows your role, your last sign-in and your Gemini use today, and lets you **change your password**. Changing it signs you out on your other devices.
+* **👤 your name** (top right, in one row with 👥 Users, 🚪 Sign out, ΕΛ | EN, Refresh and Theme; on a phone the row wraps above the title) shows your role, your last sign-in and your Gemini use today, and lets you **change your password**. Changing it signs you out on your other devices.
 * **Forgot your password?** Ask an administrator to reset it; you get a new temporary password.
 * **5 wrong passwords** pause sign-in to that account for 15 minutes.
 * **Privacy between users:** you see only your own jobs in Session History, the batch queue and everywhere else. The shared settings (such as the default of the final quality check) are managed by the administrators.
@@ -325,8 +325,8 @@ the batch queue, **✏️ Review & Edit**, the files (PDF, DOCX, EPUB, TXT; DOCX
 Portuguese unless the book is Brazilian. BookApp checks that each part came back in the target language (and alphabet);
 a part left in the original language is translated again, and the message at the end lists pages that still carry it.
 A **short line** left in the original language (a heading, a caption, a copyright line of a few words) is found at the
-end and translated again in one small AI request; a line that should stay as it is (a name, the original title of a
-work) is kept. Two conventions are also made sure of after the AI: in **French** a no-break space before ; : ! ? and
+end and translated again in one small AI request, in every direction, English ⇄ Greek too; a line that should stay as
+it is (a name, the original title of a work, a Latin motto) is kept. Two conventions are also made sure of after the AI: in **French** a no-break space before ; : ! ? and
 inside « » (so a line never begins with the mark), and in **Russian** «ёлочки» quotation marks (with „лапки“ inside them)
 in place of "…" and “…”. Times, web addresses and code are left as they are.
 An EPUB says its language (e-readers hyphenate and pick fonts by it), and so does the e-reader catalogue.
@@ -619,10 +619,19 @@ Click **⚙️ Glossary** in the top navigation to configure persistent domain t
 
 ### 💡 The Glossary Learns From Your Translations
 After each translation, the names it used (people, places, ships, invented terms) are offered for the Glossary, so your next books write them the same way. They appear at the top of the Glossary window, under **💡 Προτάσεις από τις μεταφράσεις σας**:
-* **✓** puts one in the Glossary (General category), **✕** dismisses it (it is not offered again with the same spelling). **✅ Αποδοχή όλων** adds all of them except the marked ones below.
+* **✓** puts one in the Glossary (General category), **✕** dismisses it (it is not offered again with the same spelling). **✅ Αποδοχή όλων** adds all of them except the marked ones below; **✕ Απόρριψη όλων** dismisses every suggestion shown, after asking you (none goes into the Glossary, and none is offered again with the same spelling).
 * **✏️ Your corrections come first:** when you write a name another way everywhere in **✏️ Review & Edit** (for example with Find & Replace → Replace All, `Κίτον` → `Κήτον`), the new spelling is offered, in its nominative even if you changed `του Θησέα` and `ο Θησέας`. A name changed in one place only is taken for a local fix and not offered.
 * **⚠️ also an ordinary word:** a one-word name that the book also uses as a plain English word (*Will*, *Hope*, *Mark*). A Glossary rule would apply to the word too, so decide for yourself.
 * **↔️ the Glossary writes it another way:** shows the Glossary's spelling. Accepting replaces it.
+* **🤔 the Greek looks wrong:** after each translation, its new suggestions are checked by Gemini in one small request
+  (a light model, with your Gemini key, never a paid engine; without a Gemini key nothing is checked). A form that is no
+  real Greek word (*Perverseness* → *Περνερσότητα*), is misspelt or wrongly accented, or cannot render the English gets
+  🤔 with the reason in words and, when there is one, a better form (a learned or older form, *Πλούτων* beside
+  *Πλούτωνας*, counts as right). The better form is the AI's proposal, made without the book's context, so check
+  it: click **✓** with the better form next to it to put that in the Glossary instead, or the row's **✓** to keep
+  the suggestion's own form. Your own corrections from the editor are never
+  questioned, and neither is the Greek of a Greek original. A suggestion appears at once; its check follows a few
+  seconds after the translation ends (reopen the Glossary window to see it).
 * Only names are offered (people, places, ships: every word capitalised but small ones like *of* or *the*), and only those the finished translation really writes, in any Greek case: not a name the AI was told but did not use, nor one the original does not have. Phrases and everyday objects in the AI's own list (*In the cold rain*, *lantern*, also when written *Lantern*: the translation writes it *φανάρι*, not as a name) are never offered. A place written with a lowercase word (*Greywater lighthouse*) is not offered either: add it yourself if you want it. A translation into English offers its pairs the Glossary's way round (*Nick* → *Νίκος*).
 * Nothing goes into the Glossary unless you accept it: the Glossary serves every book (and, with user accounts, every user). With user accounts, each user sees the suggestions from their own books.
 * Graphic novels offer their names too, as prose writes them (*FRODO* → *Frodo*); a name lettered only in capitals, which has lost its accents, is not offered.

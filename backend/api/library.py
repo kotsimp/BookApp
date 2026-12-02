@@ -241,7 +241,8 @@ async def reading_position(job_id: str):
 
 class SuggestionsRequest(BaseModel):
     sources: Optional[List[str]] = None   # these suggestions (by their English name)
-    all: bool = False                     # accept: every suggestion without a warning
+    all: bool = False                     # accept: every suggestion without a warning; dismiss: every one shown
+    better: bool = False                  # accept: the better Greek form the check proposed, instead of the suggestion's
 
 
 @router.get("/api/glossary/suggestions")
@@ -254,18 +255,24 @@ async def glossary_suggestions():
 @router.post("/api/glossary/suggestions/accept")
 async def glossary_suggestions_accept(req: SuggestionsRequest):
     from backend import glossary_learning
-    if not req.all and not req.sources:
+    if (not req.all and not req.sources) or (req.better and req.all):
         raise HTTPException(400, "Choose the suggestions to add.")
-    added = await asyncio.to_thread(glossary_learning.accept, _owner(), None if req.all else req.sources, _alive)
+    added = await asyncio.to_thread(glossary_learning.accept, _owner(), None if req.all else req.sources, _alive,
+                                    req.better)
     return {"added": len(added), "terms": [{"source": s, "target": t} for s, t in added]}
 
 
 @router.post("/api/glossary/suggestions/dismiss")
 async def glossary_suggestions_dismiss(req: SuggestionsRequest):
     from backend import glossary_learning
-    if not req.sources:
+    if not req.all and not req.sources:
         raise HTTPException(400, "Choose the suggestions to dismiss.")
-    gone = await asyncio.to_thread(glossary_learning.dismiss, _owner(), req.sources)
+    if req.all:  # "dismiss all": every suggestion the window shows (not those of books that are gone)
+        shown = await asyncio.to_thread(glossary_learning.listing, _owner(), _alive)
+        sources = [s["source"] for s in shown]
+    else:
+        sources = req.sources
+    gone = await asyncio.to_thread(glossary_learning.dismiss, _owner(), sources)
     return {"dismissed": gone}
 
 

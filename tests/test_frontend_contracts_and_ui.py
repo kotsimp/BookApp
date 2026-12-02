@@ -952,6 +952,18 @@ getEl('tr-layout-mode').value = 'comic';
 ctx.showResult('tr', { output_format: 'pdf', layout_mode: 'comic' });
 ctx.downloadOutput('tr', 'epub');
 assert.strictEqual(label.textContent, 'Graphic Novel (EPUB)');
+// live finding: a book narrated again with another voice played the earlier voice (the same address, the browser's
+// copy); each audiobook of the book now has an address of its own
+ctx.loadAudioChapters = () => {}; ctx.loadReadAlong = () => {};
+vm.runInContext("state.ab.jobId = 'J1';", ctx);
+ctx.showResult('ab', { file_name: 'Raven.pdf', voice_name: 'Aria (Female)', updated_at: 1700000000.25 });
+const first = getEl('ab-audio-element').src;
+assert.ok(first.endsWith('/download/J1?format=mp3&v=1700000000250'), first);
+ctx.showResult('ab', { file_name: 'Raven.pdf', voice_name: 'Jenny (Female)', updated_at: 1700000900.5 });
+assert.notStrictEqual(getEl('ab-audio-element').src, first, 'the second audiobook is not the first one');
+assert.ok(getEl('ab-download-btn').href.endsWith('format=mp3&v=1700000900500'));
+assert.ok(getEl('ab-download-m4b-btn').href.endsWith('format=m4b&v=1700000900500'));
+assert.strictEqual(getEl('ab-player-voice').textContent, 'Jenny (Female) · MP3 High Fidelity');
 process.stdout.write('OK');
 """
         res = subprocess.run([node_bin, "-e", harness], capture_output=True, text=True, encoding="utf-8", timeout=30)
@@ -1926,6 +1938,24 @@ const narrated = (extra) => ({ job_id: 'J1', file_name: 'Blindsight.pdf', file_t
         res = subprocess.run([node_bin, "-e", harness], capture_output=True, text=True, encoding="utf-8", timeout=30)
         self.assertEqual(res.stdout.strip(), "OK", res.stdout + res.stderr)
         print("   History opens a book in the tab in view: OK")
+
+    def test_22_the_top_buttons_in_one_row(self):
+        """User's report: with accounts on, the account's buttons and the language / refresh / theme buttons sat in two
+        rows (two separate bars). They share one bar in the page's flow, which wraps above the title on a phone."""
+        print("-> 22. Testing the top-right buttons in one bar...")
+        html = Path("frontend/index.html").read_text(encoding="utf-8")
+        start = html.index('<div class="top-bar">')
+        bar = html[start:html.index("<!-- ── Hero ── -->", start)]
+        for ident in ('id="auth-bar"', 'id="auth-account-btn"', 'id="auth-users-btn"', 'id="auth-logout-btn"',
+                      'data-ui-lang="el"', 'id="refresh-page-btn"', 'id="theme-toggle-btn"'):
+            self.assertEqual(html.count(ident), 1, ident)
+            self.assertIn(ident, bar, f"{ident} in the one bar")
+        hero = html[html.index('<header class="hero'):]
+        self.assertNotIn("position:absolute; top:1.2rem", hero[:600], "no second, floating bar in the title")
+        css = Path("frontend/style.css").read_text(encoding="utf-8")
+        self.assertRegex(css, r"\.auth-bar \{ display: contents; \}", "its buttons join the bar's row")
+        self.assertRegex(css, r"\.top-bar \{[^}]*flex-wrap: wrap;", "wraps on a phone instead of overflowing")
+        print("   Top-right buttons in one bar: OK")
 
 
 if __name__ == "__main__":

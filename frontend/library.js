@@ -463,6 +463,13 @@ async function loadGlossarySuggestions() {
   }
 }
 
+// why the check after a translation doubts a suggestion's Greek (backend/glossary_learning.py, DOUBT_REASONS)
+const SUGG_DOUBT_REASONS = {
+  not_a_word: 'Δεν μοιάζει με ελληνική λέξη',
+  misspelt: 'Μάλλον ορθογραφικό λάθος ή λάθος τόνος',
+  wrong_sense: 'Δεν αποδίδει το αγγλικό',
+};
+
 function renderGlossarySuggestions(data) {
   const box = document.getElementById('glossary-suggestions');
   const body = document.getElementById('glossary-suggestions-tbody');
@@ -474,16 +481,23 @@ function renderGlossarySuggestions(data) {
   if (count) count.textContent = String(items.length);
   if (all) all.disabled = !(data && data.safe);
   body.innerHTML = items.map((s) => {
+    const doubt = (s.doubt && SUGG_DOUBT_REASONS[s.doubt.reason]) ? s.doubt : null;
     const tags = [
       s.origin === 'edit' ? '<span class="sugg-tag sugg-edit" title="Το γράψατε έτσι στον Έλεγχο & Διόρθωση">✏️</span>' : '',
       s.ordinary_word ? '<span class="sugg-tag sugg-warn" title="Και συνηθισμένη λέξη του βιβλίου: ο κανόνας θα ίσχυε και γι’ αυτήν">⚠️</span>' : '',
       s.glossary ? `<span class="sugg-tag sugg-conflict" title="Το Γλωσσάρι το γράφει αλλιώς">↔️ <span translate="no">${escHtml(s.glossary)}</span></span>` : '',
+      doubt ? `<span class="sugg-tag sugg-doubt" title="${escHtml(SUGG_DOUBT_REASONS[doubt.reason])}">🤔</span>` : '',
     ].join('');
     const books = (s.books || []).map((b) => escHtml(b.title)).join(', ');
     const src = escHtml(s.source);
+    // the reason in words (a title shows on no phone), and the better form, one click into the Glossary
+    const better = doubt && doubt.better
+      ? ` <button type="button" class="sugg-better-btn" data-source="${src}" onclick="acceptBetterSuggestion(this.dataset.source)" title="Στο Γλωσσάρι με αυτή τη μορφή">✓ <span translate="no">${escHtml(doubt.better)}</span></button>`
+      : '';
+    const doubtLine = doubt ? `<div class="sugg-doubt-line">🤔 <span>${escHtml(SUGG_DOUBT_REASONS[doubt.reason])}</span>${better}</div>` : '';
     return `<tr>
       <td translate="no">${src}</td>
-      <td><span translate="no">${escHtml(s.target)}</span> ${tags}</td>
+      <td><span translate="no">${escHtml(s.target)}</span> ${tags}${doubtLine}</td>
       <td class="sugg-books" translate="no">${books}</td>
       <td style="text-align:center; white-space:nowrap">
         <button type="button" class="btn-icon-sm" data-source="${src}" onclick="acceptGlossarySuggestion(this.dataset.source)" title="Στο Γλωσσάρι" aria-label="Στο Γλωσσάρι">✓</button>
@@ -513,6 +527,27 @@ function acceptGlossarySuggestion(source) {
 
 function acceptAllSuggestions() {
   return _acceptSuggestions({ all: true });
+}
+
+function acceptBetterSuggestion(source) {  // the better Greek form the check proposed, instead of the suggestion's
+  return _acceptSuggestions({ sources: [source], better: true });
+}
+
+// ✕ Απόρριψη όλων: every suggestion shown, after a confirmation; none is offered again with the same spelling
+async function dismissAllSuggestions() {
+  const count = Number(document.getElementById('glossary-suggestions-count')?.textContent || 0);
+  if (!count || !window.confirm(`Να απορριφθούν και οι ${count} προτάσεις; Δεν θα προταθούν ξανά με την ίδια γραφή.`)) return;
+  try {
+    const res = await fetch(`${API}/glossary/suggestions/dismiss`, {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ all: true }),
+    });
+    if (!res.ok) throw new Error(await parseApiError(res, 'Failed to dismiss the suggestions'));
+    const data = await res.json();
+    toast(`✅ ${data.dismissed} προτάσεις απορρίφθηκαν.`, 'success');
+  } catch (e) {
+    toast(`❌ ${e.message}`, 'error');
+  }
+  await loadGlossarySuggestions();
 }
 
 async function dismissGlossarySuggestion(source) {

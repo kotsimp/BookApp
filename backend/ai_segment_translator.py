@@ -137,7 +137,7 @@ async def translate_segments_with_gemini(
         sem = asyncio.Semaphore(3)
         done = 0
         quota_hit = False
-        copied: set = set()  # segments the AI left in the original language (new languages)
+        copied: set = set()  # segments the AI left in the original language (any direction)
         # batch over the non-empty segments only; _batches returns positions in `todo`
         batches = [[todo[k] for k in b] for b in _batches([segments[i] for i in todo], max_batch_chars)]
 
@@ -183,8 +183,8 @@ async def translate_segments_with_gemini(
             for k, i in enumerate(ids, start=1):
                 if k in got:
                     results[i] = got[k]
-                    # a heading left as it was (new languages): asked again below, once the batches are done
-                    if new_pair and copied_segment(got[k], segments[i]):
+                    # a heading left as it was: asked again below, once the batches are done
+                    if copied_segment(got[k], segments[i]):
                         copied.add(i)
                     else:
                         copied.discard(i)

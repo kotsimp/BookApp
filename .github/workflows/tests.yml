@@ -1,5 +1,7 @@
 # The test suite on Linux, on every push and pull request: BookApp is developed on Windows and runs on Linux (an
-# Ubuntu server, a Synology NAS) in its Docker image. Two jobs:
+# Ubuntu server, a Synology NAS) in its Docker image. Also once a week (Monday, 05:00 UTC) without any change: the
+# requirements are minimum versions, so a new release of a library (edge-tts, FastAPI, ...) or of the image's Python
+# that breaks something shows up here before the next rebuild on the server. Two jobs:
 #   linux  - the full suite on Ubuntu with Python 3.11 (the image's), Node.js (the page tests) and the image's packages
 #   docker - builds the image, runs the full suite inside it, then starts it as docker-compose does and checks that it
 #            answers, takes a book and copes with a few users at once (scripts/load_test.py)
@@ -11,6 +13,8 @@ on:
     branches: [master]
   pull_request:
   workflow_dispatch:
+  schedule:
+    - cron: "0 5 * * 1"   # every Monday, 05:00 UTC: the latest releases of the libraries, with nothing changed here
 
 permissions:
   contents: read

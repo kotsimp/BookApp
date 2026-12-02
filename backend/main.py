@@ -19,7 +19,7 @@ from typing import Optional
 import aiofiles
 from fastapi import FastAPI, File, UploadFile, HTTPException, BackgroundTasks, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
 
@@ -1415,6 +1415,7 @@ async def _run_translation(job_id, file_path, file_type, source_lang, target_lan
             gemini_usage=dict(usage),  # with the final state: the page reports it (a paid engine: the cost)
         )
         await asyncio.to_thread(_learn_from_translation, job_id, out_dir, is_comic_flow)
+        _start_suggestions_check(job_id, api_key)
     except asyncio.CancelledError:
         logger.info(f"[{job_id}] Translation task was cancelled.")
         mark_interrupted(job_id)
@@ -1501,6 +1502,45 @@ def _learn_from_translation(job_id: str, out_dir: Path, comic: bool) -> None:
                                                      job.source_lang, job.target_lang)
     except Exception as e:
         logger.warning(f"[{job_id}] Names of the translation not learnt: {e}")
+
+
+_SUGGESTION_CHECKS: set = set()  # the running checks (a reference keeps each task alive until it ends)
+SUGGESTIONS_CHECK_TIMEOUT = 180
+
+
+def _start_suggestions_check(job_id: str, api_key: Optional[str]) -> None:
+    """After a translation English <-> Greek: its new Glossary suggestions are checked in the background, with the
+    user's Gemini key (never a paid engine; without one, nothing is asked). A task of its own: the translation's task
+    ends now (another task of the same book, such as its audiobook, is never unregistered by it)."""
+    from backend import languages
+    try:
+        job = get_job(job_id)
+        if not job or not languages.glossary_pair(job.source_lang, job.target_lang):
+            return
+        from backend.gemini_key_pool import resolve_gemini_api_key
+        key = resolve_gemini_api_key(api_key, gemini_only=True)  # with the translation's context: its user's keys
+        if not key or key.startswith(("AQ.Test", "AIzaTest")):
+            return
+        task = asyncio.create_task(_check_glossary_suggestions(job_id, job.owner or current_user_id(), key))
+        _SUGGESTION_CHECKS.add(task)
+        task.add_done_callback(_SUGGESTION_CHECKS.discard)
+    except Exception as e:  # the translation is done: this never turns it into an error
+        logger.warning(f"[{job_id}] Glossary suggestions not checked: {e}")
+
+
+async def _check_glossary_suggestions(job_id: str, owner: str, key: str) -> None:
+    from backend import glossary_learning
+
+    def greek_written(book_id: str) -> bool:  # a Greek original's own spelling is never questioned
+        book = get_job(book_id)
+        return bool(book) and (book.target_lang or "").lower() in ("greek", "el")
+    try:
+        marked = await asyncio.wait_for(glossary_learning.check_suggestions(
+            owner, key, first=job_id, greek_written=greek_written), SUGGESTIONS_CHECK_TIMEOUT)
+        if marked is not None:
+            logger.info(f"[{job_id}] Glossary suggestions checked: {marked} doubtful Greek form(s).")
+    except Exception as e:  # quota, key, network, an odd answer: they stay unchecked for the next translation
+        logger.warning(f"[{job_id}] Glossary suggestions not checked: {e}")
 
 
 @app.post("/api/audiobook")
@@ -2094,10 +2134,23 @@ async def serve_output(request: Request, job_id: str, format: Optional[str] = No
         kind = out_path.suffix.lstrip(".").lower()
         await asyncio.to_thread(reading_sync.note_file, current_user_id(), job_id, kind, out_path, download_name,
                                 served_name)
+    # the address stays when the book is translated or narrated again: a browser asks whether the file changed (its
+    # ETag, as FileResponse makes it) instead of using its copy of the earlier one (live finding: the earlier voice
+    # played); a file it has already is not sent again
+    import hashlib
+    stat = out_path.stat()
+    etag = f'"{hashlib.md5(f"{stat.st_mtime}-{stat.st_size}".encode(), usedforsecurity=False).hexdigest()}"'
+    fresh = {"Cache-Control": "no-cache", "ETag": etag}
+    headers = getattr(request, "headers", None)  # internal callers may pass a request without them
+    if_none_match = headers.get("if-none-match", "") if hasattr(headers, "get") else ""
+    if isinstance(if_none_match, str) and etag in [t.strip() for t in if_none_match.split(",")]:
+        return Response(status_code=304, headers=fresh)
     return FileResponse(
         path=str(out_path),
         media_type=media_type,
         filename=download_name,
+        headers=fresh,
+        stat_result=stat,
     )
 
 

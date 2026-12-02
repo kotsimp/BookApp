@@ -2355,9 +2355,12 @@ function showResult(prefix, data) {
     const audio = document.getElementById('ab-audio-element');
     const trackTitle = document.getElementById('ab-player-title');
     const trackVoice = document.getElementById('ab-player-voice');
+    // each audiobook made of the book has an address of its own: the same address made the browser play the copy it
+    // already had, the earlier voice, after the book was narrated again with another one
+    const version = (data && data.updated_at) ? Math.round(data.updated_at * 1000) : Date.now();
     if (playerWrap && audio && state.ab.jobId) {
       playerWrap.style.display = 'block';
-      audio.src = `${API}/download/${state.ab.jobId}?format=mp3`;
+      audio.src = `${API}/download/${state.ab.jobId}?format=mp3&v=${version}`;
       loadAudioChapters(state.ab.jobId);
       loadReadAlong(state.ab.jobId);
       if (trackTitle) trackTitle.textContent = (data && data.file_name) || state.ab.file?.name || 'Audiobook';
@@ -2368,11 +2371,11 @@ function showResult(prefix, data) {
     }
     const abDlBtn = document.getElementById('ab-download-btn');
     if (abDlBtn && state.ab.jobId) {
-      abDlBtn.href = `${API}/download/${state.ab.jobId}?format=mp3`;
+      abDlBtn.href = `${API}/download/${state.ab.jobId}?format=mp3&v=${version}`;
     }
     const abM4bBtn = document.getElementById('ab-download-m4b-btn');
     if (abM4bBtn && state.ab.jobId) {
-      abM4bBtn.href = `${API}/download/${state.ab.jobId}?format=m4b`;
+      abM4bBtn.href = `${API}/download/${state.ab.jobId}?format=m4b&v=${version}`;
     }
     playCompletionNotification('BookApp — Audiobook Έτοιμο!', 'Το ηχητικό βιβλίο ολοκληρώθηκε με επιτυχία και είναι έτοιμο για ακρόαση.');
   }

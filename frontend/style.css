@@ -2029,7 +2029,6 @@ button:not(#ins-use-current-btn), .btn:not(#ins-use-current-btn), .btn-sm, .queu
 }
 @media (max-width: 640px) {
   .editor-actions, .audio-convert-group { max-width: 100%; }
-  .hero { padding-top: 72px; } /* room for the Refresh and theme buttons above the badge */
   .audio-convert-group { flex-wrap: wrap; justify-content: center; }
   .selected-file, #tr-cover-preview-box, .ab-speed-pills, .genre-badge-hint { flex-wrap: wrap; }
   .genre-badge-hint > span:first-child { flex: 1 1 200px; min-width: 0; } /* the badge moves below the sentence */
@@ -2060,13 +2059,17 @@ button:not(#ins-use-current-btn), .btn:not(#ins-use-current-btn), .btn-sm, .queu
 /* ---- User accounts (BOOKAPP_AUTH=1; auth.js adds body.auth-on / body.auth-admin) ---- */
 body:not(.auth-on) .auth-only { display: none !important; }
 body.auth-on:not(.auth-admin) .auth-admin-only { display: none !important; }
-.auth-bar {
+/* top right, in one row: the account's buttons (with accounts), the page's language, refresh, theme */
+.top-bar {
   display: flex;
   justify-content: flex-end;
+  align-items: center;
   flex-wrap: wrap;
   gap: 0.5rem;
-  margin: 0.8rem 0 -0.4rem;
+  padding-top: 1.2rem;
 }
+.auth-bar { display: contents; }  /* its buttons take their place in the bar's row */
+.top-bar + .hero { padding-top: 16px; }
 .auth-pill {
   display: inline-block;
   font-size: 0.7rem;
@@ -2123,7 +2126,7 @@ body.auth-on:not(.auth-admin) .auth-admin-only { display: none !important; }
 .history-title-main .form-select-sm { padding: 5px 10px; font-size: 0.82rem; max-width: 220px; }
 @media (max-width: 640px) {
   .auth-create-row { grid-template-columns: 1fr; }
-  .auth-bar { justify-content: center; margin-bottom: 0.4rem; }
+  .top-bar { justify-content: center; }
 }
 
 /* Batch queue: why Auto-Start is locked (mixed books + comics), shown on its own line under the switch */
@@ -2177,6 +2180,9 @@ body.auth-on:not(.auth-admin) .auth-admin-only { display: none !important; }
 .glossary-suggestions-legend { font-size: 0.76rem; color: var(--text-muted); }
 .sugg-tag { font-size: 0.8rem; margin-left: 4px; white-space: nowrap; }
 .sugg-books { font-size: 0.78rem; color: var(--text-muted); }
+.sugg-doubt-line { font-size: 0.78rem; color: var(--amber); margin-top: 3px; }
+.sugg-better-btn { background: transparent; border: 1px solid var(--border); border-radius: 6px; color: var(--text-primary); padding: 1px 8px; margin-left: 6px; font-size: 0.8rem; cursor: pointer; }
+.sugg-better-btn:hover { border-color: var(--violet); }
 .ins-series { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border); font-size: 0.88rem; color: var(--text-secondary); }
 .ins-series-books { flex: 1 1 100%; }
 .ins-series-book { margin: 4px 0; }

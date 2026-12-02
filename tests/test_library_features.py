@@ -22,6 +22,7 @@ except ImportError:
 import sys
 sys.path.insert(0, ".")
 sys.path.insert(0, "tests")
+import asyncio
 import hashlib
 import io
 import json
@@ -283,6 +284,266 @@ class GlossaryLearningTests(_TempStores):
         glossary_learning.learn_from_comic("u1", "c1", "Comic", out, "greek")
         self.assertEqual([(s["source"], s["target"]) for s in glossary_learning.listing("u1")], [("Frodo", "Φρόντο")],
                          "capitals without accents are not offered")
+
+
+def _line_no(request: str, source: str) -> int:
+    """The number of a suggestion's line in the check's request ('N. English => Greek')."""
+    for line in request.splitlines():
+        n, _, rest = line.partition(". ")
+        if rest.startswith(source + " =>"):
+            return int(n)
+    raise AssertionError(f"{source} not asked")
+
+
+class GlossaryCheckTests(_TempStores):
+    """After a translation into Greek its suggestions are checked in one light request (live finding: "Perverseness"
+    offered as "Περνερσότητα", no Greek word)."""
+
+    def check(self, answer, first="j1", greek_written=None, owner="u1"):
+        calls = []
+
+        async def call(content, key, system, *a, **k):
+            calls.append((content, key, system, k))
+            return answer(content) if callable(answer) else answer
+        with mock.patch("backend.ai_polisher._call_gemini_api", call):
+            marked = asyncio.run(glossary_learning.check_suggestions(owner, "a-gemini-key", first=first,
+                                                                     greek_written=greek_written))
+        return marked, calls
+
+    def set_seen(self, seen: dict) -> None:
+        data = json.loads(glossary_learning.STORE.read_text(encoding="utf-8"))
+        for key, value in seen.items():
+            data["u1"]["items"][key.casefold()]["seen"] = value
+        glossary_learning.STORE.write_text(json.dumps(data), encoding="utf-8")
+
+    def test_a_doubtful_form_is_marked_with_a_better_one(self):
+        from backend.scan_reader import LIGHT_MODELS_FIRST
+        glossary_learning.add("u1", [("Perverseness", "Περνερσότητα", "translation"), ("Pluto", "Πλούτων", "translation"),
+                                     ("Amanda", "Αμάντα", "edit")], "j1", "The Black Cat")
+
+        def answer(content):
+            n = _line_no(content, "Perverseness")
+            return '```json\n{"doubts": [{"n": %d, "reason": "not_a_word", "better": "Διαστροφή"}]}\n```' % n
+        marked, calls = self.check(answer)
+        self.assertEqual((marked, len(calls)), (1, 1), "one request")
+        content, key, system, kw = calls[0]
+        self.assertEqual(key, "a-gemini-key")
+        self.assertNotIn("Amanda", content, "the user's own correction is never questioned")
+        self.assertIn("Perverseness => Περνερσότητα", content)
+        self.assertEqual(system, glossary_learning._CHECK_TASK)
+        self.assertEqual((kw.get("prefer_models"), kw.get("temperature")), (LIGHT_MODELS_FIRST, 0.0), "Flash-Lite")
+        self.assertTrue(kw["cache_gate"]('{"doubts": []}'))
+        self.assertFalse(kw["cache_gate"]("Sorry, I cannot help."), "an odd answer is not kept in the cache")
+        items = {s["source"]: s for s in glossary_learning.listing("u1")}
+        self.assertEqual(items["Perverseness"]["doubt"], {"reason": "not_a_word", "better": "Διαστροφή"})
+        self.assertIsNone(items["Pluto"]["doubt"])
+        self.assertIsNone(items["Amanda"]["doubt"])
+        self.assertFalse(glossary_learning.safe_to_accept(items["Perverseness"]))
+        self.assertEqual(sorted(glossary_learning.accept("u1", None)), [("Amanda", "Αμάντα"), ("Pluto", "Πλούτων")],
+                         "accept all leaves it out")
+        self.assertEqual(glossary_learning.accept("u1", ["perverseness"], better=True), [("Perverseness", "Διαστροφή")])
+        self.assertEqual(glossary.load_glossary(category="general")["Perverseness"], "Διαστροφή")
+        self.assertEqual(glossary_learning.listing("u1"), [])
+
+    def test_the_suggestions_form_as_it_is_can_still_be_accepted(self):
+        glossary_learning.add("u1", [("Fortunato", "Φορτουνάτο", "translation")], "j1", "One")
+        self.check('{"doubts": [{"n": 1, "reason": "misspelt", "better": "Φορτουνάτο Β"}]}')
+        self.assertEqual(glossary_learning.accept("u1", ["Fortunato"]), [("Fortunato", "Φορτουνάτο")],
+                         "the user decides: ✓ takes the suggestion's own form")
+        glossary_learning.add("u1", [("Pluto", "Πλουτων", "translation")], "j2", "Two")
+        self.check('{"doubts": [{"n": 1, "reason": "misspelt"}]}', first="j2")
+        self.assertEqual(glossary_learning.accept("u1", ["Pluto"], better=True), [], "no better form: nothing added")
+        self.assertEqual([s["source"] for s in glossary_learning.listing("u1")], ["Pluto"], "and it stays")
+
+    def test_asked_once_and_only_after_new_suggestions(self):
+        glossary_learning.add("u1", [("Pluto", "Πλούτων", "translation")], "j1", "One")
+        self.assertEqual(self.check('{"doubts": []}', first=None), (None, []), "no translation: no request")
+        self.assertEqual(self.check('{"doubts": []}', first="j9"), (None, []), "a translation that brought none")
+        self.assertEqual(self.check('{"doubts": []}'), (0, mock.ANY))
+        self.assertEqual(self.check('{"doubts": []}'), (None, []), "checked: not asked again")
+        glossary_learning.add("u1", [("Pluto", "Πλούτων", "translation")], "j2", "Two")
+        self.assertEqual(self.check('{"doubts": []}', first="j2"), (None, []), "the same form seen again")
+        glossary_learning.add("u1", [("Fortunato", "Φορτουνάτο", "translation")], "j3", "Three")
+        _, calls = self.check('{"doubts": []}', first="j3")
+        self.assertEqual(calls[0][0], "1. Fortunato => Φορτουνάτο")
+
+    def test_the_translations_own_first_then_the_newest(self):
+        glossary_learning.add("u1", [("Old", "Ολντ", "translation")], "j0", "Before")
+        glossary_learning.add("u1", [("Newer", "Νιούερ", "translation")], "j0b", "Before too")
+        glossary_learning.add("u1", [("Mine", "Μάιν", "translation")], "j1", "This one")
+        self.set_seen({"Old": 1, "Newer": 2, "Mine": 0})
+        with mock.patch.object(glossary_learning, "CHECK_MAX", 2):
+            _, calls = self.check('{"doubts": []}')
+        self.assertEqual(calls[0][0], "1. Mine => Μάιν\n2. Newer => Νιούερ")
+        _, calls = self.check('{"doubts": []}', first="j0")
+        self.assertEqual(calls[0][0], "1. Old => Ολντ", "the rest after the next translation")
+
+    def test_a_new_form_is_checked_again(self):
+        glossary_learning.add("u1", [("Perverseness", "Περνερσότητα", "translation")], "j1", "One")
+        self.check('{"doubts": [{"n": 1, "reason": "not_a_word", "better": "Διαστροφή"}]}')
+        glossary_learning.add("u1", [("Perverseness", "Διαστροφή", "translation")], "j2", "Two")
+        item = glossary_learning.listing("u1")[0]
+        self.assertEqual((item["target"], item["doubt"]), ("Διαστροφή", None))
+        _, calls = self.check('{"doubts": []}', first="j2")
+        self.assertEqual(calls[0][0], "1. Perverseness => Διαστροφή")
+
+    def test_the_users_own_form_is_never_in_doubt(self):
+        glossary_learning.add("u1", [("Pluto", "Πλουτων", "translation")], "j1", "One")
+        self.check('{"doubts": [{"n": 1, "reason": "misspelt", "better": "Πλούτων"}]}')
+        self.assertTrue(glossary_learning.listing("u1")[0]["doubt"])
+        glossary_learning.add("u1", [("Pluto", "Πλουτων", "edit")], "j1", "One")  # written so in the editor
+        item = glossary_learning.listing("u1")[0]
+        self.assertEqual((item["origin"], item["doubt"]), ("edit", None))
+        self.assertTrue(glossary_learning.safe_to_accept(item))
+
+    def test_an_odd_answer_or_an_error_marks_nothing(self):
+        glossary_learning.add("u1", [("Pluto", "Πλούτων", "translation")], "j1", "One")
+        with self.assertRaises(ValueError):
+            self.check("Sorry, I cannot help with that.")
+
+        async def quota(*_a, **_k):
+            raise RuntimeError("429 quota")
+        with mock.patch("backend.ai_polisher._call_gemini_api", quota), self.assertRaises(RuntimeError):
+            asyncio.run(glossary_learning.check_suggestions("u1", "k", first="j1"))
+        self.assertEqual(len(self.check('{"doubts": []}')[1]), 1, "still unchecked: asked after the next translation")
+        self.assertEqual(glossary_learning._checking, set(), "nothing left marked as running")
+
+    def test_one_running_check_is_not_doubled(self):
+        glossary_learning.add("u1", [("Pluto", "Πλούτων", "translation")], "j1", "One")
+        glossary_learning._checking.add(("u1", "pluto"))
+        try:
+            self.assertEqual(self.check('{"doubts": []}'), (None, []))
+        finally:
+            glossary_learning._checking.clear()
+
+    def test_a_greek_originals_spelling_is_never_questioned(self):
+        glossary_learning.add("u1", [("Odysseus", "Οδυσσεύς", "translation")], "gr-1", "A Greek book")
+        glossary_learning.add("u1", [("Pluto", "Πλουτων", "translation")], "en-1", "An English book")
+        into_greek = lambda jid: jid.startswith("en")  # noqa: E731
+        _, calls = self.check('{"doubts": [{"n": 1, "reason": "misspelt", "better": "Πλούτων"}]}', first="en-1",
+                              greek_written=into_greek)
+        self.assertEqual(calls[0][0], "1. Pluto => Πλουτων")
+        self.assertEqual(self.check('{"doubts": []}', first="gr-1", greek_written=into_greek), (None, []))
+        glossary_learning.add("u1", [("Pluto", "Πλουτων", "translation")], "gr-2", "Another Greek book")
+        self.check('{"doubts": []}', first="gr-2", greek_written=into_greek)
+        self.assertIsNone({s["source"]: s for s in glossary_learning.listing("u1")}["Pluto"]["doubt"],
+                          "a Greek original writes it so too: no longer in doubt")
+
+    def test_reading_the_answer(self):
+        parse = glossary_learning.parse_doubts
+        targets = ["Περνερσότητα", "Πλουτων", "Κίτον"]
+        got = parse('Here: {"doubts": [{"n": 1, "reason": "not_a_word", "better": " Διαστροφή "}, '
+                    '{"n": 1, "reason": "misspelt", "better": "x"}, {"n": 2, "reason": "MISSPELT", "better": "Pluto"}, '
+                    '{"n": 3, "reason": "misspelt", "better": "κίτον"}, {"n": 4, "reason": "not_a_word"}, '
+                    '{"n": "x"}, {"n": 2, "reason": "odd"}, "text"]}', 3, targets)
+        self.assertEqual(got, {1: {"reason": "not_a_word", "better": "Διαστροφή"},
+                               2: {"reason": "misspelt", "better": ""}},
+                         "once each, known reasons; a better form is Greek; the suggestion itself is no better form")
+        self.assertEqual(parse('{"doubts": []}', 3, targets), {})
+        for bad in ("", "no", '{"other": 1}', "[1, 2]", '{"doubts": "none"}', '{"doubts": [}'):
+            with self.assertRaises(ValueError, msg=bad):
+                parse(bad, 3, targets)
+        better = glossary_learning.parse_better
+        self.assertEqual(better('{"better": [{"n": 1, "better": "Διαστροφή"}, {"n": 2, "better": "Perversité"}, '
+                                '{"n": 3, "better": "Κίτον"}, {"n": 1, "better": "Άλλο"}, {"n": 9, "better": "Λάθος"}]}',
+                                3, targets), {1: "Διαστροφή"}, "Greek, not the wrong form, once, in range")
+        with self.assertRaises(ValueError):
+            better('{"doubts": []}', 3, targets)
+
+    def test_a_better_form_from_the_full_model_when_the_light_one_has_none(self):
+        """Live finding: Flash-Lite marked "Περνερσότητα" but offered "Perverseness" or the French "Perversité" as the
+        better form: those few are asked once more, of the usual (full) model."""
+        glossary_learning.add("u1", [("Perverseness", "Περνερσότητα", "translation"),
+                                     ("Edgar", "Εντγκαρ", "translation")], "j1", "One")
+
+        def answer(content):
+            if "\n" in content:  # the check of both
+                return json.dumps({"doubts": [
+                    {"n": _line_no(content, "Perverseness"), "reason": "not_a_word", "better": "Perversité"},
+                    {"n": _line_no(content, "Edgar"), "reason": "misspelt", "better": "Έντγκαρ"}]})
+            return '{"better": [{"n": 1, "better": "Διαστροφή"}]}'
+        marked, calls = self.check(answer)
+        self.assertEqual((marked, len(calls)), (2, 2), "one follow-up, for the one without a Greek form")
+        content, _key, system, kw = calls[1]
+        self.assertEqual((content, system), ("1. Perverseness => Περνερσότητα", glossary_learning._BETTER_TASK))
+        self.assertIsNone(kw.get("prefer_models"), "the usual (full) model")
+        self.assertTrue(kw["cache_gate"]('{"better": [{"n": 1, "better": "Διαστροφή"}]}'))
+        self.assertFalse(kw["cache_gate"]('{"better": [{"n": 1, "better": "Perversité"}]}'))
+        items = {s["source"]: s for s in glossary_learning.listing("u1")}
+        self.assertEqual(items["Perverseness"]["doubt"], {"reason": "not_a_word", "better": "Διαστροφή"})
+        self.assertEqual(items["Edgar"]["doubt"], {"reason": "misspelt", "better": "Έντγκαρ"})
+
+    def test_the_doubt_stays_when_the_follow_up_fails(self):
+        glossary_learning.add("u1", [("Perverseness", "Περνερσότητα", "translation")], "j1", "One")
+
+        async def call(content, key, system, *a, **k):
+            if system == glossary_learning._BETTER_TASK:
+                raise RuntimeError("429 quota")
+            return '{"doubts": [{"n": 1, "reason": "not_a_word", "better": ""}]}'
+        with mock.patch("backend.ai_polisher._call_gemini_api", call):
+            marked = asyncio.run(glossary_learning.check_suggestions("u1", "k", first="j1"))
+        self.assertEqual(marked, 1)
+        self.assertEqual(glossary_learning.listing("u1")[0]["doubt"], {"reason": "not_a_word", "better": ""},
+                         "marked, without a better form; checked (not asked again)")
+        self.assertEqual(self.check('{"doubts": []}'), (None, []))
+
+
+class SuggestionsCheckHookTests(unittest.TestCase):
+    """The translation runner starts the check after a translation English <-> Greek, with a Gemini key only."""
+
+    def run_hook(self, job, key="AIzaRealLookingKey", api_key=None, check=None):
+        from backend import main
+        seen = {}
+
+        async def fake_check(owner, k, first=None, greek_written=None):
+            seen.update(owner=owner, key=k, first=first,
+                        greek_written={jid: greek_written(jid) for jid in ("job-1", "gone")})
+            if check:
+                return check()
+            return 0
+
+        async def go():
+            main._start_suggestions_check("job-1", api_key)
+            await asyncio.gather(*list(main._SUGGESTION_CHECKS))
+        with mock.patch.object(main, "get_job", side_effect=lambda jid: job if jid == "job-1" else None), \
+                mock.patch("backend.gemini_key_pool.resolve_gemini_api_key", return_value=key) as resolve, \
+                mock.patch.object(glossary_learning, "check_suggestions", fake_check):
+            asyncio.run(go())
+        return seen, resolve
+
+    def test_after_a_translation_into_greek(self):
+        from types import SimpleNamespace
+        job = SimpleNamespace(source_lang="english", target_lang="greek", owner="u1")
+        seen, resolve = self.run_hook(job, api_key="paid-engine-marker")
+        self.assertEqual((seen["owner"], seen["key"], seen["first"]), ("u1", "AIzaRealLookingKey", "job-1"))
+        resolve.assert_called_once_with("paid-engine-marker", gemini_only=True)  # never a paid engine
+        self.assertEqual(seen["greek_written"], {"job-1": True, "gone": False}, "a deleted book: no")
+        greek_original = SimpleNamespace(source_lang="greek", target_lang="english", owner="u1")
+        seen, _ = self.run_hook(greek_original)
+        self.assertFalse(seen["greek_written"]["job-1"], "Greek -> English: the Greek is the original's")
+
+    def test_not_asked(self):
+        from types import SimpleNamespace
+        for job, key, why in ((SimpleNamespace(source_lang="english", target_lang="french", owner=""), "AIzaK", "pair"),
+                              (SimpleNamespace(source_lang="english", target_lang="greek", owner=""), "", "no key"),
+                              (SimpleNamespace(source_lang="english", target_lang="greek", owner=""), "AIzaTestKey",
+                               "a test key"),
+                              (None, "AIzaK", "no job")):
+            self.assertEqual(self.run_hook(job, key=key)[0], {}, why)
+
+    def test_never_an_error_for_the_translation(self):
+        from types import SimpleNamespace
+        job = SimpleNamespace(source_lang="english", target_lang="greek", owner="")
+
+        def boom():
+            raise RuntimeError("429 quota")
+        with self.assertLogs("backend.main", level="WARNING") as logs:
+            self.run_hook(job, check=boom)
+        self.assertIn("not checked", "\n".join(logs.output))
+        from backend import main
+        with mock.patch.object(main, "get_job", side_effect=OSError("disk")), \
+                self.assertLogs("backend.main", level="WARNING"):
+            main._start_suggestions_check("job-1", None)  # never raises into the finished translation
 
 
 # ---------------------------------------------------------------------------
@@ -872,6 +1133,75 @@ class ApiTests(unittest.TestCase):
         finally:
             _http("DELETE", f"{API}/glossary/Lampkeeper")
 
+    def test_dismiss_all_glossary_suggestions(self):
+        """The user's request: ✕ Απόρριψη όλων next to ✅ Αποδοχή όλων. Every suggestion shown goes, warnings and
+        corrections too, and none is offered again with the same spelling; the Glossary is not touched."""
+        glossary_learning.add("", [("Hortulus Animae", "Χόρτουλος Άνιμαε", "translation"),
+                                   ("Mare Tenebrarum", "Μάρε Τενεμπράρουμ", "translation"),
+                                   ("Gale", "Θύελλα", "edit")], self.job_id, "library_book")
+        glossary_learning.add("", [("Gone Name", "Γκον Νέιμ", "translation")], "0" * 8 + "-gone", "Gone book")
+        shown = {s["source"] for s in _json("GET", f"{API}/glossary/suggestions")[1]["suggestions"]}
+        self.assertTrue({"Hortulus Animae", "Mare Tenebrarum", "Gale"} <= shown)
+        self.assertNotIn("Gone Name", shown, "a deleted book's suggestion is not shown")
+        glossary_before = _json("GET", f"{API}/glossary")[1]
+        status, done = _json("POST", f"{API}/glossary/suggestions/dismiss", {"all": True})
+        self.assertEqual((status, done["dismissed"]), (200, len(shown)))
+        self.assertEqual(_json("GET", f"{API}/glossary/suggestions")[1]["suggestions"], [])
+        self.assertEqual(_json("GET", f"{API}/glossary")[1], glossary_before, "nothing went into the Glossary")
+        glossary_learning.add("", [("Mare Tenebrarum", "Μάρε Τενεμπράρουμ", "translation")], self.job_id, "x")
+        self.assertEqual(_json("GET", f"{API}/glossary/suggestions")[1]["suggestions"], [],
+                         "not offered again with the same spelling")
+        self.assertEqual(_json("POST", f"{API}/glossary/suggestions/dismiss", {})[0], 400)
+        glossary_learning.forget_books({"0" * 8 + "-gone"})
+
+    def test_a_book_narrated_again_is_not_played_from_the_browsers_copy(self):
+        """Live finding: after a second audiobook with another voice, the player played the first voice (the same
+        address, the browser's copy). Downloads are revalidated; an unchanged file is not sent again."""
+        mp3 = self.out / "library_book_voice_check.mp3"
+        mp3.write_bytes(b"ID3" + b"\1" * 3000)
+        try:
+            status, headers, body = _http("GET", f"{API}/download/{self.job_id}?format=mp3&v=1")
+            self.assertEqual((status, len(body)), (200, 3003), "the version in the address changes nothing else")
+            self.assertEqual(headers.get("cache-control"), "no-cache")
+            etag = headers.get("etag")
+            self.assertTrue(etag and etag.startswith('"'))
+            status, headers, body = _http("GET", f"{API}/download/{self.job_id}?format=mp3",
+                                          headers={"If-None-Match": etag})
+            self.assertEqual((status, body, headers.get("etag")), (304, b"", etag), "the browser's copy is current")
+            mp3.write_bytes(b"ID3" + b"\2" * 4000)  # narrated again, with another voice
+            status, headers, body = _http("GET", f"{API}/download/{self.job_id}?format=mp3",
+                                          headers={"If-None-Match": etag})
+            self.assertEqual((status, len(body)), (200, 4003), "the new audiobook")
+            self.assertNotEqual(headers.get("etag"), etag)
+        finally:
+            for _ in range(40):  # Windows: the server may close the file a moment after the answer was read
+                try:
+                    mp3.unlink(missing_ok=True)
+                    break
+                except PermissionError:
+                    time.sleep(0.05)
+
+    def test_a_glossary_suggestion_in_doubt(self):
+        glossary_learning.add("", [("Perverseness", "Περνερσότητα", "translation")], self.job_id, "library_book")
+        with glossary_learning._lock:  # as the check after the translation leaves it
+            data = glossary_learning._load()
+            glossary_learning._mine(data, "")["items"]["perverseness"].update(
+                checked="Περνερσότητα", doubt={"reason": "not_a_word", "better": "Διαστροφή"})
+            glossary_learning._save(data)
+        try:
+            data = _json("GET", f"{API}/glossary/suggestions")[1]
+            found = {s["source"]: s for s in data["suggestions"]}
+            self.assertEqual(found["Perverseness"]["doubt"], {"reason": "not_a_word", "better": "Διαστροφή"})
+            self.assertEqual(data["safe"], sum(1 for s in data["suggestions"] if glossary_learning.safe_to_accept(s)))
+            self.assertFalse(glossary_learning.safe_to_accept(found["Perverseness"]), "not in accept all")
+            self.assertEqual(_json("POST", f"{API}/glossary/suggestions/accept", {"all": True, "better": True})[0], 400)
+            status, done = _json("POST", f"{API}/glossary/suggestions/accept",
+                                 {"sources": ["Perverseness"], "better": True})
+            self.assertEqual((status, done["terms"]), (200, [{"source": "Perverseness", "target": "Διαστροφή"}]))
+            self.assertEqual(_json("GET", f"{API}/glossary")[1].get("Perverseness"), "Διαστροφή")
+        finally:
+            _http("DELETE", f"{API}/glossary/Perverseness")
+
     def test_backup_and_restore(self):
         mp3 = self.out / "library_book_audiobook.mp3"
         mp3.write_bytes(b"ID3" + b"\0" * 2000)
@@ -1027,8 +1357,49 @@ const english = (s) => { const t = en(s); assert.notStrictEqual(t, s, 'no Englis
   assert.ok(!rows.includes('<img'), 'escaped');
   assert.ok(rows.includes('Book &lt;i&gt;'));
   assert.ok(rows.includes('⚠️') && rows.includes('✏️') && rows.includes('↔️'));
+  assert.ok(!rows.includes('🤔'), 'no doubt, no mark');
   assert.strictEqual(el('glossary-suggestions-count').textContent, '2');
   assert.strictEqual(el('glossary-accept-all-btn').disabled, false);
+  // a Greek form the check doubts: the reason in words, and its better form one click away
+  ctx.renderGlossarySuggestions({ safe: 0, suggestions: [
+    { source: 'Perverseness', target: 'Περνερσότητα', origin: 'translation', ordinary_word: false, glossary: '', books: [],
+      doubt: { reason: 'not_a_word', better: 'Διαστροφή <b>' } },
+    { source: 'Pluto', target: 'Πλουτων', origin: 'translation', ordinary_word: false, glossary: '', books: [],
+      doubt: { reason: 'misspelt', better: '' } },
+    { source: 'Odd', target: 'Οντ', origin: 'translation', ordinary_word: false, glossary: '', books: [],
+      doubt: { reason: 'unknown' } }] });
+  const doubted = el('glossary-suggestions-tbody').innerHTML;
+  assert.strictEqual((doubted.match(/🤔/g) || []).length, 4, 'two marks and two lines; an unknown reason shows none');
+  assert.ok(doubted.includes('Δεν μοιάζει με ελληνική λέξη') && doubted.includes('Μάλλον ορθογραφικό λάθος ή λάθος τόνος'));
+  assert.ok(doubted.includes('Διαστροφή &lt;b&gt;'), 'escaped');
+  assert.strictEqual((doubted.match(/acceptBetterSuggestion/g) || []).length, 1, 'only with a better form');
+  assert.strictEqual(el('glossary-accept-all-btn').disabled, true);
+  for (const s of ['Δεν μοιάζει με ελληνική λέξη', 'Μάλλον ορθογραφικό λάθος ή λάθος τόνος', 'Δεν αποδίδει το αγγλικό',
+                   'Στο Γλωσσάρι με αυτή τη μορφή']) english(s);
+  responses['/glossary/suggestions/accept'] = { added: 1, terms: [{ source: 'Perverseness', target: 'Διαστροφή' }] };
+  await ctx.acceptBetterSuggestion('Perverseness');
+  const better = sent.filter(([m, u]) => m === 'POST' && u.endsWith('/glossary/suggestions/accept')).pop();
+  assert.deepStrictEqual(JSON.parse(better[2]), { sources: ['Perverseness'], better: true });
+
+  // ✕ Απόρριψη όλων (the user's request): asks first, then dismisses every suggestion shown
+  const dismissed = () => sent.filter(([m, u]) => m === 'POST' && u.endsWith('/glossary/suggestions/dismiss'));
+  const asked = [];
+  ctx.window.confirm = (q) => { asked.push(q); return false; };
+  el('glossary-suggestions-count').textContent = '78';
+  await ctx.dismissAllSuggestions();
+  assert.strictEqual(dismissed().length, 0, 'cancelled: nothing sent');
+  assert.strictEqual(asked[0], 'Να απορριφθούν και οι 78 προτάσεις; Δεν θα προταθούν ξανά με την ίδια γραφή.');
+  assert.strictEqual(english(asked[0]), 'Dismiss all 78 suggestions? They will not be suggested again with the same spelling.');
+  ctx.window.confirm = () => true;
+  responses['/glossary/suggestions/dismiss'] = { dismissed: 78 };
+  await ctx.dismissAllSuggestions();
+  assert.deepStrictEqual(JSON.parse(dismissed().pop()[2]), { all: true });
+  assert.strictEqual(english(ctx.toasts[ctx.toasts.length - 1]), '✅ 78 suggestions dismissed.');
+  el('glossary-suggestions-count').textContent = '0';
+  const before = dismissed().length;
+  await ctx.dismissAllSuggestions();
+  assert.strictEqual(dismissed().length, before, 'none shown: nothing to ask');
+  for (const s of ['✕ Απόρριψη όλων', 'Καμία δεν μπαίνει στο Γλωσσάρι ούτε προτείνεται ξανά με την ίδια γραφή']) english(s);
 
   // the reading position and the books before, in Book Insights
   responses['/jobs/job-2/reading-position'] = { position: { percentage: 0.42, device: 'Kobo' }, until: 120, unit: 'page' };

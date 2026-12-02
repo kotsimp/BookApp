@@ -3256,14 +3256,13 @@ async def translate_and_polish_direct_with_gemini(
 
     final_text = collapse_empty_duplicate_markers("\n\n".join(dedup_results))
     final_text = sanitize_ai_output(final_text, source_text=full_original)
-    if _languages.glossary_pair(source_lang, target_lang):  # the Glossary is English <-> Greek
-        final_text = apply_glossary(final_text, target_lang, style=style, translated=True)
-    if _languages.involves_new(source_lang, target_lang) and not api_key.startswith(("AQ.Test", "AIzaTest")) \
-            and find_copied_lines(final_text, full_original):
-        # a heading or a caption of a few words left in the original language: translated again (English <-> Greek
-        # keeps its own checks)
+    if not api_key.startswith(("AQ.Test", "AIzaTest")) and find_copied_lines(final_text, full_original):
+        # a heading or a caption of a few words left in the original language, in any direction: translated again,
+        # before the Glossary and the typography, which then apply to it too
         update_job(job_id, current_step="Translating lines left in the original language...", progress=94)
         final_text, _kept = await repair_copied_lines(final_text, full_original, api_key, source_lang, target_lang)
+    if _languages.glossary_pair(source_lang, target_lang):  # the Glossary is English <-> Greek
+        final_text = apply_glossary(final_text, target_lang, style=style, translated=True)
     if target_lang.lower() in ("greek", "el"):
         from backend.typography import format_greek_typography
         final_text = format_greek_typography(final_text)
@@ -3351,9 +3350,9 @@ async def repair_mixed_script_words(
 
 
 # ---------------------------------------------------------------------------
-# Short lines left in the original language (a heading, a caption, a copyright line): translations from or into
-# French, German, Spanish, Italian, Portuguese, Russian. The batch checks catch whole passages (25 words and more);
-# a line of a few words slips through them (live finding: a German copyright heading left in English).
+# Short lines left in the original language (a heading, a caption, a copyright line), in every direction (English
+# <-> Greek too). The batch checks catch whole passages (25 words and more); a line of a few words slips through them
+# (live finding: a German copyright heading left in English).
 # ---------------------------------------------------------------------------
 
 _LINE_WORD_RE = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)*")
@@ -3438,8 +3437,8 @@ def find_copied_lines(translated: str, original: str) -> list[str]:
 _REPAIR_LINES_PROMPT = (
     "You are a literary translator. Each numbered line below was left in {source} in a {target} translation of a "
     "book. Translate each line into {target}, in the book's tone. A line that must stay as it is (a name, the title of "
-    "a work, code, an address, a reference) is written unchanged. Answer ONLY with lines of the form 'N. text', one "
-    "for each number, without comments."
+    "a work, code, an address, a reference, a motto or a quotation in a language other than {source}) is written "
+    "unchanged. Answer ONLY with lines of the form 'N. text', one for each number, without comments."
 )
 
 

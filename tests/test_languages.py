@@ -816,9 +816,9 @@ HEADING = "Copyright and Terms of Use for This Edition"
 HEADING_FR = "Droits d'auteur et conditions d'utilisation de cette édition"
 
 
-def direct_with_heading(call, source="english", target="french"):
+def direct_with_heading(call, source="english", target="french", heading=HEADING):
     """A page-based AI translation of two pages, the first opening with a heading; returns the text."""
-    pages = [{"page": 1, "text": HEADING + "\n\n" + english(1, 3), "total": 2},
+    pages = [{"page": 1, "text": heading + "\n\n" + english(1, 3), "total": 2},
              {"page": 2, "text": english(2, 3), "total": 2}]
     with tempfile.TemporaryDirectory() as td:
         out = Path(td) / "book.txt"
@@ -876,15 +876,49 @@ class TestCopiedLines(Base):
             return to_french(body(content))
         self.assertIn(HEADING, direct_with_heading(call))
 
-    def test_english_and_greek_as_before(self):
+    def test_english_to_greek_too(self):
+        """Asked for after the new languages: English -> Greek gets the repair as well, before the Greek typography,
+        which then applies to the repaired line too (straight quotation marks become «»)."""
         asked = []
 
         async def call(content, _key, system, *_a, **_k):
             asked.append(system)
+            if "was left in English" in system:
+                self.assertIn("Greek translation", system)
+                return '1. Πνευματικά "δικαιώματα" και όροι χρήσης αυτής της έκδοσης'
             return LINE.sub(r"Το πρωί \1 ο καπετάνιος μέτρησε τις βάρκες στο ήσυχο λιμάνι πριν από το πρωινό.",
                             body(content))
-        direct_with_heading(call, "english", "greek")
-        self.assertFalse(any("was left in" in s for s in asked), "no request English -> Greek did not make before")
+        text = direct_with_heading(call, "english", "greek")
+        self.assertEqual(sum(1 for s in asked if "was left in English" in s), 1, "one small request")
+        self.assertNotIn(HEADING, text)
+        self.assertIn("Πνευματικά «δικαιώματα» και όροι χρήσης αυτής της έκδοσης", text, "with the Greek typography")
+
+    def test_greek_to_english_too(self):
+        heading_el = "Πνευματικά δικαιώματα και όροι χρήσης αυτής της έκδοσης"
+        asked = []
+
+        async def call(content, _key, system, *_a, **_k):
+            asked.append(system)
+            if "was left in Greek" in system:
+                return f"1. {HEADING}"
+            return body(content)  # the English body stands for the translation; the Greek heading stays
+        text = direct_with_heading(call, "greek", "english", heading=heading_el)
+        self.assertEqual(sum(1 for s in asked if "was left in Greek" in s), 1, "one small request")
+        self.assertNotIn(heading_el, text)
+        self.assertIn(HEADING, text)
+
+    def test_english_and_greek_kept_lines_stay(self):
+        """A line the AI keeps on purpose (a title, a reference) stays, English -> Greek too; no further request."""
+        asked = []
+
+        async def call(content, _key, system, *_a, **_k):
+            asked.append(system)
+            if "was left in English" in system:
+                return f"1. {HEADING}"
+            return LINE.sub(r"Το πρωί \1 ο καπετάνιος μέτρησε τις βάρκες στο ήσυχο λιμάνι πριν από το πρωινό.",
+                            body(content))
+        self.assertIn(HEADING, direct_with_heading(call, "english", "greek"))
+        self.assertEqual(sum(1 for s in asked if "was left in" in s), 1)
 
     def test_in_place_documents_too(self):
         from backend.ai_segment_translator import translate_segments_with_gemini
@@ -902,6 +936,23 @@ class TestCopiedLines(Base):
                                                              fallback_translate=free))
         self.assertEqual(got[0], HEADING_FR)
         self.assertIn("récit", got[1])
+
+    def test_in_place_documents_english_to_greek(self):
+        from backend.ai_segment_translator import translate_segments_with_gemini
+        heading_el = "Πνευματικά δικαιώματα και όροι χρήσης αυτής της έκδοσης"
+
+        async def call(content, _key, system, *_a, **_k):
+            if "was left in English" in system:
+                return f"1. {heading_el}"
+            return f"⟦1⟧ {HEADING}\n\n⟦2⟧ {SAMPLES['greek']}"
+
+        async def free(_t):
+            raise AssertionError("the free engine is not needed")
+        with mock.patch.object(ai_polisher, "_call_gemini_api", call), \
+                mock.patch("backend.glossary.load_glossary", return_value={}):
+            got = asyncio.run(translate_segments_with_gemini([HEADING, SAMPLES["english"]], "english", "greek", KEY,
+                                                             fallback_translate=free))
+        self.assertEqual(got, [heading_el, SAMPLES["greek"]])
 
 
 class TestTypography(Base):
