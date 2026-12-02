@@ -107,7 +107,21 @@ def _hidden_job(job_id: str) -> bool:
     return owner is not None and not can_view_owner(owner)
 
 
+def _hidden_task(job_id: str) -> bool:
+    """A task of another user's job, or of another user's series (📚 a whole series: 'series-<id>')."""
+    from backend.api.series_insights import TASK_PREFIX, hidden_task
+    return hidden_task(job_id) if job_id.startswith(TASK_PREFIX) else _hidden_job(job_id)
+
+
+def _task_output_dir(job_id: str) -> Path:
+    from backend.api.series_insights import task_dir
+    return task_dir(job_id)
+
+
 def _insights_public_record(job_id: str, rec: dict) -> dict:
+    from backend.api.series_insights import TASK_PREFIX, public_record
+    if job_id.startswith(TASK_PREFIX):  # a whole series' result: its files are the series'
+        return public_record(job_id[len(TASK_PREFIX):], rec)
     pub = {k: v for k, v in rec.items() if k not in ("source_hash", "text_hash", "audio_text_hash")}
     if rec.get("audio_file"):
         pub["audio_url"] = f"/api/insights/{job_id}/files/{rec['audio_file']}"
@@ -121,12 +135,12 @@ async def insights_task_status(task_id: str):
     if not re.fullmatch(r"[0-9a-f]{32}", task_id or ""):
         raise HTTPException(400, "Invalid task id.")
     task = get_task(task_id)
-    if task and _hidden_job(task.job_id):   # another user's task (user accounts mode)
+    if task and _hidden_task(task.job_id):   # another user's task (user accounts mode)
         raise HTTPException(404, "Η εργασία δεν βρέθηκε.")
     if not task:
         from backend.book_insights import recover_task
-        recovered = recover_task(task_id, _job_output_dir)
-        if recovered and _hidden_job(recovered.get("job_id", "")):
+        recovered = recover_task(task_id, _task_output_dir)
+        if recovered and _hidden_task(recovered.get("job_id", "")):
             recovered = None
         if recovered:
             if recovered.get("result"):

@@ -9,8 +9,8 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <link rel="stylesheet" href="style.css?v=2.38.0" />
-  <script src="i18n.js?v=1.33.0"></script>
+  <link rel="stylesheet" href="style.css?v=2.39.0" />
+  <script src="i18n.js?v=1.34.0"></script>
   <script src="theme.js?v=1.0.0"></script>
   <!-- App icon: SVG for Chrome/Firefox/Edge, PNG/ICO for Safari, apple-touch-icon for the iPhone/iPad home screen -->
   <link rel="icon" href="favicon.ico" sizes="48x48" />
@@ -1047,6 +1047,14 @@
       <button type="button" class="btn btn-secondary" id="ins-use-current-btn" onclick="useCurrentDocumentForInsights()" style="display:none; margin-top:12px; width:100%">
         📎 Χρήση του εγγράφου που ήδη ανεβάσατε
       </button>
+      <!-- 📚 a whole series instead of one book (insights_series.js): shown when the user has a series with books -->
+      <div class="ins-series-pick" id="ins-series-pick" style="display:none">
+        <label class="form-label" for="ins-series-select">📚 Ή μια ολόκληρη σειρά</label>
+        <select class="form-select" id="ins-series-select" onchange="chooseInsightsSeries(this.value)">
+          <option value="">Διαλέξτε σειρά…</option>
+        </select>
+        <span class="sample-hint">Ερωτήσεις, περιλήψεις, πρόσωπα και χρονολόγιο από όλα τα βιβλία της σειράς μαζί. Οι σειρές φτιάχνονται στο 📚 Σειρές.</span>
+      </div>
       <div class="selected-file" id="ins-selected-file">
         <span class="file-icon-large" id="ins-file-icon">📄</span>
         <div class="file-info">
@@ -1074,6 +1082,42 @@
         <div class="ins-glance-bars" id="ins-glance-bars" role="list"></div>
       </details>
       <p class="sample-hint">Μετρημένα από το κείμενο, χωρίς αίτημα Gemini. Η δυσκολία είναι μια χοντρική ένδειξη από το μήκος των προτάσεων και των λέξεων.</p>
+    </div>
+
+    <!-- 📚 A whole series (both modes; shown instead of the book's cards): backend/series_insights.py -->
+    <div class="card animate-in ins-series-only" id="ins-series-card">
+      <div class="card-title">
+        <span class="card-title-icon">📚</span>
+        Ολόκληρη η σειρά
+      </div>
+      <div id="ins-series-list" class="ins-series-books"></div>
+      <div class="ins-more-lang mode-advanced-only">
+        <label class="form-label" for="ins-series-lang">Γλώσσα κειμένου</label>
+        <select class="form-select" id="ins-series-lang">
+          <option value="auto">Η γλώσσα της σειράς</option>
+          <option value="greek">Ελληνικά</option>
+          <option value="english">English</option>
+        </select>
+      </div>
+      <div class="ins-more-grid">
+        <button type="button" class="btn btn-secondary ins-more-btn" id="ins-series-series_summary" onclick="runSeriesInsight('series_summary')" disabled>📝 Περίληψη της σειράς<small>Όλη η σειρά σε λίγες παραγράφους</small></button>
+        <button type="button" class="btn btn-secondary ins-more-btn" id="ins-series-series_synopsis" onclick="runSeriesInsight('series_synopsis')" disabled>📚 Βιβλίο προς βιβλίο<small>Κάθε βιβλίο και η σειρά συνολικά</small></button>
+        <button type="button" class="btn btn-secondary ins-more-btn" id="ins-series-series_characters" onclick="runSeriesInsight('series_characters')" disabled>👥 Πρόσωπα &amp; όροι<small>Ποιος είναι ποιος σε όλη τη σειρά</small></button>
+        <button type="button" class="btn btn-secondary ins-more-btn" id="ins-series-series_timeline" onclick="runSeriesInsight('series_timeline')" disabled>🕰️ Χρονολόγιο<small>Τα γεγονότα κάθε βιβλίου με τη σειρά</small></button>
+        <button type="button" class="btn btn-secondary ins-more-btn" id="ins-series-series_relations" onclick="runSeriesInsight('series_relations')" disabled>🕸️ Χάρτης σχέσεων<small>Όλα τα πρόσωπα της σειράς</small></button>
+      </div>
+      <div class="ins-recap-row">
+        <span class="ins-recap-title">🧭 Η σειρά ως τώρα, έως</span>
+        <label class="sample-field"><span>βιβλίο</span>
+          <select class="form-select ins-chapter-select" id="ins-series-until-book" aria-label="Έως ποιο βιβλίο της σειράς" onchange="updateSeriesUntil('ins-series-until-book', 'ins-series-until', 'ins-series-until-unit')"></select>
+        </label>
+        <label class="sample-field"><span id="ins-series-until-unit">σελίδα</span>
+          <input type="number" id="ins-series-until" class="sample-input" min="1" value="" placeholder="όλο" inputmode="numeric" aria-label="Έως ποια σελίδα του βιβλίου (κενό: ως το τέλος του)" />
+        </label>
+        <button type="button" class="btn-sm btn-outline" id="ins-series-series_so_far" onclick="runSeriesInsight('series_so_far')" disabled>🧭 Ανακεφαλαίωση</button>
+        <span class="sample-hint">Τα προηγούμενα βιβλία και αυτό ως τη σελίδα του· χωρίς σελίδα, ως το τέλος του. Τίποτα από τη συνέχεια.</span>
+      </div>
+      <p class="sample-hint">Ό,τι χρειάζεται από κάθε βιβλίο (σύνοψη, πρόσωπα, χρονολόγιο, χάρτης) φτιάχνεται πρώτα στο ίδιο το βιβλίο αν λείπει, και μένει εκεί· ό,τι υπάρχει ήδη δεν ζητείται ξανά. Την πρώτη φορά, μια μεγάλη σειρά θέλει πολλά αιτήματα Gemini.</p>
     </div>
 
     <!-- Basic Mode -->
@@ -1192,10 +1236,11 @@
         <span class="sample-hint" id="ins-recap-position-note"></span>
       </div>
       <div class="ins-series" id="ins-series" style="display:none">
-        <span class="ins-recap-title">📚 Πριν από αυτό το βιβλίο</span>
+        <span class="ins-recap-title" id="ins-series-title">📚 Πριν από αυτό το βιβλίο</span>
         <span class="sample-hint" id="ins-series-name"></span>
+        <button type="button" class="btn-sm btn-outline" id="ins-series-whole" onclick="loadSeriesIntoInsights(this.dataset.seriesId)" title="Ερωτήσεις, περιλήψεις, πρόσωπα και χρονολόγιο από όλα τα βιβλία της σειράς μαζί">📚 Όλη η σειρά μαζί</button>
         <div id="ins-series-books" class="ins-series-books"></div>
-        <div class="ins-series-recap">
+        <div class="ins-series-recap" id="ins-series-recap-row">
           <button type="button" class="btn-sm btn-outline" id="ins-more-series_recap" onclick="runExtraInsight('series_recap')" disabled>📚 Τα προηγούμενα της σειράς</button>
           <span class="sample-hint">Μια ανακεφαλαίωση των προηγούμενων βιβλίων, ως το τέλος τους. Ένα βιβλίο χωρίς περίληψη παίρνει πρώτα σύνοψη.</span>
         </div>
@@ -1212,7 +1257,7 @@
     <div class="card animate-in" id="ins-ask-card">
       <div class="card-title">
         <span class="card-title-icon">💬</span>
-        <label for="ins-ask-input">Ρωτήστε το βιβλίο</label>
+        <label for="ins-ask-input" id="ins-ask-title">Ρωτήστε το βιβλίο</label>
       </div>
       <div class="ins-ask">
         <div class="ins-ask-row">
@@ -1223,10 +1268,14 @@
           <span>↪ Συνέχεια της ερώτησης:</span> «<span id="ins-followup-text" translate="no"></span>»
           <button type="button" class="btn-sm btn-outline" onclick="clearInsightFollowUp()" title="Χωρίς συνέχεια" aria-label="Χωρίς συνέχεια">✕</button>
         </div>
-        <p class="sample-hint">Η απάντηση βγαίνει μόνο από το βιβλίο, με τις σελίδες όπου στηρίζεται· πατήστε μια σελίδα για να την ανοίξετε. Με ↪ σε μια απάντηση ρωτάτε τη συνέχειά της. Κάθε ερώτηση είναι ένα μεγάλο αίτημα Gemini.</p>
+        <p class="sample-hint ins-book-only">Η απάντηση βγαίνει μόνο από το βιβλίο, με τις σελίδες όπου στηρίζεται· πατήστε μια σελίδα για να την ανοίξετε. Με ↪ σε μια απάντηση ρωτάτε τη συνέχειά της. Κάθε ερώτηση είναι ένα μεγάλο αίτημα Gemini.</p>
+        <p class="sample-hint ins-series-only">Η απάντηση βγαίνει μόνο από τα βιβλία της σειράς, με το βιβλίο και τις σελίδες όπου στηρίζεται· πατήστε μια σελίδα για να ανοίξει εκείνο το βιβλίο εκεί. Με ↪ σε μια απάντηση ρωτάτε τη συνέχειά της. Κάθε ερώτηση είναι ένα μεγάλο αίτημα Gemini.</p>
         <div class="paid-engine-note" data-paid-note="ask" style="display:none" aria-live="polite"></div>
         <div class="ins-ask-limit">
           <label class="result-extras-toggle"><input type="checkbox" id="ins-ask-limit" onchange="updateAskLimit()" /> <span>🛡️ Χωρίς spoilers: μόνο από όσα έχω διαβάσει, ως</span></label>
+          <label class="sample-field ins-series-only"><span>βιβλίο</span>
+            <select class="form-select ins-chapter-select" id="ins-ask-book" aria-label="Ως ποιο βιβλίο της σειράς έχετε διαβάσει" onchange="updateSeriesUntil('ins-ask-book', 'ins-ask-until', 'ins-ask-unit')" disabled></select>
+          </label>
           <label class="sample-field"><span id="ins-ask-unit">σελίδα</span>
             <input type="number" id="ins-ask-until" class="sample-input" min="1" value="1" inputmode="numeric" disabled aria-label="Ως ποια σελίδα έχετε διαβάσει" />
           </label>
@@ -1918,6 +1967,7 @@
           <li><strong>🗂️ Λεξιλόγιο</strong>: οι δύσκολες λέξεις του βιβλίου με τη σημασία τους, την πρόταση όπου βρίσκονται και τη σελίδα. Αν το βιβλίο έχει μετάφραση, η σημασία είναι η λέξη που χρησιμοποίησε η μετάφραση. Με <strong>⬇️ Anki (CSV)</strong> γίνονται κάρτες για το Anki.</li>
           <li><strong>👥 Πρόσωπα ως εκεί</strong> και <strong>🕸️ Σχέσεις ως εκεί</strong> (δίπλα στην «Ιστορία ως τώρα»): μόνο από όσα έχετε διαβάσει ως τη σελίδα που γράψατε, χωρίς spoilers.</li>
           <li><strong>📚 Τα προηγούμενα της σειράς</strong>: σε ένα βιβλίο σειράς, μια ανακεφαλαίωση των προηγούμενων βιβλίων ως το τέλος τους.</li>
+          <li><strong>📚 Ολόκληρη η σειρά</strong>: αντί για ένα βιβλίο, διαλέξτε στο <strong>📚 Ή μια ολόκληρη σειρά</strong> μία από τις σειρές σας (ή πατήστε <strong>📚 Όλη η σειρά μαζί</strong> σε ένα βιβλίο σειράς). Δίνει περίληψη της σειράς, σύνοψη βιβλίο προς βιβλίο, πρόσωπα &amp; όρους όλης της σειράς (με τα βιβλία όπου εμφανίζεται ο καθένας), το χρονολόγιο κάθε βιβλίου, έναν χάρτη σχέσεων και <strong>🧭 Η σειρά ως τώρα</strong> ως ένα βιβλίο και μια σελίδα του. Στο <strong>💬 Ρωτήστε τη σειρά</strong> η απάντηση βγαίνει από όλα τα βιβλία, π.χ. <em>(Βιβλίο 2, σ. 45)</em>, και με <strong>🛡️ Χωρίς spoilers</strong> μόνο ως το βιβλίο (και τη σελίδα) που διαβάζετε. Ό,τι χρειάζεται από κάθε βιβλίο φτιάχνεται πρώτα στο ίδιο το βιβλίο, αν λείπει, και μένει εκεί.</li>
           <li><strong>💬 Ρωτήστε το βιβλίο</strong>: απαντήσεις μόνο από το κείμενο, με τις σελίδες όπου στηρίζονται. Με <strong>🛡️ Χωρίς spoilers</strong> η απάντηση βγαίνει μόνο ως τη σελίδα που έχετε διαβάσει.</li>
           <li>Με <strong>↪</strong> σε μια απάντηση ρωτάτε τη συνέχειά της («Και μετά τι έκανε;»): το AI διαβάζει πρώτα εκείνη την ερώτηση και την απάντησή της. Κάθε σελίδα σε ένα αποτέλεσμα ή μια απάντηση, π.χ. <em>(σ. 42)</em>, ανοίγει το βιβλίο στον αναγνώστη σε εκείνη τη σελίδα.</li>
         </ul>
@@ -1937,7 +1987,7 @@
           <li>Τα κόμικ: τα μπαλόνια που είναι μέρος της εικόνας τα διαβάζει το Gemini Vision· με κλειδί επιμελείται και τους διαλόγους.</li>
           <li>Το σκαναρισμένο PDF: το Gemini Vision διαβάζει κάθε σελίδα μία φορά (ένα αίτημα ανά σελίδα).</li>
           <li>Σελίδες PDF με κείμενο σε γραμματοσειρά που δεν διαβάζεται (π.χ. ένα λογότυπο): όταν η εργασία χρησιμοποιεί AI, το Gemini Vision τις διαβάζει από την εικόνα τους μία φορά (ένα ελαφρύ αίτημα ανά σελίδα).</li>
-          <li>Όλα τα <strong>💡 Book Insights</strong>: περιλήψεις και σύνοψη, πρόσωπα, κεφάλαια, η ιστορία ως τώρα, οπισθόφυλλο, αποσπάσματα, οδηγός μελέτης, χρονολόγιο, χάρτης σχέσεων, λεξιλόγιο, τα προηγούμενα της σειράς, και κάθε ερώτηση στο <strong>💬 Ρωτήστε το βιβλίο</strong>.</li>
+          <li>Όλα τα <strong>💡 Book Insights</strong>: περιλήψεις και σύνοψη, πρόσωπα, κεφάλαια, η ιστορία ως τώρα, οπισθόφυλλο, αποσπάσματα, οδηγός μελέτης, χρονολόγιο, χάρτης σχέσεων, λεξιλόγιο, τα προηγούμενα της σειράς, όσα δίνει μια ολόκληρη σειρά (ό,τι λείπει από τα βιβλία της φτιάχνεται πρώτα σε εκείνα), και κάθε ερώτηση στο <strong>💬 Ρωτήστε το βιβλίο</strong> ή <strong>💬 Ρωτήστε τη σειρά</strong>.</li>
           <li>Η δωρεάν μετάφραση μόνο όταν η Google αρνείται και έχετε κλειδί: τότε μεταφράζει το Gemini, και η εργασία το λέει.</li>
         </ul>
         <p><strong>Χωρίς Gemini (δωρεάν):</strong></p>
@@ -2140,6 +2190,7 @@
           <li><strong>🗂️ Vocabulary</strong>: the book's hard words with their meaning, the sentence each comes in and its page. When the book has a translation, the meaning is the word the translation used. <strong>⬇️ Anki (CSV)</strong> turns them into Anki cards.</li>
           <li><strong>👥 Characters up to there</strong> and <strong>🕸️ Relations up to there</strong> (next to «The story so far»): only from what you have read up to the page you wrote, without spoilers.</li>
           <li><strong>📚 Previously in the series</strong>: for a book in a series, a recap of the earlier books, endings included.</li>
+          <li><strong>📚 The whole series</strong>: instead of one book, choose one of your series under <strong>📚 Or a whole series</strong> (or press <strong>📚 The whole series together</strong> in a book of a series). It gives a summary of the series, a synopsis book by book, the characters &amp; terms of the whole series (with the books each one is in), every book's timeline, one relationship map and <strong>🧭 The series so far</strong> up to a book and a page of it. <strong>💬 Ask the series</strong> answers from all the books, e.g. <em>(Book 2, p. 45)</em>, and with <strong>🛡️ No spoilers</strong> only up to the book (and page) you are reading. What the series needs of each book is made in that book first when it is missing, and stays there.</li>
           <li><strong>💬 Ask the book</strong>: answers from the text only, with the pages they rest on. With <strong>🛡️ No spoilers</strong> the answer comes only from the pages up to where you have read.</li>
           <li>With <strong>↪</strong> on an answer you ask a follow-up to it ("And what did he do then?"): the AI reads that question and its answer first. Every page in a result or an answer, e.g. <em>(p. 42)</em>, opens the book in the reader at that page.</li>
         </ul>
@@ -2159,7 +2210,7 @@
           <li>Comics: balloons that are part of the picture are read by Gemini Vision; with a key it also polishes the dialogue.</li>
           <li>A scanned PDF: Gemini Vision reads each page once (one request per page).</li>
           <li>PDF pages with text in a font that cannot be read (a logo, say): when the work uses AI, Gemini Vision reads them from their picture once (one light request per page).</li>
-          <li>Every <strong>💡 Book Insights</strong> result: summaries and synopsis, characters, chapters, the story so far, blurb, quotes, study guide, timeline, relationship map, vocabulary, previously in the series, and every question in <strong>💬 Ask the book</strong>.</li>
+          <li>Every <strong>💡 Book Insights</strong> result: summaries and synopsis, characters, chapters, the story so far, blurb, quotes, study guide, timeline, relationship map, vocabulary, previously in the series, what a whole series gives (whatever its books lack is made in them first), and every question in <strong>💬 Ask the book</strong> or <strong>💬 Ask the series</strong>.</li>
           <li>The free translation only when Google refuses and you have a key: Gemini translates instead, and the job says so.</li>
         </ul>
         <p><strong>Without Gemini (free):</strong></p>
@@ -2377,8 +2428,9 @@
 
 <script src="app.js?v=2.39.0"></script>
 <script src="languages.js?v=1.3.0"></script>
-<script src="insights.js?v=2.21.0"></script>
-<script src="library.js?v=1.2.0"></script>
+<script src="insights.js?v=2.22.0"></script>
+<script src="library.js?v=1.3.0"></script>
+<script src="insights_series.js?v=1.0.0"></script>
 <script src="pairing.js?v=2.9.1"></script>
 <script src="auth.js?v=1.1.3"></script>
 <script src="ai_engine.js?v=1.2.0"></script>

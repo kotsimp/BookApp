@@ -40,6 +40,11 @@ _EXACT: Dict[Tuple[str, str], str] = {
     ("POST", "/api/insights/glossary"): "ai",
     ("POST", "/api/insights/export"): "ai",
     ("POST", "/api/insights/audio"): "ai",
+    ("POST", "/api/insights/series/generate"): "ai",  # a whole series (📚 Series in Book Insights)
+    ("POST", "/api/insights/series/ask"): "ai",
+    ("POST", "/api/insights/series/glossary"): "ai",
+    ("POST", "/api/insights/series/export"): "ai",
+    ("POST", "/api/insights/series/audio"): "ai",
     ("POST", "/api/detect-genre"): "ai",
     ("POST", "/api/ai/check-key"): "ai",
     ("POST", "/api/ai/cost-test"): "ai",

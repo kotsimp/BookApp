@@ -12,7 +12,9 @@ const insState = {
   busy: false,
   record: null,     // last displayed insight record
   pollTimer: null,
-  followUp: null,   // ↪ {question, until}: the next question follows this earlier one
+  followUp: null,   // ↪ {question, until, until_book}: the next question follows this earlier one
+  seriesId: null,   // 📚 a whole series instead of one book (insights_series.js): its id...
+  series: null,     // ... and what GET /insights/series/<id> says of it (its books, language, key)
 };
 
 const INS_LANG_LABELS = { greek: 'Ελληνικά', english: 'English', other: 'Γλώσσα εγγράφου' };
@@ -105,6 +107,10 @@ function setInsightsProgress(pct, step) {
 }
 
 function updateInsightsButtons() {
+  if (insState.seriesId && typeof updateSeriesButtons === 'function') {  // 📚 a whole series: its own buttons
+    updateSeriesButtons();
+    return;
+  }
   const a = insState.analysis;
   const ready = Boolean(insState.jobId && a && a.has_api_key);
   const canSummary = ready && a.can_summary;
@@ -138,12 +144,32 @@ function refreshInsightsPanel() {
   const btn = document.getElementById('ins-use-current-btn');
   if (!btn) return;
   const other = state.tr.jobId ? 'tr' : (state.ab.jobId ? 'ab' : null);
-  const show = Boolean(other && !insState.jobId);
+  const show = Boolean(other && !insState.jobId && !insState.seriesId);
   btn.style.display = show ? '' : 'none';
   if (show) {
     const name = state[other].file?.name || '';
     btn.textContent = name ? `📎 Χρήση του «${name}»` : '📎 Χρήση του εγγράφου που ήδη ανεβάσατε';
   }
+  if (typeof refreshInsightsSeriesChoice === 'function') refreshInsightsSeriesChoice();  // 📚 the user's series
+}
+
+// 📚 A whole series (insights_series.js) gives way to a book: its questions, choices and glance go with it
+function _insLeaveSeries() {
+  if (!insState.seriesId) return;
+  insState.seriesId = null;
+  insState.series = null;
+  insState.record = null;
+  const tab = document.getElementById('tab-insights');
+  if (tab && tab.classList) tab.classList.remove('ins-series-mode');
+  const select = document.getElementById('ins-series-select');
+  if (select) select.value = '';
+  const title = document.getElementById('ins-ask-title');
+  if (title) title.textContent = 'Ρωτήστε το βιβλίο';
+  const card = document.getElementById('ins-result-card');
+  if (card) card.style.display = 'none';
+  renderInsightsStats(null);
+  renderInsightQuestions([]);
+  clearInsightFollowUp();
 }
 
 function _insShowDocument(name, metaText) {
@@ -162,6 +188,7 @@ function removeInsightsDocument() {
     toast('Περιμένετε να ολοκληρωθεί η τρέχουσα δημιουργία.', 'info');
     return;
   }
+  _insLeaveSeries();
   insState.jobId = null;
   insState.fileName = '';
   insState.analysis = null;
@@ -206,6 +233,7 @@ async function uploadInsightsDocument(file) {
     showInsightsError(`Ο τύπος αρχείου «${ext || 'χωρίς επέκταση'}» δεν υποστηρίζεται για Book Insights. Χρησιμοποιήστε PDF, DOCX ή EPUB.`);
     return;
   }
+  _insLeaveSeries();
   showInsightsError('');
   _insShowDocument(file.name, 'Μεταφόρτωση…');
   const formData = new FormData();
@@ -232,6 +260,7 @@ async function uploadInsightsDocument(file) {
 async function useCurrentDocumentForInsights() {
   const other = state.tr.jobId ? 'tr' : (state.ab.jobId ? 'ab' : null);
   if (!other) return;
+  _insLeaveSeries();
   insState.jobId = state[other].jobId;
   insState.fileName = state[other].file?.name || '';
   _insShowDocument(insState.fileName, 'Ανάλυση…');
@@ -246,6 +275,7 @@ async function loadHistoryJobIntoInsights(jobId, fileName) {
     toast('Περιμένετε να ολοκληρωθεί η τρέχουσα δημιουργία.', 'info');
     return false;
   }
+  _insLeaveSeries();
   insState.jobId = jobId;
   insState.fileName = fileName || '';
   insState.analysis = null;
@@ -407,6 +437,8 @@ function renderInsightMarkdown(md) {
 const INS_PAGE_REF_RE = /\((σ\.|p\.|κεφ\.|ch\.)\s*(\d+(?:\s*(?:,|–|-|και|and)\s*\d+)*)\)/g;
 
 function linkInsightPages(html) {
+  // 📚 a whole series: "(Βιβλίο 2, σ. 45)" opens that book at that page (insights_series.js)
+  if (insState.seriesId && typeof linkSeriesPages === 'function') return linkSeriesPages(html);
   if (!insState.jobId) return html;
   return (html || '').replace(INS_PAGE_REF_RE, (_all, unit, numbers) => `(${unit} ${numbers.replace(/\d+/g, (n) => (
     `<a href="#" class="ins-page-link" onclick="return openInsightPage(${Number(n)})" title="Άνοιγμα στον αναγνώστη">${n}</a>`
@@ -484,7 +516,8 @@ function renderInsightResult(rec) {
   if (csvBtn) csvBtn.style.display = rec.insight_type === 'vocabulary' ? '' : 'none';
   const glossaryBtn = document.getElementById('ins-glossary-btn');
   if (glossaryBtn) {
-    const named = rec.insight_type === 'characters' && rec.language === 'greek' && rec.source_language !== 'greek'
+    const named = ['characters', 'series_characters'].includes(rec.insight_type) && rec.language === 'greek'
+      && rec.source_language !== 'greek'
       && rec.data && ((rec.data.people || []).length || (rec.data.terms || []).length);
     glossaryBtn.style.display = named ? '' : 'none';
   }
@@ -504,13 +537,19 @@ async function copyInsightText() {
 
 async function exportInsight(fmt) {
   const rec = insState.record;
-  if (!rec || !insState.jobId) return;
+  if (!rec || !(insState.jobId || rec.series_id)) return;
   try {
-    const res = await fetch(`${API}/insights/export`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ job_id: insState.jobId, insight_type: rec.insight_type, language: rec.language, format: fmt }),
-    });
+    const res = rec.series_id  // 📚 a whole series' result
+      ? await fetch(`${API}/insights/series/export`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ series_id: rec.series_id, insight_type: rec.insight_type, language: rec.language, format: fmt }),
+      })
+      : await fetch(`${API}/insights/export`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ job_id: insState.jobId, insight_type: rec.insight_type, language: rec.language, format: fmt }),
+      });
     if (!res.ok) throw new Error(await parseApiError(res, 'Η εξαγωγή αρχείου απέτυχε'));
     const data = await res.json();
     saveFile(`${_insApiOrigin()}${data.url}`, data.file_name || 'insight');  // the iPhone app keeps its page
@@ -531,7 +570,7 @@ function _insShowAudio(url) {
 
 async function generateInsightAudio() {
   const rec = insState.record;
-  if (!rec || !insState.jobId) return;
+  if (!rec || !(insState.jobId || rec.series_id)) return;
   if (insState.busy) {
     toast('Μια δημιουργία εκτελείται ήδη — περιμένετε να ολοκληρωθεί.', 'info');
     return;
@@ -540,11 +579,17 @@ async function generateInsightAudio() {
   setInsightsBusy(true);
   setInsightsProgress(2, 'Προετοιμασία εκφώνησης…');
   try {
-    const res = await fetch(`${API}/insights/audio`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ job_id: insState.jobId, insight_type: rec.insight_type, language: rec.language }),
-    });
+    const res = rec.series_id  // 📚 a whole series' result
+      ? await fetch(`${API}/insights/series/audio`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ series_id: rec.series_id, insight_type: rec.insight_type, language: rec.language }),
+      })
+      : await fetch(`${API}/insights/audio`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ job_id: insState.jobId, insight_type: rec.insight_type, language: rec.language }),
+      });
     if (!res.ok) throw new Error(await parseApiError(res, 'Η δημιουργία ήχου δεν ξεκίνησε'));
     const started = await res.json();
     const task = await _insPollTask(started.task_id);
@@ -704,9 +749,14 @@ function renderInsightQuestions(list) {
   if (!box) return;
   insState.questions = Array.isArray(list) ? list : [];
   // the question and the answer are the book's words (translate="no"); the buttons follow the interface language
-  const limit = (r) => (Number(r.until) > 0
-    ? `<span class="ins-answer-limit">${r.unit === 'chapter' ? `🛡️ ως το κεφάλαιο ${Number(r.until)}` : `🛡️ ως τη σελίδα ${Number(r.until)}`}</span>`
-    : '');
+  const pageLimit = (r) => (r.unit === 'chapter' ? `🛡️ ως το κεφάλαιο ${Number(r.until)}` : `🛡️ ως τη σελίδα ${Number(r.until)}`);
+  const limit = (r) => {
+    if (Number(r.until_book) > 0) {  // 📚 a question to a whole series: up to a book (and a page of it)
+      return `<span class="ins-answer-limit">${Number(r.until) > 0
+        ? `${pageLimit(r)} του βιβλίου ${Number(r.until_book)}` : `🛡️ ως το τέλος του βιβλίου ${Number(r.until_book)}`}</span>`;
+    }
+    return Number(r.until) > 0 ? `<span class="ins-answer-limit">${pageLimit(r)}</span>` : '';
+  };
   const followed = (r) => (r.follow_up_of
     ? `<div class="ins-followup-of">↪ <span>συνέχεια της ερώτησης</span> «<span translate="no">${escHtml(r.follow_up_of)}</span>»</div>`
     : '');
@@ -722,7 +772,8 @@ function renderInsightQuestions(list) {
   ));
   // a follow-up waiting for a question that is no longer there (deleted, another book) is dropped
   const f = insState.followUp;
-  if (f && !insState.questions.some((r) => r.question === f.question && (r.until ?? null) === f.until)) {
+  if (f && !insState.questions.some((r) => r.question === f.question && (r.until ?? null) === f.until
+    && (r.until_book ?? null) === (f.until_book ?? null))) {
     clearInsightFollowUp();
   }
   const all = insState.questions.length > 1
@@ -733,13 +784,16 @@ function renderInsightQuestions(list) {
 }
 
 async function _insDeleteQuestions(query) {
+  const seriesId = insState.seriesId;
   const jobId = insState.jobId;
-  if (!jobId) return;
+  if (!jobId && !seriesId) return;
   try {
-    const res = await fetch(`${API}/insights/${encodeURIComponent(jobId)}/questions?${query}`, { method: 'DELETE' });
+    const res = seriesId  // 📚 a whole series' questions
+      ? await fetch(`${API}/insights/series/${encodeURIComponent(seriesId)}/questions?${query}`, { method: 'DELETE' })
+      : await fetch(`${API}/insights/${encodeURIComponent(jobId)}/questions?${query}`, { method: 'DELETE' });
     if (!res.ok) throw new Error(await parseApiError(res, 'Η διαγραφή απέτυχε'));
     const data = await res.json();
-    if (insState.jobId === jobId) renderInsightQuestions(data.questions || []);
+    if (insState.jobId === jobId && insState.seriesId === seriesId) renderInsightQuestions(data.questions || []);
   } catch (err) {
     showInsightsError(_insFriendlyNetworkError(err));
   }
@@ -749,13 +803,15 @@ async function deleteInsightQuestion(index) {
   const rec = (insState.questions || [])[index];
   if (!rec || !rec.question) return;
   // only this answer: the same question asked up to another page (or of the whole book) stays
-  const which = Number(rec.until) > 0 ? `&until=${Number(rec.until)}` : '';
+  const book = Number(rec.until_book) > 0 ? `&until_book=${Number(rec.until_book)}` : '';
+  const which = book + (Number(rec.until) > 0 ? `&until=${Number(rec.until)}` : '');
   await _insDeleteQuestions(`question=${encodeURIComponent(rec.question)}${which}`);
 }
 
 async function deleteAllInsightQuestions() {
   if (!(insState.questions || []).length) return;
-  if (!window.confirm('Να διαγραφούν όλες οι ερωτήσεις και οι απαντήσεις αυτού του βιβλίου;')) return;
+  if (!window.confirm(insState.seriesId ? 'Να διαγραφούν όλες οι ερωτήσεις και οι απαντήσεις αυτής της σειράς;'
+    : 'Να διαγραφούν όλες οι ερωτήσεις και οι απαντήσεις αυτού του βιβλίου;')) return;
   await _insDeleteQuestions('all=true');
 }
 
@@ -771,7 +827,8 @@ async function loadInsightQuestions(jobId) {
 function followUpInsightQuestion(index) {
   const rec = (insState.questions || [])[index];
   if (!rec || !rec.question) return;
-  insState.followUp = { question: rec.question, until: Number(rec.until) > 0 ? Number(rec.until) : null };
+  insState.followUp = { question: rec.question, until: Number(rec.until) > 0 ? Number(rec.until) : null,
+    until_book: Number(rec.until_book) > 0 ? Number(rec.until_book) : null };
   const chip = document.getElementById('ins-followup');
   const text = document.getElementById('ins-followup-text');
   if (text) text.textContent = rec.question;
@@ -795,6 +852,10 @@ async function askBook() {
   }
   if (insState.busy) {
     toast('Μια δημιουργία εκτελείται ήδη — περιμένετε να ολοκληρωθεί.', 'info');
+    return;
+  }
+  if (insState.seriesId && typeof askSeries === 'function') {  // 📚 a whole series (insights_series.js)
+    await askSeries(question);
     return;
   }
   if (!insState.jobId) {
@@ -835,13 +896,20 @@ async function askBook() {
 
 async function addInsightNamesToGlossary() {
   const rec = insState.record;
-  if (!rec || !insState.jobId || rec.insight_type !== 'characters') return;
+  const series = rec && rec.insight_type === 'series_characters' && rec.series_id;  // 📚 a whole series' names
+  if (!rec || !(series || (insState.jobId && rec.insight_type === 'characters'))) return;
   try {
-    const res = await fetch(`${API}/insights/glossary`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ job_id: insState.jobId, language: rec.language }),
-    });
+    const res = series
+      ? await fetch(`${API}/insights/series/glossary`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ series_id: rec.series_id, language: rec.language }),
+      })
+      : await fetch(`${API}/insights/glossary`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ job_id: insState.jobId, language: rec.language }),
+      });
     if (!res.ok) throw new Error(await parseApiError(res, 'Η προσθήκη στο Γλωσσάρι απέτυχε'));
     const data = await res.json();
     toast(`➕ Προστέθηκαν ${data.added} όροι στο Γλωσσάρι.`, 'success');
@@ -869,8 +937,11 @@ function setupAskLimit(a) {
 }
 
 function updateAskLimit() {
-  const input = document.getElementById('ins-ask-until');
-  if (input) input.disabled = !document.getElementById('ins-ask-limit')?.checked;
+  const on = Boolean(document.getElementById('ins-ask-limit')?.checked);
+  for (const id of ['ins-ask-until', 'ins-ask-book']) {  // the book: 📚 a whole series only
+    const el = document.getElementById(id);
+    if (el) el.disabled = !on;
+  }
 }
 
 // ============================================================
@@ -1021,7 +1092,7 @@ function _insOverlaps(box, boxes) {
 function renderRelationsMap(rec) {
   const box = document.getElementById('ins-result-graph');
   if (!box) return;
-  const data = rec && rec.insight_type === 'relations' ? (rec.data || {}) : {};
+  const data = rec && ['relations', 'series_relations'].includes(rec.insight_type) ? (rec.data || {}) : {};
   const links = Array.isArray(data.links) ? data.links : [];
   const linked = new Set(links.flatMap((l) => [l.a, l.b]));
   const nodes = (Array.isArray(data.nodes) ? data.nodes : []).filter((p) => linked.has(p.id));

@@ -158,14 +158,31 @@ def set_order(owner: str, series_id: str, books: List[str]) -> Dict[str, Any]:
         return {"id": series_id, "name": entry["name"], "books": order}
 
 
+def get(owner: str, series_id: str, alive: Optional[Callable[[str], bool]] = None) -> Dict[str, Any]:
+    """One of the owner's series, {id, name, books} (deleted books left out); SeriesError 404 when it is not theirs."""
+    with _lock:
+        entry = dict(_entry(_owned(_load(), owner), series_id))
+    books = [b for b in entry["books"] if alive is None or alive(b)]
+    return {"id": series_id, "name": str(entry.get("name") or ""), "books": books}
+
+
+def insights_dir(series_id: str) -> Path:
+    """Where Book Insights keeps what it made of a whole series (📚 Series in Book Insights): next to series.json."""
+    if not valid_id(series_id):
+        raise SeriesError("Η σειρά δεν βρέθηκε.", 404)
+    return STORE.parent / "series_insights" / series_id
+
+
 def delete(owner: str, series_id: str) -> None:
-    """The series goes; its books stay."""
+    """The series goes, with what Book Insights made of it as a whole; its books stay (with their own insights)."""
     with _lock:
         data = _load()
         mine = _owned(data, owner)
         _entry(mine, series_id)
         del mine[series_id]
         _save(data)
+    import shutil
+    shutil.rmtree(insights_dir(series_id), ignore_errors=True)
 
 
 def place(owner: str, job_id: str, series_id: Optional[str], position: Optional[int] = None) -> Optional[Dict]:

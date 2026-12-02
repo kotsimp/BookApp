@@ -134,6 +134,7 @@ function closeSeriesModal() {
   if (modal) modal.style.display = 'none';
   refreshBookSeries();
   if (typeof refreshHistory === 'function') refreshHistory();
+  if (typeof refreshInsightsSeriesChoice === 'function') refreshInsightsSeriesChoice();  // 📚 Book Insights' list
 }
 
 async function renderSeriesModal() {
@@ -426,10 +427,18 @@ function renderInsightsSeries(data) {
   const list = document.getElementById('ins-series-books');
   const name = document.getElementById('ins-series-name');
   if (!box || !list) return;
-  if (!data || !data.series || !Array.isArray(data.earlier) || !data.earlier.length) {
+  if (!data || !data.series) {
     box.style.display = 'none';
     return;
   }
+  // 📚 any book of a series opens the whole series in Book Insights (insights_series.js)
+  const whole = document.getElementById('ins-series-whole');
+  if (whole) whole.dataset.seriesId = data.series.id;
+  const earlier = Array.isArray(data.earlier) ? data.earlier : [];
+  const title = document.getElementById('ins-series-title');
+  if (title) title.textContent = earlier.length ? '📚 Πριν από αυτό το βιβλίο' : '📚 Σειρά';
+  const recapRow = document.getElementById('ins-series-recap-row');
+  if (recapRow) recapRow.style.display = earlier.length ? '' : 'none';
   if (name) {
     name.textContent = '';
     const n = document.createElement('span');
@@ -437,7 +446,7 @@ function renderInsightsSeries(data) {
     n.textContent = data.series.name;
     name.append(n, document.createTextNode(` · βιβλίο ${data.position}`));
   }
-  list.innerHTML = data.earlier.map((b, i) => {
+  list.innerHTML = earlier.map((b, i) => {
     const title = `<span translate="no">${escHtml(b.title)}</span>`;
     if (b.summary && b.summary.text) {
       return `<details class="ins-series-book"><summary>${i + 1}. ${title}</summary>

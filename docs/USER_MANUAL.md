@@ -64,6 +64,7 @@ Welcome to the **AI Book Companion** (DocTranslate & AudioBook) user guide. This
    - [Vocabulary and Anki Cards](#-vocabulary-and-anki-cards)
    - [Previously in the Series](#-previously-in-the-series)
    - [Ask the Book](#-ask-the-book)
+   - [A Whole Series](#-a-whole-series)
 6. [Session History & Task Management](#6-session-history--task-management)
    - [Search in Every Book](#-search-in-every-book)
    - [Backup & Restore](#-backup--restore)
@@ -168,6 +169,7 @@ If you pick **Claude** or **OpenAI** as the AI engine (see the next section), ev
 | Scanned PDF (page images only) | ✅ Yes | **Gemini Vision** reads every page once (one request per page). The text is kept, so translation, audiobook and Book Insights do not read it again. |
 | **💡 Book Insights**: summaries and synopses, 👥 characters & terms, 📑 chapter by chapter, one chapter in detail, 🧭 the story so far, characters so far, back-cover blurb, quotes, study guide, timeline, 🕸️ relationship map, 🗂️ vocabulary, 📚 previously in the series | ✅ Yes | Each result is kept with the book and shown again without a request. *Previously in the series* may first make a synopsis of an earlier book. |
 | **💬 Ρωτήστε το βιβλίο** (*Ask the book*) | ✅ Yes | One large request per question; a long book first needs one small request for search words. The same question asked again comes from the cache. |
+| **📚 Ολόκληρη η σειρά** (*a whole series* in Book Insights): its summary, synopsis, characters, timeline, map, the series so far, questions | ✅ Yes | Built from each book's own results: a book that lacks one gets it first (as if asked there, kept with it), so the first time a long series takes many requests and later ones few. Summary, synopsis and the series so far: one more request; characters, timeline and map: none more (merged on the server). A question: one large request. |
 | The free translation **when Google refuses** and you have a key | ✅ Only then | Gemini translates those parts instead; the finished job says which engine translated. Without a key: MyMemory, then a clear message. |
 | Free translation (Google's free web service, MyMemory) | ❌ No | Free online services; MyMemory has a daily limit of its own. |
 | Audiobook voices (Microsoft Edge neural voices), two voices, MP3 / M4B with chapters and cover | ❌ No | Free; they need an internet connection. |
@@ -920,6 +922,22 @@ Type a question in **💬 Ρωτήστε το βιβλίο** and press Enter or 
 * **Pages open the book:** each page of an answer, such as `(σ. 42)`, opens the reader at that page.
 * The last 30 questions and answers are kept with the book and shown under the box.
 * **🗑️** next to a question deletes it and its answer. With two answers or more, **🗑️ Διαγραφή όλων** above them deletes them all (after you confirm). A deleted question can be asked again; it is answered from the cache without a new request.
+
+### 📚 A Whole Series
+Book Insights can take **all the books of one of your series together** (series are made in **📚 Σειρές**, in the Session History or the Translation tab).
+* **Choose it:** under the upload, **📚 Ή μια ολόκληρη σειρά** lists your series that have books; choose one. Or, in a book of a series, press **📚 Όλη η σειρά μαζί** in its series box (now shown for the first book of a series too). The series takes the book's place: its name, how many books and words, its language; **✕** leaves it.
+* **The card 📚 Ολόκληρη η σειρά** (both modes) lists the books in order (each with **📄 Άνοιγμα** to open it on its own; a comic or a book without text is listed as *εκτός* and left out) and has:
+  * **📝 Περίληψη της σειράς**: the whole series in a few paragraphs.
+  * **📚 Βιβλίο προς βιβλίο**: a section for each book (what happens in it, its ending included), then the series as a whole.
+  * **👥 Πρόσωπα & όροι**: who is who across the series. A name met again in a later book is one entry (described as the latest book has them, spelt as the first book wrote them); a short form (*Siri*) joins the full name (*Siri Keeton*). Each says the books it is in and where it first appears, *(Βιβλίο 1, σ. 12)*. **➕ Ονόματα στο Γλωσσάρι** works as for a book.
+  * **🕰️ Χρονολόγιο**: each book's events, in the series' order.
+  * **🕸️ Χάρτης σχέσεων**: one map of the people of every book, each relation with the books it is in.
+  * **🧭 Η σειρά ως τώρα, έως βιβλίο … σελίδα …**: the earlier books, then the book you are reading up to its page; with no page, up to the end of that book. Nothing from what follows.
+  * In Advanced Mode, **Γλώσσα κειμένου** (the series' language: its first book's).
+* **What it costs:** each of these is built from what Book Insights keeps of each book (its synopsis, its characters, timeline or map). A book that has none of it gets it first, made and kept **with that book**, exactly as if you had asked for it there, so a first run over a long series takes many Gemini requests, and every later one is quick. Characters, timeline and map are then merged without a request; the summary, the synopsis and the series so far take one more.
+* **Ask the series:** with a series chosen, **💬 Ρωτήστε τη σειρά** answers from all its books, citing the book and its pages, *(Βιβλίο 2, σ. 45)*; press a page to open that book there. Books that fit (about 350,000 characters together) go whole; a longer series goes by the pages related to the question, with the synopsis of each book you have read in full. **🛡️ Χωρίς spoilers** asks for the book you are reading and, if you like, its page: only the books up to there, and that book up to its page, are read (no page: the whole of that book). **↪** follow-ups, **🗑️** and **🗑️ Διαγραφή όλων** work as for a book; the questions are kept with the series.
+* **📊** shows the series at a glance: books, words, reading and listening time, dialogue, recurring names, each book's length.
+* Each result is kept with the series (PDF, DOCX, TXT and 🎧 audio as for a book) and shown again when you choose the series; deleting the series deletes them (its books and their own insights stay).
 
 ### ⚠️ Messages you may see
 | Message | What to do |

@@ -109,6 +109,7 @@ def _label(insight_type: str, lang: str) -> str:
 # ---------------------------------------------------------------------------
 
 _PAGES_CACHE: Dict[str, Tuple[tuple, List[Tuple[int, str]]]] = {}
+PAGES_CACHE_MAX = 8  # the books of a series asked together are read once, not again for every question
 _MARK_RE = re.compile(r"^⟦PAGE (\d+)⟧$", re.MULTILINE)
 
 
@@ -140,7 +141,7 @@ def extract_pages(file_path: str, file_type: str) -> Tuple[List[Tuple[int, str]]
     clean = bi.meaningful_text(joined)
     parts = _MARK_RE.split(clean)
     pages = [(int(parts[i]), parts[i + 1].strip()) for i in range(1, len(parts), 2) if parts[i + 1].strip()]
-    if len(_PAGES_CACHE) >= 3:
+    if len(_PAGES_CACHE) >= PAGES_CACHE_MAX:
         _PAGES_CACHE.pop(next(iter(_PAGES_CACHE)))
     _PAGES_CACHE[key] = (version, pages)
     return pages, ("chapter" if ft == "epub" else "page")
@@ -1549,6 +1550,60 @@ def stored_material(out_dir: Path, languages: Tuple[str, ...]) -> Optional[Tuple
     return None
 
 
+BOOK_SKIP_CODES = ("unsupported_format", "extraction_failed", "insufficient_text", "too_short")
+
+
+async def book_accounts(
+    books: List[Dict[str, Any]],
+    out_lang: str,
+    api_key: str,
+    session=None,
+    progress: Optional[Callable[[int, str], None]] = None,
+    start: int = 5,
+    span: int = 55,
+    book_chars: int = SERIES_BOOK_CHARS,
+    prepare: Optional[Callable[[Dict[str, Any], Callable[[int, str], None]], Any]] = None,
+    step_text: Optional[Callable[[Dict[str, Any], str], str]] = None,
+) -> Tuple[List[Tuple[Dict[str, Any], str, str]], List[str]]:
+    """([(book, its account, where it came from)], the titles of the books without text) for books {job_id, title,
+    out_dir, file_path, file_type} in order: what Book Insights keeps of each (a synopsis first); a book with none
+    gets a synopsis of its own first (kept with it, as if made there), or a short summary when it is short. A long
+    account keeps its beginning and its end (`book_chars`). `prepare(book, progress)`: awaited before a book's text
+    is read for its synopsis (a scanned book's pages are read first). `step_text(book, step)`: a step of the progress
+    as shown (by default "title: step")."""
+    order = tuple(dict.fromkeys((out_lang, "greek", "english")))
+    parts: List[Tuple[Dict[str, Any], str, str]] = []  # (book, its account, where it came from)
+    skipped: List[str] = []
+    for i, book in enumerate(books):
+        def _prog(pct: int, step: str, i: int = i, book: Dict[str, Any] = book) -> None:
+            if progress:
+                progress(start + int((i + pct / 100) / len(books) * span),
+                         step_text(book, step) if step_text else f"{book['title']}: {step}")
+        found = stored_material(Path(book["out_dir"]), order)
+        if found is None:
+            try:
+                if prepare is not None:
+                    await prepare(book, _prog)
+                text = await asyncio.to_thread(bi.extract_document_text, book.get("file_path") or "",
+                                               book.get("file_type") or "")
+                info = bi.analyze_text(text)
+                kind = "standard_synopsis" if info["can_synopsis"] else "short_summary"
+                rec = await bi.generate_insight(text, kind, out_lang if out_lang in OUTPUT_LANGUAGES else None,
+                                                api_key, title=book["title"], job_output_dir=Path(book["out_dir"]),
+                                                progress=_prog, session=session)
+                found = (kind, rec.get("language") or out_lang, rec["text"])
+            except InsightsError as e:
+                if e.code not in BOOK_SKIP_CODES:
+                    raise
+                skipped.append(book["title"])
+                continue
+        text = found[2].strip()
+        if len(text) > book_chars:  # its beginning and its end
+            text = text[:book_chars * 6 // 10] + "\n[…]\n" + text[-book_chars * 4 // 10:]
+        parts.append((book, text, found[0]))
+    return parts, skipped
+
+
 _SERIES_TASK = (
     "TASK: write 'PREVIOUSLY IN THE SERIES' for a reader about to start book {position} of the series \"{series}\". "
     "The source holds, in order, a faithful account of each earlier book, opened by <<BOOK n: title>>. Write "
@@ -1580,33 +1635,7 @@ async def generate_series_recap(
     if not (api_key or "").strip():
         raise InsightsError("no_api_key", http_status=401)
     out_lang = resolve_language(language, book_language)
-    order = tuple(dict.fromkeys((out_lang, "greek", "english")))
-    parts: List[Tuple[Dict[str, Any], str, str]] = []  # (book, its account, where it came from)
-    skipped: List[str] = []
-    for i, book in enumerate(books):
-        def _prog(pct: int, step: str, i: int = i) -> None:
-            if progress:
-                progress(5 + int((i + pct / 100) / len(books) * 55), f"{book['title']}: {step}")
-        found = stored_material(Path(book["out_dir"]), order)
-        if found is None:
-            try:
-                text = await asyncio.to_thread(bi.extract_document_text, book.get("file_path") or "",
-                                               book.get("file_type") or "")
-                info = bi.analyze_text(text)
-                kind = "standard_synopsis" if info["can_synopsis"] else "short_summary"
-                rec = await bi.generate_insight(text, kind, out_lang if out_lang in OUTPUT_LANGUAGES else None,
-                                                api_key, title=book["title"], job_output_dir=Path(book["out_dir"]),
-                                                progress=_prog, session=session)
-                found = (kind, rec.get("language") or out_lang, rec["text"])
-            except InsightsError as e:
-                if e.code not in ("unsupported_format", "extraction_failed", "insufficient_text", "too_short"):
-                    raise
-                skipped.append(book["title"])
-                continue
-        text = found[2].strip()
-        if len(text) > SERIES_BOOK_CHARS:  # its beginning and its end
-            text = text[:SERIES_BOOK_CHARS * 6 // 10] + "\n[…]\n" + text[-SERIES_BOOK_CHARS * 4 // 10:]
-        parts.append((book, text, found[0]))
+    parts, skipped = await book_accounts(books, out_lang, api_key, session=session, progress=progress)
     if not parts:
         raise InsightsError("ai_output_rejected", "the earlier books have no text to recap", http_status=422)
     material = "\n\n".join(f"<<BOOK {i}: {b['title']}>>\n{text}" for i, (b, text, _) in enumerate(parts, 1))

@@ -3377,12 +3377,13 @@ async def polish_translation(req: PolishRequest):
 from backend.api import refine as _refine_api, insights as _insights_api, pairing as _pairing_api  # noqa: E402
 from backend.api import auth as _auth_api, connections as _connections_api  # noqa: E402
 from backend.api import library as _library_api, sync as _sync_api  # noqa: E402
+from backend.api import series_insights as _series_insights_api  # noqa: E402
 
 # Register the routers' routes directly on the app (no prefix/dependencies), so they appear as plain APIRoute
 # entries in app.routes exactly like routes declared here (FastAPI >= 0.16x nests include_router() routers,
 # which hides them from code that inspects app.routes, e.g. the API contract and coverage tests).
 for _api_router in (_refine_api.router, _insights_api.router, _pairing_api.router, _auth_api.router,
-                    _connections_api.router, _library_api.router, _sync_api.router):
+                    _connections_api.router, _library_api.router, _sync_api.router, _series_insights_api.router):
     app.router.routes.extend(_api_router.routes)
 
 
