@@ -333,6 +333,12 @@ body::after {
   gap: 10px;
 }
 
+/* The upload card's title may wrap: on a phone the queue counter ("2 / 2 ολοκληρώθηκαν (μέγ. 20)") goes to a line of
+   its own instead of running out of the card (a user's report) */
+#tr-upload-card .card-title { flex-wrap: wrap; row-gap: 8px; min-width: 0; }
+.queue-counter { font-size: 0.78rem; font-weight: 600; line-height: 1.35; padding: 3px 10px; border-radius: 20px;
+  background: rgba(124, 58, 237, 0.15); color: var(--violet-light); max-width: 100%; overflow-wrap: anywhere; }
+
 .card-title-icon {
   width: 34px; height: 34px;
   border-radius: 10px;

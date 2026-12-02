@@ -1957,6 +1957,22 @@ const narrated = (extra) => ({ job_id: 'J1', file_name: 'Blindsight.pdf', file_t
         self.assertRegex(css, r"\.top-bar \{[^}]*flex-wrap: wrap;", "wraps on a phone instead of overflowing")
         print("   Top-right buttons in one bar: OK")
 
+    def test_23_the_queue_counter_stays_in_its_card(self):
+        """User's report: on a phone the purple counter of the upload card ("2 / 2 ολοκληρώθηκαν (μέγ. 20)") ran out of
+        the card, as the card's title could not wrap. The title wraps now: the counter takes a line of its own, never
+        wider than the card (checked in Chrome at 390, 360, 320 and 1280 px, Greek and English)."""
+        print("-> 23. Testing the queue counter on a phone...")
+        html = Path("frontend/index.html").read_text(encoding="utf-8")
+        counter = re.search(r'<span id="tr-queue-counter"[^>]*>', html).group(0)
+        self.assertIn('class="queue-counter"', counter)
+        self.assertNotIn("margin-left", counter, "no fixed gap that pushes it out of a narrow card")
+        title = html[html.index('id="tr-upload-card"'):html.index('id="tr-upload-zone"')]
+        self.assertIn('id="tr-queue-counter"', title, "still in the card's title")
+        css = Path("frontend/style.css").read_text(encoding="utf-8")
+        self.assertRegex(css, r"#tr-upload-card \.card-title \{[^}]*flex-wrap: wrap;")
+        self.assertRegex(css, r"\.queue-counter \{[^}]*max-width: 100%;")
+        print("   The queue counter on a phone: OK")
+
 
 if __name__ == "__main__":
     unittest.main()
