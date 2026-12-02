@@ -352,6 +352,7 @@ def db_get_cache_stats() -> Dict[str, Any]:
             count, total_hits = cursor.fetchone()
             return {"cached_entries": count, "total_hits": total_hits}
         except Exception as e:
-            return {"cached_entries": 0, "total_hits": 0, "error": str(e)}
+            from backend.safe_errors import public_text
+            return {"cached_entries": 0, "total_hits": 0, "error": public_text(str(e))}
         finally:
             conn.close()

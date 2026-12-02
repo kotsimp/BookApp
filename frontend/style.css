@@ -2180,6 +2180,8 @@ body.auth-on:not(.auth-admin) .auth-admin-only { display: none !important; }
 .glossary-suggestions-legend { font-size: 0.76rem; color: var(--text-muted); }
 .sugg-tag { font-size: 0.8rem; margin-left: 4px; white-space: nowrap; }
 .sugg-books { font-size: 0.78rem; color: var(--text-muted); }
+.paid-limit-warn { color: var(--amber); font-weight: 600; }
+.ai-engine-measured.over { color: var(--rose); font-weight: 600; }  /* the month reached its limit */
 .sugg-doubt-line { font-size: 0.78rem; color: var(--amber); margin-top: 3px; }
 .sugg-better-btn { background: transparent; border: 1px solid var(--border); border-radius: 6px; color: var(--text-primary); padding: 1px 8px; margin-left: 6px; font-size: 0.8rem; cursor: pointer; }
 .sugg-better-btn:hover { border-color: var(--violet); }

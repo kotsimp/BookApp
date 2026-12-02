@@ -5,7 +5,7 @@
 'use strict';
 
 const PAID_ENGINES = ['anthropic', 'openai'];
-const aiEngineState = { engine: 'gemini', label: 'Gemini', paid: {}, catalogue: null };
+const aiEngineState = { engine: 'gemini', label: 'Gemini', paid: {}, catalogue: null, spending: null };
 
 function isPaidEngine(engine) {
   return PAID_ENGINES.includes(engine);
@@ -41,6 +41,7 @@ function applyAiEngineState(sData) {
   aiEngineState.label = sData.ai_engine_label || 'Gemini';
   aiEngineState.paid = sData.paid_engines || {};
   aiEngineState.catalogue = sData.ai_engine_catalogue;
+  aiEngineState.spending = sData.paid_spending || null;
   renderPaidEngineNotes();
 }
 
@@ -109,6 +110,22 @@ function renderAiEngineSection() {
   }
   const note = document.getElementById('ai-engine-prices-note');
   if (note) note.textContent = `Τιμές όπως τις δημοσίευσαν οι εταιρείες στις ${aiEngineState.catalogue.prices_as_of}.`;
+  renderMonthlyLimit();
+}
+
+// The monthly limit for Claude and OpenAI together, and what this month cost so far (backend: ai_engines.spending)
+function renderMonthlyLimit() {
+  const s = aiEngineState.spending;
+  const input = document.getElementById('ai-engine-monthly-limit');
+  if (input) input.value = s && s.limit_usd ? String(s.limit_usd) : '';
+  const spent = document.getElementById('ai-engine-month-spent');
+  if (!spent) return;
+  if (!s) { spent.textContent = ''; return; }
+  const used = `$${Number(s.spent_usd || 0).toFixed(2)}`;
+  spent.textContent = s.limit_usd
+    ? `Αυτόν τον μήνα: ${used} από $${Number(s.limit_usd).toFixed(2)}.`
+    : `Αυτόν τον μήνα: ${used}.`;
+  spent.classList.toggle('over', Boolean(s.limit_usd && s.spent_usd >= s.limit_usd));
 }
 
 // Under the model: what 100 pages cost, measured on this server or still rough
@@ -185,6 +202,8 @@ async function saveAiEngine() {
     if (key) body[`${e}_api_key`] = key.value.trim();
     if (sel && sel.value) body[`${e}_model`] = sel.value;
   }
+  const limit = document.getElementById('ai-engine-monthly-limit');
+  if (limit) body.paid_monthly_limit_usd = Math.max(0, Number(String(limit.value).replace(',', '.')) || 0);
   const btn = document.getElementById('ai-engine-save-btn');
   if (btn) btn.disabled = true;
   try {
@@ -343,6 +362,14 @@ function formatPaidEstimate(e, s = null) {
     : ' <span>📏 Πρόχειρη εκτίμηση: η 🧪 Δοκιμή πραγματικού κόστους στο 🔑 τη διορθώνει.</span>';
   if (s && s.paid && Array.isArray(s.sample) && s.total < e.total) {
     html += ` <span>Δείγμα ${s.sample[0]}–${s.sample[1]}: ~${s.total} αιτήματα, περίπου ${formatUsd(s.paid.low_usd)}–${formatUsd(s.paid.high_usd)}.</span>`;
+  }
+  // the monthly limit (🔑): a job that may not fit stops when the month reaches it
+  if (typeof p.month_left_usd === 'number') {
+    if (p.month_left_usd <= 0) {
+      html += ' <span class="paid-limit-warn">⛔ Το μηνιαίο όριο δαπάνης έχει εξαντληθεί: με αυτή τη μηχανή η εργασία δεν θα ξεκινήσει.</span>';
+    } else if (p.high_usd > p.month_left_usd) {
+      html += ` <span class="paid-limit-warn">⚠️ Μένουν $${p.month_left_usd.toFixed(2)} από το μηνιαίο όριο: η εργασία μπορεί να σταματήσει πριν τελειώσει.</span>`;
+    }
   }
   return html;
 }

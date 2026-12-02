@@ -46,6 +46,7 @@ from backend.tts_engine import (
 )
 from backend.exporter import export_text
 from backend import comic_build
+from backend.safe_errors import public_text
 from backend import format_sync
 from backend import epub_extras, reading_sync
 from backend.format_preserver import translate_docx_in_place, translate_epub_in_place
@@ -242,6 +243,24 @@ async def device_pairing_guard(request: Request, call_next):
     return HTMLResponse(device_pairing.NOT_PAIRED_HTML, status_code=403)
 
 
+@app.middleware("http")
+async def costly_request_limits(request: Request, call_next):
+    """Uploads, translations, audiobooks, AI requests and voice samples: at most so many per user (per address with
+    user accounts off) in 10 minutes (backend/rate_limit.py). Inside the sign-in guard, which tells who the user is."""
+    from backend import rate_limit
+    group = rate_limit.group_of(request.method, request.url.path) if rate_limit.enabled() else None
+    if group:
+        who = current_user_id() if auth.is_enabled() else ""
+        who = f"user:{who}" if who else f"ip:{request.client.host if request.client else '?'}"
+        wait = rate_limit.check(who, group)
+        if wait:
+            from fastapi.responses import JSONResponse
+            logger.warning(f"[Limits] {who}: too many '{group}' requests ({request.url.path}); wait {wait} s.")
+            return JSONResponse({"detail": rate_limit.message(wait), "retry_after": wait}, status_code=429,
+                                headers={"Retry-After": str(wait)})
+    return await call_next(request)
+
+
 _JOB_ID_SEGMENT = re.compile(r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}")
 
 
@@ -306,9 +325,11 @@ async def add_no_cache_headers(request: Request, call_next):
     response = await call_next(request)
     path = request.url.path
     if path.endswith((".js", ".css", ".html")) or path in ("/", ""):
-        response.headers["Cache-Control"] = "no-cache, no-store, must-revalidate, max-age=0"
-        response.headers["Pragma"] = "no-cache"
-        response.headers["Expires"] = "0"
+        # checked on every load, never an older script: the browser keeps the file and asks whether it changed (its
+        # ETag; 304 when not), instead of downloading all of the page's files (~930 KB) again on every visit
+        response.headers["Cache-Control"] = "no-cache"
+    # a private server: search engines keep out of it, also when it is reachable from the internet (robots.txt too)
+    response.headers["X-Robots-Tag"] = "noindex, nofollow"
     return response
 
 
@@ -329,6 +350,33 @@ async def sync_server_cors(request: Request, call_next):
     response = await call_next(request)
     response.headers.update(_SYNC_CORS)
     return response
+
+
+def _compressible(path: str) -> bool:
+    """The page's own files: HTML, scripts, styles (text that shrinks to about a quarter). Never downloads, audio,
+    covers or the progress streams."""
+    if path.startswith(("/api/", "/opds/", "/kosync")):
+        return False
+    return path in ("", "/", "/login", "/setup") or path.endswith((".html", ".js", ".css", ".json", ".svg", ".txt"))
+
+
+class _PageCompression:
+    """gzip for the page's own files when the browser accepts it (every browser does): the first visit, and every
+    file that changed, arrives about four times smaller. Everything else passes as it is."""
+
+    def __init__(self, app):
+        from fastapi.middleware.gzip import GZipMiddleware  # Starlette's, through FastAPI
+        self.app = app
+        self.gzip = GZipMiddleware(app, minimum_size=1024, compresslevel=6)
+
+    async def __call__(self, scope, receive, send):
+        if scope["type"] == "http" and _compressible(scope.get("path", "")):
+            await self.gzip(scope, receive, send)
+        else:
+            await self.app(scope, receive, send)
+
+
+app.add_middleware(_PageCompression)
 
 # Directories, MIME types and job-id/path helpers live in backend/api/common.py (shared with routers)
 
@@ -632,7 +680,7 @@ async def upload_file(file: UploadFile = File(...)):
                     await asyncio.to_thread(rar_to_cbz, tmp_path, converted)
                     await asyncio.to_thread(os.replace, converted, tmp_path)
                 except ComicArchiveError as e:
-                    raise HTTPException(400, str(e))
+                    raise HTTPException(400, public_text(str(e)))  # bsdtar's own words may name temporary paths
                 finally:
                     converted.unlink(missing_ok=True)
             elif bytes(header_bytes[:2]) != b"PK":
@@ -962,6 +1010,9 @@ def _estimate_requests(job, ai_polish: bool, max_quality: bool, layout_mode: str
             paid, model, sum(requests.values()), text_chars=int(text_chars * (1 + 2.1 * revise)),
             out_chars=int(text_chars * 1.1 * (1 + revise)), images=requests["read"],
             source_script=source_script, target_script=target_script)
+        spend = ai_engines.spending()
+        if spend["limit_usd"]:  # what is left of the user's monthly limit: the page warns when the job may not fit
+            paid_estimate["month_left_usd"] = round(max(0.0, spend["limit_usd"] - spend["spent_usd"]), 4)
     return {
         "engine": paid or "gemini",
         "paid": paid_estimate,  # Claude / OpenAI: about what it costs, in US dollars (low_usd - high_usd)
@@ -2072,9 +2123,9 @@ async def serve_output(request: Request, job_id: str, format: Optional[str] = No
                             chapters=chapters,
                         )
                     except M4BUnavailableError as e:
-                        raise HTTPException(501, str(e))
+                        raise HTTPException(501, public_text(str(e)))
                     except M4BExportError as e:
-                        raise HTTPException(500, str(e))
+                        raise HTTPException(500, public_text(str(e)))
                     out_path = target_m4b
                     if job:
                         update_job(job_id, output_path=str(out_path), output_format="m4b")
@@ -2452,7 +2503,7 @@ async def debug_extract(job_id: str, max_chars: int = 500):
             if len(pages) >= 5:   # limit to first 5 pages for speed
                 break
     except Exception as e:
-        raise HTTPException(500, f"Extraction error: {e}")
+        raise HTTPException(500, public_text(f"Extraction error: {e}"))
 
     return {
         "job_id": job_id,
@@ -2764,6 +2815,8 @@ class SettingsRequest(BaseModel):
     anthropic_model: Optional[str] = None
     openai_api_key: Optional[str] = None
     openai_model: Optional[str] = None
+    # Claude and OpenAI together: the most a month may cost, in US dollars (0: no limit). With accounts: the user's own
+    paid_monthly_limit_usd: Optional[float] = None
     # The languages the page offers (backend/languages.py): at least two; with user accounts the user's own
     enabled_languages: Optional[list[str]] = None
 
@@ -2850,6 +2903,12 @@ async def update_app_settings(req: SettingsRequest):
                 ai_engines.set_config, req.ai_engine,
                 {"anthropic": req.anthropic_api_key, "openai": req.openai_api_key},
                 {"anthropic": req.anthropic_model, "openai": req.openai_model})
+        except ValueError as e:
+            raise HTTPException(400, str(e))
+    if req.paid_monthly_limit_usd is not None:
+        from backend import ai_engines
+        try:
+            await asyncio.to_thread(ai_engines.set_monthly_limit, req.paid_monthly_limit_usd)
         except ValueError as e:
             raise HTTPException(400, str(e))
 
@@ -3310,7 +3369,7 @@ async def preview_document_text(job_id: str, max_chars: int = 3500):
         return {"job_id": job_id, "file_type": job.file_type, "preview_text": preview_text,
                 "subjects": book_subjects(job.file_path, job.file_type)}
     except Exception as e:
-        raise HTTPException(500, f"Preview extraction failed: {e}")
+        raise HTTPException(500, public_text(f"Preview extraction failed: {e}"))
 
 
 @app.post("/api/detect-genre")
@@ -3332,7 +3391,7 @@ async def tts_preview(voice: str = "el-GR-NestorasNeural", text: Optional[str] =
         path = await synthesize_voice_preview(voice, text)
         return FileResponse(path, media_type="audio/mpeg", filename=f"preview_{voice}.mp3")
     except Exception as e:
-        raise HTTPException(500, f"Voice preview failed: {e}")
+        raise HTTPException(500, public_text(f"Voice preview failed: {e}"))
 
 
 @app.get("/api/cache/stats")

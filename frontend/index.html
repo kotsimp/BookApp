@@ -2,14 +2,15 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <meta name="robots" content="noindex, nofollow" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="description" content="Translate PDF, DOCX, and EPUB documents between English and Greek, and generate professional audiobooks with neural AI voices." />
   <title>AI Book Companion — DocTranslate & AudioBook</title>
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <link rel="stylesheet" href="style.css?v=2.35.0" />
-  <script src="i18n.js?v=1.29.0"></script>
+  <link rel="stylesheet" href="style.css?v=2.36.0" />
+  <script src="i18n.js?v=1.30.0"></script>
   <script src="theme.js?v=1.0.0"></script>
   <!-- App icon: SVG for Chrome/Firefox/Edge, PNG/ICO for Safari, apple-touch-icon for the iPhone/iPad home screen -->
   <link rel="icon" href="favicon.ico" sizes="48x48" />
@@ -1376,6 +1377,12 @@
           </div>
           <div class="ai-engine-links"><a id="ai-engine-openai-keys-link" href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">Κλειδί από την OpenAI ↗</a> · <a id="ai-engine-openai-pricing-link" href="https://developers.openai.com/api/docs/pricing" target="_blank" rel="noopener">Τιμές ↗</a></div>
         </div>
+        <div class="ai-engine-row ai-engine-limit" id="ai-engine-limit-row">
+          <label class="ai-engine-field"><span>💳 Μηνιαίο όριο δαπάνης για Claude και OpenAI (US$, 0 = χωρίς όριο)</span>
+            <input type="number" id="ai-engine-monthly-limit" class="form-input" min="0" max="100000" step="1" inputmode="decimal" placeholder="0" />
+          </label>
+          <span id="ai-engine-month-spent" class="ai-engine-measured"></span>
+        </div>
         <div class="ai-engine-row">
           <button type="button" class="btn-sm btn-primary" id="ai-engine-save-btn" onclick="saveAiEngine()">💾 Αποθήκευση μηχανής AI</button>
           <span id="ai-engine-prices-note" class="ai-engine-prices-note"></span>
@@ -1934,6 +1941,7 @@
         <p>Το Gemini είναι δωρεάν και μένει η προεπιλογή. Αν έχετε κλειδί <strong>Claude</strong> (Anthropic) ή <strong>OpenAI</strong>, μπορείτε να το διαλέξετε στο <strong>🔑</strong>, στη <strong>🤖 Μηχανή AI</strong>: βάλτε το κλειδί, διαλέξτε μοντέλο (φαίνεται η τιμή του) και πατήστε <strong>💾 Αποθήκευση μηχανής AI</strong>. Το <strong>🔍 Έλεγχος κλειδιού</strong> είναι δωρεάν.</p>
         <p><strong>Κάθε αίτημα χρεώνεται στον δικό σας λογαριασμό</strong> στην Anthropic ή στην OpenAI: κάθε ομάδα σελίδων μιας μετάφρασης, κάθε αποτέλεσμα των Book Insights, κάθε ερώτηση. Γι' αυτό η εφαρμογή το λέει παντού: σημείωση 💳 δίπλα στη μετάφραση, στο ηχητικό βιβλίο, στα Book Insights και στις ερωτήσεις, 💳 στην πάνω μπάρα, το κόστος σε δολάρια στην εκτίμηση πριν από την Έναρξη, και τι κόστισε μια εργασία όταν τελειώσει. Το 👤 δείχνει πόσα ξοδέψατε σήμερα.</p>
         <p>Η εκτίμηση του κόστους βγαίνει από το <strong>πραγματικό κόστος</strong>: κάθε αίτημα σε μηχανή επί πληρωμής μετριέται (πόσα tokens χρεώθηκαν για πόσο κείμενο). Η <strong>🧪 Δοκιμή πραγματικού κόστους</strong> στέλνει ένα πραγματικό αίτημα, μία σελίδα, αφού σας πει την τιμή του (λίγα λεπτά του δολαρίου), και δείχνει τι κόστισε και πόσο κοστίζουν 100 σελίδες. Ως τότε η εκτίμηση λέει ότι είναι πρόχειρη.</p>
+        <p><strong>Μηνιαίο όριο δαπάνης</strong> (στο 🔑, για Claude και OpenAI μαζί): το περισσότερο που μπορεί να κοστίσει ένας μήνας, σε δολάρια. Δίπλα φαίνεται τι κόστισε ο μήνας ως τώρα, και η εκτίμηση προειδοποιεί όταν μια εργασία μπορεί να μη χωρά. Όταν ο μήνας φτάσει το όριο, δεν στέλνεται άλλο αίτημα επί πληρωμή ως τον επόμενο μήνα ή ως ότου το αυξήσετε· το Gemini (δωρεάν) δουλεύει κανονικά.</p>
         <p>Τα κόμικ μεταφράζονται πάντα με το Gemini, και η δωρεάν μετάφραση δεν περνά ποτέ σε μηχανή επί πληρωμή. Η <strong>ουρά</strong> κρατά τη μηχανή με την οποία μπήκε κάθε έγγραφο: ό,τι μπήκε με το Gemini μένει στο Gemini, ακόμη κι αν διαλέξετε μετά Claude ή OpenAI, ενώ αν γυρίσετε στο Gemini, ό,τι περιμένει στην ουρά δεν χρεώνεται. Αν η εταιρεία απορρίψει το κλειδί ή τελειώσει το υπόλοιπό σας, η εργασία σταματά με μήνυμα και δεν ξαναδοκιμάζει μόνη της. Για να γυρίσετε στο Gemini, διαλέξτε <strong>✨ Gemini</strong> και αποθηκεύστε.</p>
         <h4 id="help-el-g-more">🧰 Επίσης <a class="help-top" href="#help-el-toc" onclick="return helpJump(this)" title="Περιεχόμενα" aria-label="Περιεχόμενα">⬆</a></h4>
         <ul>
@@ -2149,6 +2157,7 @@
         <p>Gemini is free and stays the default. If you have a <strong>Claude</strong> (Anthropic) or <strong>OpenAI</strong> key, you can pick it in <strong>🔑</strong>, under <strong>🤖 AI engine</strong>: add the key, choose the model (its price is shown) and press <strong>💾 Save AI engine</strong>. <strong>🔍 Check the key</strong> is free.</p>
         <p><strong>Every request is charged to your own account</strong> with Anthropic or OpenAI: every group of pages of a translation, every Book Insights result, every question. That is why the app says so everywhere: a 💳 note next to translation, audiobooks, Book Insights and questions, 💳 in the top bar, the cost in dollars in the estimate before Start, and what a job cost when it ends. 👤 shows what you spent today.</p>
         <p>The cost estimate comes from the <strong>real cost</strong>: every request to a paid engine is measured (how many tokens were billed for how much text). <strong>🧪 Test the real cost</strong> sends one real request, one page, after telling you its price (a few cents), and shows what it cost and what 100 pages cost. Until then the estimate says it is rough.</p>
+        <p><strong>Monthly spending limit</strong> (in 🔑, for Claude and OpenAI together): the most a month may cost, in dollars. Next to it you see what the month has cost so far, and the estimate warns when a job may not fit. Once the month reaches the limit, no more paid requests are sent until the next month or until you raise it; Gemini (free) keeps working.</p>
         <p>Comics are always translated with Gemini, and the free translation never switches to a paid engine. The <strong>queue</strong> keeps the engine each document was added with: what was queued with Gemini stays on Gemini even if you pick Claude or OpenAI afterwards, and if you go back to Gemini, nothing still waiting in the queue is charged. If the company rejects the key or your credit runs out, the job stops with a message and does not retry by itself. To go back to Gemini, choose <strong>✨ Gemini</strong> and save.</p>
         <h4 id="help-en-g-more">🧰 Also <a class="help-top" href="#help-en-toc" onclick="return helpJump(this)" title="Contents" aria-label="Contents">⬆</a></h4>
         <ul>
@@ -2350,6 +2359,6 @@
 <script src="library.js?v=1.2.0"></script>
 <script src="pairing.js?v=2.9.1"></script>
 <script src="auth.js?v=1.1.3"></script>
-<script src="ai_engine.js?v=1.1.0"></script>
+<script src="ai_engine.js?v=1.2.0"></script>
 </body>
 </html>

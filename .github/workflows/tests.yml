@@ -1,7 +1,8 @@
 # The test suite on Linux, on every push and pull request: BookApp is developed on Windows and runs on Linux (an
 # Ubuntu server, a Synology NAS) in its Docker image. Also once a week (Monday, 05:00 UTC) without any change: the
 # requirements are minimum versions, so a new release of a library (edge-tts, FastAPI, ...) or of the image's Python
-# that breaks something shows up here before the next rebuild on the server. Two jobs:
+# that breaks something shows up here before the next rebuild on the server. Three jobs:
+#   secrets - no key or secret in any version of any file in the history (scripts/secret_scan.py)
 #   linux  - the full suite on Ubuntu with Python 3.11 (the image's), Node.js (the page tests) and the image's packages
 #   docker - builds the image, runs the full suite inside it, then starts it as docker-compose does and checks that it
 #            answers, takes a book and copes with a few users at once (scripts/load_test.py)
@@ -24,6 +25,17 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  secrets:
+    name: No keys or secrets (every version in the history)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0   # the whole history: a key removed later is still in an earlier commit
+      - name: Keys and secrets (scripts/secret_scan.py --history)
+        run: python3 scripts/secret_scan.py --history --github
+
   linux:
     name: Test suite (Ubuntu, Python 3.11)
     runs-on: ubuntu-latest

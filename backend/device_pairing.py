@@ -26,7 +26,8 @@ COOKIE_NAME = "bookapp_device"
 COOKIE_MAX_AGE = 365 * 24 * 3600
 PAIRING_CODE_TTL = 15 * 60
 MAX_DEVICES = 50
-OPEN_PATHS = ("/api/health", "/pair")          # reachable without pairing (health checks, the pairing link itself)
+OPEN_PATHS = ("/api/health", "/pair", "/robots.txt")  # reachable without pairing (health checks, the pairing link,
+                                                      # the "keep out" for search engines)
 
 _lock = threading.RLock()
 _codes: Dict[str, float] = {}                 # sha256(code) -> expiry timestamp

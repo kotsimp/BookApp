@@ -451,7 +451,10 @@ def update_job(job_id: str, **kwargs):
                 kwargs.pop("progress", None)
                 kwargs.pop("output_path", None)
                 kwargs.pop("error", None)
+        from backend.safe_errors import public_text
         for k, v in kwargs.items():
+            if k in ("error", "current_step"):
+                v = public_text(v)  # an exception's own text: no server paths, no keys (the log keeps it whole)
             setattr(job, k, v)
         job.updated_at = time.time()
         # Persist to SQLite

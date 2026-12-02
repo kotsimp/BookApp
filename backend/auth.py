@@ -52,7 +52,7 @@ _SCRYPT_MAXMEM = 64 * 1024 * 1024
 # Reachable without signing in: health checks, the login/setup page and the endpoints it uses
 OPEN_PATHS = frozenset({
     "/api/health", "/api/auth/status", "/api/auth/login", "/api/auth/setup", "/api/auth/logout",
-    "/login", "/setup", "/login.html", "/favicon.ico",
+    "/login", "/setup", "/login.html", "/favicon.ico", "/robots.txt",  # search engines: keep out (robots.txt)
     # the app's icons and manifest: the sign-in page's tab and a phone's home-screen shortcut show them
     "/icon.svg", "/icon-32.png", "/icon-192.png", "/icon-512.png", "/apple-touch-icon.png", "/manifest.json",
     "/i18n.js",  # the sign-in page's Greek / English switch
@@ -514,6 +514,11 @@ def delete_user(actor: Actor, user_id: str, ip: str = "", detail: str = "") -> D
         c.execute("DELETE FROM user_ai_engines WHERE user_id = ?", (user_id,))  # and paid engine keys (Claude, OpenAI)
         c.execute("DELETE FROM user_languages WHERE user_id = ?", (user_id,))  # and the languages they turned on
         c.execute("DELETE FROM users WHERE id = ?", (user_id,))
+    try:
+        from backend import ai_engines
+        ai_engines.forget_spending(user_id)  # their paid months and monthly limit (data/paid_spending.json)
+    except Exception as e:
+        logger.warning(f"Paid spending of a deleted user not removed: {e}")
     audit(actor, "user_deleted", row["username"], detail, ip)
     return _public(row)
 

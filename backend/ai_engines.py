@@ -335,6 +335,7 @@ def public_config() -> Dict[str, Any]:
         "paid_engines": {name: {"key": _mask(cfg[name]["key"]), "has_key": bool(cfg[name]["key"]),
                                 "model": cfg[name]["model"], "costs": _model_costs(name)} for name in PAID},
         "ai_engine_catalogue": catalogue(),
+        "paid_spending": spending(),  # this month's paid cost and the user's monthly limit
     }
 
 
@@ -399,6 +400,10 @@ def record_paid_usage(engine: str, model: str, answer: Optional[Answer], cached:
                 t["input_tokens"] += answer.input_tokens + answer.cached_tokens + answer.cache_write_tokens
                 t["output_tokens"] += answer.output_tokens
                 t["cost_usd"] = round(t["cost_usd"] + cost, 6)
+    try:
+        add_month_spend(cost)  # the month's total, for the user's monthly limit
+    except Exception as e:  # never loses the answer that was paid for
+        logger.warning(f"[AI engine] The month's spending was not saved: {e}")
     return cost
 
 
@@ -417,6 +422,138 @@ def paid_usage_by_user_today() -> Dict[str, Dict[str, Dict[str, Any]]]:
         if _DAILY["date"] != time.strftime("%Y-%m-%d"):
             return {}
         return {uid: {e: dict(u) for e, u in per.items()} for uid, per in _DAILY["by_owner"].items() if uid}
+
+
+# ---------------------------------------------------------------------------
+# What a month cost, and the monthly limit the user set (data/paid_spending.json)
+# ---------------------------------------------------------------------------
+# {owner: {"limit_usd": 20.0, "months": {"2026-12": 3.2104}}}: per user with accounts on, "" for the server's one
+# setting with accounts off. On disk, unlike today's usage above. Once a month reached its limit, every paid request
+# is refused (the job stops with the reason; Gemini stays free); requests already running when it is reached still
+# finish (at most 4 at once per engine), so a month may end a little above it.
+
+_SPEND_NAME = "paid_spending.json"
+_SPEND_LOCK = threading.Lock()
+MONTHS_KEPT = 24
+MAX_MONTHLY_LIMIT = 100000.0
+
+
+def _spend_path():
+    from backend import database
+    return database.DB_DIR / _SPEND_NAME
+
+
+def _spend_owner(owner: Any = "current") -> str:
+    if owner != "current":
+        return owner or ""
+    return _owner() or ""
+
+
+def _load_spending() -> Dict[str, Any]:
+    import json
+    path = _spend_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except FileNotFoundError:
+        return {}
+    except Exception as e:
+        from backend.series import keep_unreadable
+        logger.warning(f"[AI engine] {_SPEND_NAME} unreadable, starting empty (a copy is kept as .corrupt): {e}")
+        keep_unreadable(path)
+        return {}
+
+
+def _save_spending(data: Dict[str, Any]) -> None:
+    import json
+    import os
+    import uuid
+    path = _spend_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f".{path.name}.{uuid.uuid4().hex[:8]}.tmp")
+    try:
+        tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
+        os.replace(tmp, path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
+def _owner_spending(data: Dict[str, Any], who: str) -> Dict[str, Any]:
+    mine = data.get(who)
+    if not isinstance(mine, dict):
+        mine = data[who] = {}
+    if not isinstance(mine.get("months"), dict):
+        mine["months"] = {}
+    return mine
+
+
+def add_month_spend(cost: float, owner: Any = "current") -> None:
+    """Adds a paid request's cost to its user's month (or the server's, accounts off)."""
+    if not cost or cost <= 0:
+        return
+    who, month = _spend_owner(owner), time.strftime("%Y-%m")
+    with _SPEND_LOCK:
+        data = _load_spending()
+        months = _owner_spending(data, who)["months"]
+        months[month] = round(float(months.get(month) or 0) + cost, 6)
+        for old in sorted(months)[:-MONTHS_KEPT]:
+            del months[old]
+        _save_spending(data)
+
+
+def spending(owner: Any = "current") -> Dict[str, Any]:
+    """{'month': 'YYYY-MM', 'spent_usd': this month's paid requests, 'limit_usd': the limit, 0 for none}."""
+    who, month = _spend_owner(owner), time.strftime("%Y-%m")
+    with _SPEND_LOCK:
+        mine = _load_spending().get(who)
+    mine = mine if isinstance(mine, dict) else {}
+    months = mine.get("months") if isinstance(mine.get("months"), dict) else {}
+    try:
+        spent, limit = float(months.get(month) or 0), float(mine.get("limit_usd") or 0)
+    except (TypeError, ValueError):
+        spent, limit = 0.0, 0.0
+    return {"month": month, "spent_usd": round(spent, 4), "limit_usd": limit}
+
+
+def set_monthly_limit(value: Any) -> Dict[str, Any]:
+    """The current user's (or the server's) monthly limit in US dollars; 0 removes it. ValueError for the user."""
+    try:
+        value = float(value)
+    except (TypeError, ValueError):
+        value = -1.0
+    if not 0 <= value <= MAX_MONTHLY_LIMIT:  # also NaN
+        raise ValueError(f"Το μηνιαίο όριο δαπάνης είναι ποσό σε δολάρια, από 0 (χωρίς όριο) έως {MAX_MONTHLY_LIMIT:.0f}.")
+    if _owner() == "":
+        raise ValueError("The AI engine belongs to a signed-in user.")
+    who = _spend_owner()
+    with _SPEND_LOCK:
+        data = _load_spending()
+        mine = _owner_spending(data, who)
+        if value:
+            mine["limit_usd"] = round(value, 2)
+        else:
+            mine.pop("limit_usd", None)
+        _save_spending(data)
+    return spending()
+
+
+def month_limit_reached(owner: Any = "current") -> Optional[str]:
+    """The reason a paid request is refused (the month reached its limit), or None."""
+    s = spending(owner)
+    if s["limit_usd"] and s["spent_usd"] >= s["limit_usd"]:
+        return (f"Έφτασε το μηνιαίο όριο δαπάνης για Claude και OpenAI: ${s['spent_usd']:.2f} από "
+                f"${s['limit_usd']:.2f} αυτόν τον μήνα. Αυξήστε το όριο στο 🔑 ή διαλέξτε το Gemini (δωρεάν).")
+    return None
+
+
+def forget_spending(user_id: str) -> None:
+    """A deleted user's months and limit go too."""
+    if not user_id:
+        return
+    with _SPEND_LOCK:
+        data = _load_spending()
+        if data.pop(user_id, None) is not None:
+            _save_spending(data)
 
 
 # ---------------------------------------------------------------------------
@@ -613,6 +750,9 @@ async def generate(engine: str, system: str, text: str, image: Optional[tuple] =
         raise PaidEngineError(f"Δεν υπάρχει κλειδί {ENGINES.get(engine, {}).get('label', engine)}: "
                               f"βάλτε το στο 🔑 ή διαλέξτε το Gemini (δωρεάν).")
     key, model = cfg[engine]["key"], cfg[engine]["model"]
+    stop = month_limit_reached()  # the user's monthly limit (🔑): reached, no more paid requests this month
+    if stop:
+        raise PaidEngineError(stop)
     mod = _module(engine)
     async with _semaphore(engine):
         try:

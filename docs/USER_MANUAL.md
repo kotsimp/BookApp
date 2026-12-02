@@ -194,6 +194,15 @@ Insights result, each question. BookApp never switches to them by itself, and sa
    **🔍 Έλεγχος κλειδιού (δωρεάν)** asks the company whether it accepts the key, without any charge.
 3. Press **💾 Αποθήκευση μηχανής AI**. A 💳 notice confirms the engine.
 
+**💳 A monthly spending limit.** Under the engines, **Μηνιαίο όριο δαπάνης για Claude και OpenAI** takes the most a month
+may cost you, in US dollars, for both engines together (empty or 0: no limit), saved with **💾 Αποθήκευση μηχανής AI**.
+Next to it: what this month cost so far (*Αυτόν τον μήνα: $3.20 από $25.00.*, in red once it is reached). The
+translation estimate warns when a job may not fit in what is left. Once the month reaches the limit, BookApp sends no
+more paid requests until the next month or until you raise it: a job that is running stops with the reason, and Gemini
+(free) still works. The few requests already on their way when the limit is reached still finish, so a month can end a
+few cents above it. With user accounts, each user sets their own. It counts BookApp's requests only: a limit in your
+Anthropic or OpenAI account protects you everywhere.
+
 | Engine | Models (price per million tokens, input / output) | Default |
 |---|---|---|
 | Claude (Anthropic) | Opus 5.5 ($4 / $20), Sonnet 5.5 ($2 / $10), Haiku 5.5 ($0.10 / $0.50) | Opus 5.5 |

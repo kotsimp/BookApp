@@ -69,8 +69,10 @@ def _run_in_sandbox() -> int:
         for var in ("GEMINI_API_KEY", "GEMINI_API_KEYS", "GEMINI_QUOTA_EXHAUSTED_UNTIL", "BOOKAPP_PAIRING",
                     "BOOKAPP_TRUST_LOOPBACK", "FINAL_REFINEMENT_ENABLED", "BOOKAPP_AUTH", "BOOKAPP_COOKIE_SECURE"):
             env.pop(var, None)
+        # the suites send hundreds of uploads and jobs from one address in minutes: the request limits
+        # (backend/rate_limit.py) are off for them, and tested on their own
         env.update(BOOKAPP_TEST_MODE="1", BOOKAPP_TEST_PORT=str(port), PYTHONIOENCODING="utf-8",
-                   PYTHONDONTWRITEBYTECODE="1")
+                   PYTHONDONTWRITEBYTECODE="1", BOOKAPP_RATE_LIMIT="0")
         return subprocess.run([sys.executable, str(sandbox / "run_all_tests.py"), *sys.argv[1:]],
                               cwd=str(sandbox), env=env).returncode
     finally:

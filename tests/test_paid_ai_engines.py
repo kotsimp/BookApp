@@ -227,10 +227,11 @@ class Base(unittest.TestCase):
     def forget_measurements():
         ai_engines._MEASURE.clear()
         ai_engines._measure_loaded = True
-        try:
-            ai_engines._measure_path().unlink()
-        except FileNotFoundError:
-            pass
+        for path in (ai_engines._measure_path(), ai_engines._spend_path()):  # and the months' spending, the limits
+            try:
+                path.unlink()
+            except FileNotFoundError:
+                pass
 
     def accounts_on(self):
         os.environ["BOOKAPP_AUTH"] = "1"
@@ -728,6 +729,118 @@ class TestHttp(Base):
         self.assertNotIn(mask_api_key(K_CLAUDE), json.dumps(js), "spend, never keys")
 
 
+class TestHttpMonthlyLimit(TestHttp):
+    """The limit through the 🔑 window's endpoint, in the estimate and in a translation it stops."""
+
+    def test_the_limit_in_settings_estimate_and_translation(self):
+        self.pick("anthropic", anthropic=K_CLAUDE)
+        st, _, js = req("POST", "/api/settings", body={"paid_monthly_limit_usd": 25})
+        self.assertEqual((st, js["paid_spending"]["limit_usd"]), (200, 25), js)
+        self.assertEqual(req("GET", "/api/settings")[2]["paid_spending"]["limit_usd"], 25)
+        st, _, js = req("POST", "/api/settings", body={"paid_monthly_limit_usd": -5})
+        self.assertEqual(st, 400)
+        self.assertIn("μηνιαίο όριο", js["detail"])
+        job = self.upload(["The lighthouse keeper climbed the narrow stairs every evening. " * 40] * 6, name="l.docx")
+        st, _, e = req("GET", f"/api/translate/estimate/{job}?ai_polish=true&output_format=pdf")
+        self.assertEqual(e["paid"]["month_left_usd"], 25)
+        ai_engines.add_month_spend(30)  # the month is past its limit
+        st, _, e = req("GET", f"/api/translate/estimate/{job}?ai_polish=true&output_format=pdf")
+        self.assertEqual(e["paid"]["month_left_usd"], 0)
+        FakeClaude.answer = staticmethod(self.claude_translates)
+        req("POST", "/api/translate", body={"job_id": job, "source_lang": "english", "target_lang": "greek",
+                                            "output_format": "docx", "ai_polish": True})
+        res = self.wait(job)
+        self.assertEqual(res["status"], "error")
+        self.assertTrue(res["error"].startswith("Έφτασε το μηνιαίο όριο δαπάνης για Claude και OpenAI"), res["error"])
+        self.assertEqual(FakeClaude.calls, [], "not one paid request")
+        st, _, js = req("POST", "/api/settings", body={"paid_monthly_limit_usd": 0})
+        self.assertEqual(js["paid_spending"]["limit_usd"], 0)
+        st, _, e = req("GET", f"/api/translate/estimate/{job}?ai_polish=true&output_format=pdf")
+        self.assertNotIn("month_left_usd", e["paid"], "no limit, nothing left to say")
+
+    # the class's own tests are TestHttp's: not run twice
+    test_a_translation_with_claude = test_a_rejected_key_stops_the_translation_with_its_message = None
+    test_the_estimate_gives_the_cost = test_settings_check_key_and_spend_per_user = None
+
+
+# ===========================================================================
+# The monthly spending limit (the user's request: "AI spending doesn't bankrupt me")
+# ===========================================================================
+
+class TestMonthlyLimit(Base):
+
+    def setUp(self):
+        super().setUp()
+        self.pick("anthropic", anthropic=K_CLAUDE)
+        FakeClaude.answer = staticmethod(lambda p: claude_msg(inp=1000, out=500))  # $0.014 a request
+
+    def test_the_month_adds_up_and_the_limit_stops_paid_requests(self):
+        run(ai_engines.generate("anthropic", SYSTEM, TEXT))
+        run(ai_engines.generate("anthropic", SYSTEM, TEXT))
+        spent = ai_engines.spending()
+        self.assertAlmostEqual(spent["spent_usd"], 0.028, places=6)
+        self.assertEqual((spent["limit_usd"], spent["month"]), (0, time.strftime("%Y-%m")), "no limit until set")
+        self.assertEqual(ai_engines.set_monthly_limit(0.02)["limit_usd"], 0.02)
+        sent = len(FakeClaude.calls)
+        with self.assertRaises(ai_engines.PaidEngineError) as cm:
+            run(ai_engines.generate("anthropic", SYSTEM, TEXT))
+        self.assertEqual(len(FakeClaude.calls), sent, "nothing sent, nothing charged")
+        self.assertEqual(str(cm.exception), "Έφτασε το μηνιαίο όριο δαπάνης για Claude και OpenAI: $0.03 από $0.02 "
+                                             "αυτόν τον μήνα. Αυξήστε το όριο στο 🔑 ή διαλέξτε το Gemini (δωρεάν).")
+        self.assertNotIsInstance(cm.exception, ai_polisher.DailyQuotaExhaustedError,
+                                 "never taken for a Gemini quota stop (each retry would cost)")
+        ai_engines.set_monthly_limit(10)
+        run(ai_engines.generate("anthropic", SYSTEM, TEXT))
+        ai_engines.set_monthly_limit(0)
+        self.assertEqual(ai_engines.spending()["limit_usd"], 0, "0 removes the limit")
+        self.assertIsNone(ai_engines.month_limit_reached())
+
+    def test_the_limit_is_an_amount(self):
+        for bad in (-1, "abc", float("nan"), 1e9, None):
+            with self.assertRaises(ValueError, msg=repr(bad)):
+                ai_engines.set_monthly_limit(bad)
+        self.assertEqual(ai_engines.set_monthly_limit("12.5")["limit_usd"], 12.5)
+
+    def test_past_months_do_not_count_and_old_ones_go(self):
+        path = ai_engines._spend_path()
+        path.parent.mkdir(parents=True, exist_ok=True)
+        old = {f"{2000 + i // 12}-{i % 12 + 1:02d}": 1.0 for i in range(30)}
+        path.write_text(json.dumps({"": {"limit_usd": 1, "months": old}}), encoding="utf-8")
+        self.assertEqual(ai_engines.spending()["spent_usd"], 0, "only this month counts")
+        self.assertIsNone(ai_engines.month_limit_reached())
+        ai_engines.add_month_spend(0.5)
+        months = json.loads(path.read_text(encoding="utf-8"))[""]["months"]
+        self.assertEqual(len(months), ai_engines.MONTHS_KEPT)
+        self.assertEqual(months[time.strftime("%Y-%m")], 0.5)
+        path.write_text("{ not json", encoding="utf-8")
+        self.assertEqual(ai_engines.spending()["spent_usd"], 0, "an unreadable file: kept aside, started afresh")
+        corrupt = path.with_name(path.name + ".corrupt")
+        self.assertEqual(corrupt.read_text(encoding="utf-8"), "{ not json")
+        corrupt.unlink()
+
+    def test_each_user_their_own_month_and_limit(self):
+        self.accounts_on()
+        boss = self.users("boss", role="admin")[0]
+        anna, ben = self.users("anna", "ben")
+        for uid in (anna, ben):
+            with acting_for_keys(uid):
+                self.pick("anthropic", anthropic=K_CLAUDE)
+        with acting_for_keys(anna):
+            run(ai_engines.generate("anthropic", SYSTEM, TEXT))
+            ai_engines.set_monthly_limit(0.01)
+            with self.assertRaises(ai_engines.PaidEngineError):
+                run(ai_engines.generate("anthropic", SYSTEM, TEXT))
+        with acting_for_keys(ben):
+            self.assertEqual(ai_engines.spending()["spent_usd"], 0)
+            run(ai_engines.generate("anthropic", SYSTEM, TEXT))  # Anna's limit is hers
+        with acting_for_keys(""):
+            with self.assertRaises(ValueError):
+                ai_engines.set_monthly_limit(5)
+        auth.delete_user({"id": boss, "username": "boss", "role": "admin"}, anna)
+        self.assertNotIn(anna, json.loads(ai_engines._spend_path().read_text(encoding="utf-8")),
+                         "a deleted user's months and limit go too")
+
+
 # ===========================================================================
 # The real cost: measured from every request, used by every estimate
 # ===========================================================================
@@ -881,9 +994,12 @@ const mk = (id, data) => ({ id, dataset: data || {}, style: { display: 'none' },
   title: '', classList: { toggle() {} } });
 const notes = [mk('n1', { paidNote: 'translate' }), mk('n2', { paidNote: 'audiobook' }), mk('n3', { paidNote: 'ask' })];
 const nav = mk('nav-gemini-quota-badge');
+const classes = new Set();
+const els = { 'nav-gemini-quota-badge': nav, 'ai-engine-monthly-limit': { value: '' },
+  'ai-engine-month-spent': { textContent: '', classList: { toggle: (c, on) => (on ? classes.add(c) : classes.delete(c)) } } };
 const ctx = vm.createContext({ console, API: '/api', toasts: [],
   document: { querySelectorAll: (sel) => (sel === '.paid-engine-note' ? notes : []),
-              getElementById: (id) => (id === 'nav-gemini-quota-badge' ? nav : null), querySelector: () => null },
+              getElementById: (id) => els[id] || null, querySelector: () => null },
   escHtml: (s) => String(s), toast: (m, t) => ctx.toasts.push([m, t]), setTimeout: () => 0 });
 vm.runInContext(fs.readFileSync('frontend/ai_engine.js', 'utf8'), ctx);
 const cat = { prices_as_of: '2026-12-01', engines: {
@@ -936,7 +1052,47 @@ assert.strictEqual(en('✅ Πραγματικό κόστος: $0.0213 για 1 �
 assert.strictEqual(en('Η δοκιμή στέλνει ένα πραγματικό αίτημα (μία σελίδα κειμένου) στο Claude Opus 5.5 και χρεώνεται στον λογαριασμό σας στην Anthropic: περίπου $0.05. Συνέχεια;'),
   'The test sends one real request (one page of text) to Claude Opus 5.5 and is charged to your Anthropic account: about $0.05. Continue?');
 assert.strictEqual(en('🧪 Δοκιμή πραγματικού κόστους'), '🧪 Test the real cost');
-process.stdout.write('OK');
+// the monthly spending limit (🔑): the field, this month's cost, the estimate's warnings, what is saved
+ctx.applyAiEngineState({ ai_engine: 'anthropic', ai_engine_label: 'Claude Opus 5.5', paid_engines: {}, ai_engine_catalogue: cat,
+  paid_spending: { month: '2026-12', spent_usd: 3.2, limit_usd: 25 } });
+ctx.renderMonthlyLimit();
+assert.strictEqual(els['ai-engine-monthly-limit'].value, '25');
+assert.strictEqual(els['ai-engine-month-spent'].textContent, 'Αυτόν τον μήνα: $3.20 από $25.00.');
+assert.strictEqual(en(els['ai-engine-month-spent'].textContent), 'This month: $3.20 of $25.00.');
+assert(!classes.has('over'));
+ctx.applyAiEngineState({ ai_engine: 'anthropic', ai_engine_label: 'Claude Opus 5.5', paid_engines: {}, ai_engine_catalogue: cat,
+  paid_spending: { month: '2026-12', spent_usd: 25.4, limit_usd: 25 } });
+ctx.renderMonthlyLimit();
+assert(classes.has('over'), 'the month reached its limit: marked');
+ctx.applyAiEngineState({ ai_engine: 'gemini', ai_engine_label: 'Gemini', paid_engines: {}, ai_engine_catalogue: cat,
+  paid_spending: { month: '2026-12', spent_usd: 0, limit_usd: 0 } });
+ctx.renderMonthlyLimit();
+assert.strictEqual(els['ai-engine-monthly-limit'].value, '', 'no limit: an empty field');
+assert.strictEqual(en(els['ai-engine-month-spent'].textContent), 'This month: $0.00.');
+const paidEst = (left) => ctx.formatPaidEstimate({ total: 12, paid: { model_label: 'Claude Opus 5.5', company: 'Anthropic',
+  low_usd: 1.2, high_usd: 2.05, month_left_usd: left } });
+assert(paidEst(1.5).includes('⚠️ Μένουν $1.50 από το μηνιαίο όριο: η εργασία μπορεί να σταματήσει πριν τελειώσει.'), paidEst(1.5));
+assert(paidEst(0).includes('⛔ Το μηνιαίο όριο δαπάνης έχει εξαντληθεί'), paidEst(0));
+assert(!paidEst(5).includes('μηνιαίο όριο'), 'it fits: no warning');
+assert(!ctx.formatPaidEstimate({ total: 1, paid: { model_label: 'x', company: 'y', low_usd: 9, high_usd: 9 } }).includes('όριο'));
+assert.strictEqual(en('⚠️ Μένουν $1.50 από το μηνιαίο όριο: η εργασία μπορεί να σταματήσει πριν τελειώσει.'),
+  '⚠️ $1.50 left of the monthly limit: the job may stop before it finishes.');
+assert.strictEqual(en('Έφτασε το μηνιαίο όριο δαπάνης για Claude και OpenAI: $25.40 από $25.00 αυτόν τον μήνα. Αυξήστε το όριο στο 🔑 ή διαλέξτε το Gemini (δωρεάν).'),
+  'The monthly spending limit for Claude and OpenAI was reached: $25.40 of $25.00 this month. Raise the limit in 🔑 or pick Gemini (free).');
+assert.strictEqual(en('Too many requests in a short time: try again in 3 minute(s).'), 'Too many requests in a short time: try again in 3 minute(s).');
+assert.strictEqual(i.I18N.text('Too many requests in a short time: try again in 3 minute(s).', 'el'),
+  'Πάρα πολλά αιτήματα σε λίγο χρόνο: δοκιμάστε ξανά σε 3 λεπτό(ά).');
+const saved = [];
+ctx.fetch = async (url, opts) => { saved.push(JSON.parse(opts.body)); return { ok: true, json: async () => ({}) }; };
+els['ai-engine-monthly-limit'].value = '12,5';
+ctx.saveAiEngine().then(() => {
+  assert.strictEqual(saved[0].paid_monthly_limit_usd, 12.5, 'saved with the engine (a comma counts as the decimal point)');
+  els['ai-engine-monthly-limit'].value = '';
+  return ctx.saveAiEngine();
+}).then(() => {
+  assert.strictEqual(saved[1].paid_monthly_limit_usd, 0, 'an empty field: no limit');
+  process.stdout.write('OK');
+}).catch((e) => { console.error(e); process.exit(1); });
 """
         r = subprocess.run([node, "-e", harness], capture_output=True, text=True, encoding="utf-8", timeout=30,
                            cwd=str(ROOT))
