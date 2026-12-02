@@ -899,6 +899,14 @@ class PageTests(unittest.TestCase):
         css = Path("frontend/style.css").read_text(encoding="utf-8")
         self.assertIn("#tab-insights.ins-series-mode #ins-more-card", css)
         self.assertIn("#tab-insights:not(.ins-series-mode) .ins-series-only", css)
+        # a long book title never widens the page on a phone (live finding: Harry Potter's titles, one long line):
+        # the book lists sit in labels that may shrink, and the lists fill them and cut the title
+        for select_id in ("ins-series-until-book", "ins-ask-book"):
+            label = index.split(f'id="{select_id}"', 1)[0].rsplit("<label", 1)[1]
+            self.assertIn("ins-book-field", label, select_id)
+        self.assertIn(".ins-book-field { flex: 1 1 220px; min-width: 0; max-width: 100%; }", css)
+        self.assertIn(".ins-book-field .ins-chapter-select { flex: 1 1 auto; width: 100%; min-width: 0;", css)
+        self.assertIn(".ins-series-pick .form-select { flex: 1 1 220px; min-width: 0;", css)
 
 
 if __name__ == "__main__":

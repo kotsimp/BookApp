@@ -9,7 +9,7 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <link rel="stylesheet" href="style.css?v=2.39.0" />
+  <link rel="stylesheet" href="style.css?v=2.40.0" />
   <script src="i18n.js?v=1.34.0"></script>
   <script src="theme.js?v=1.0.0"></script>
   <!-- App icon: SVG for Chrome/Firefox/Edge, PNG/ICO for Safari, apple-touch-icon for the iPhone/iPad home screen -->
@@ -1108,7 +1108,7 @@
       </div>
       <div class="ins-recap-row">
         <span class="ins-recap-title">🧭 Η σειρά ως τώρα, έως</span>
-        <label class="sample-field"><span>βιβλίο</span>
+        <label class="sample-field ins-book-field"><span>βιβλίο</span>
           <select class="form-select ins-chapter-select" id="ins-series-until-book" aria-label="Έως ποιο βιβλίο της σειράς" onchange="updateSeriesUntil('ins-series-until-book', 'ins-series-until', 'ins-series-until-unit')"></select>
         </label>
         <label class="sample-field"><span id="ins-series-until-unit">σελίδα</span>
@@ -1273,7 +1273,7 @@
         <div class="paid-engine-note" data-paid-note="ask" style="display:none" aria-live="polite"></div>
         <div class="ins-ask-limit">
           <label class="result-extras-toggle"><input type="checkbox" id="ins-ask-limit" onchange="updateAskLimit()" /> <span>🛡️ Χωρίς spoilers: μόνο από όσα έχω διαβάσει, ως</span></label>
-          <label class="sample-field ins-series-only"><span>βιβλίο</span>
+          <label class="sample-field ins-book-field ins-series-only"><span>βιβλίο</span>
             <select class="form-select ins-chapter-select" id="ins-ask-book" aria-label="Ως ποιο βιβλίο της σειράς έχετε διαβάσει" onchange="updateSeriesUntil('ins-ask-book', 'ins-ask-until', 'ins-ask-unit')" disabled></select>
           </label>
           <label class="sample-field"><span id="ins-ask-unit">σελίδα</span>

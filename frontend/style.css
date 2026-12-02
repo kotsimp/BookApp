@@ -2240,7 +2240,12 @@ body.auth-on:not(.auth-admin) .auth-admin-only { display: none !important; }
 #tab-insights:not(.ins-series-mode) .ins-series-only { display: none !important; }
 .ins-series-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 12px; }
 .ins-series-pick .form-label { margin: 0; }
-.ins-series-pick .form-select { flex: 1 1 220px; max-width: 420px; }
+.ins-series-pick .form-select { flex: 1 1 220px; min-width: 0; max-width: 420px; }
+/* a book of the series chosen by its title (the series so far, no spoilers): a long title is cut in the list, never
+   widening the page (a phone showed "Harry Potter and the …" as one line far wider than the screen) */
+.ins-book-field { flex: 1 1 220px; min-width: 0; max-width: 100%; }
+.ins-book-field .ins-chapter-select { flex: 1 1 auto; width: 100%; min-width: 0; text-overflow: ellipsis; }
+#ins-series-list .ins-series-book { overflow-wrap: anywhere; }
 .ins-series-pick .sample-hint { flex: 1 1 100%; }
 #ins-series-list { margin-bottom: 12px; font-size: 0.88rem; color: var(--text-secondary); }
 #ins-series-list .ins-series-book { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 10px; }
