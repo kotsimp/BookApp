@@ -512,6 +512,75 @@ ctx.toast = () => {};
         self.assertIn('onclick="openHistoryJob(', js)
         self.assertIn("await loadHistoryJob(job.job_id", js, "Smart Resume must keep using the translate/audiobook loader")
 
+    def test_an_upload_refused_or_declined_leaves_the_tab_empty(self):
+        """The user's request: a book in a language BookApp does not support is not loaded (Book Insights too); one in
+        a language turned off asks, and declining deletes it. Either way the tab shows no book, never the one before
+        under the new name."""
+        import shutil
+        import subprocess
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node.js not installed")
+        harness = r"""
+const fs = require('fs'); const vm = require('vm'); const assert = require('assert');
+const els = new Map();
+function makeEl(id) {
+  const cls = new Set();
+  return { id, value: '', textContent: '', innerHTML: '', checked: false, disabled: false, dataset: {}, hidden: false,
+    style: { display: '' }, setAttribute() {}, getAttribute() {}, removeAttribute() {}, options: [],
+    classList: { add: (c) => cls.add(c), remove: (c) => cls.delete(c), contains: (c) => cls.has(c), toggle() {} },
+    closest: () => null, addEventListener() {}, focus() {}, appendChild() {}, querySelector: () => null, querySelectorAll: () => [],
+    replaceChildren(...nodes) { this.textContent = nodes.map((x) => x.textContent || '').join(''); },
+    append(...nodes) { this.textContent += nodes.map((x) => x.textContent || '').join(''); } };
+}
+const getEl = (id) => { if (!els.has(id)) els.set(id, makeEl(id)); return els.get(id); };
+const sent = []; let uploadAnswer = null; let answer = true;
+const reply = (status, body) => ({ ok: status < 400, status, statusText: '', json: async () => body, text: async () => JSON.stringify(body) });
+const ctx = vm.createContext({ console, setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {},
+  EventSource: class { close() {} }, FormData: class { append() {} },
+  localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+  fetch: async (url, opts = {}) => {
+    sent.push([opts.method || 'GET', String(url)]);
+    if (String(url).endsWith('/api/upload')) return uploadAnswer;
+    if (/\/analysis$/.test(url)) return reply(200, { meaningful_words: 5000, estimated_pages: 20, detected_language: 'french', file_name: 'Livre.docx' });
+    return reply(200, {});
+  },
+  window: { location: { origin: 'http://127.0.0.1:8000', protocol: 'http:', href: '' }, addEventListener() {}, confirm: () => answer },
+  document: { documentElement: { lang: 'el' }, getElementById: getEl, querySelector: () => null,
+    querySelectorAll: () => [], addEventListener() {}, createElement: makeEl, createTextNode: (t) => ({ textContent: t }),
+    body: { appendChild() {} } } });
+vm.runInContext(fs.readFileSync('frontend/app.js', 'utf8'), ctx);
+vm.runInContext(fs.readFileSync('frontend/languages.js', 'utf8'), ctx);
+vm.runInContext(fs.readFileSync('frontend/insights.js', 'utf8') + '\nglobalThis.__x = { insState };', ctx);
+const toasts = []; ctx.toast = (m) => toasts.push(m);
+(async () => {
+  const { insState } = ctx.__x;
+  insState.jobId = 'earlier-book'; insState.fileName = 'Earlier.pdf';
+  // refused by the server: not loaded, the reason shown, no book in the tab
+  uploadAnswer = reply(422, { detail: 'Το «Boek.docx» είναι σε γλώσσα που δεν υποστηρίζει το BookApp και δεν φορτώθηκε.', unsupported_language: true });
+  await ctx.uploadInsightsDocument({ name: 'Boek.docx' });
+  assert.strictEqual(insState.jobId, null, 'not the earlier book under the new name');
+  assert.ok(getEl('ins-error').textContent.includes('δεν υποστηρίζει το BookApp'), getEl('ins-error').textContent);
+  assert.ok(!getEl('ins-selected-file').classList.contains('visible'));
+  // a language turned off, declined: deleted, no book
+  insState.jobId = 'earlier-book';
+  answer = false;
+  uploadAnswer = reply(200, { job_id: 'job-fr', file_name: 'Livre.docx', detected_language: 'french', language_disabled: 'french' });
+  await ctx.uploadInsightsDocument({ name: 'Livre.docx' });
+  assert.ok(sent.some(([m, u]) => m === 'DELETE' && u.endsWith('/api/jobs/job-fr')), 'the declined book is deleted');
+  assert.strictEqual(insState.jobId, null);
+  // accepted: turned on, the book is read
+  answer = true;
+  await ctx.uploadInsightsDocument({ name: 'Livre.docx' });
+  assert.ok(sent.some(([m, u]) => m === 'POST' && u.endsWith('/api/settings')), 'the language is turned on');
+  assert.strictEqual(insState.jobId, 'job-fr');
+  process.stdout.write('OK');
+})().catch((e) => { process.stdout.write('FAIL ' + (e && e.stack || e)); });
+"""
+        res = subprocess.run([node, "-e", harness], capture_output=True, text=True, timeout=30,
+                             cwd=str(ROOT), encoding="utf-8")
+        self.assertEqual(res.stdout.strip(), "OK", res.stdout + res.stderr)
+
     def test_speech_text_matches_written_text(self):
         md = "## Premise\n\nElena keeps the **light**.\n\n- First point\n- Second point"
         self.assertEqual(bi.speech_text(md), "Premise.\n\nElena keeps the light.\n\nFirst point\nSecond point")

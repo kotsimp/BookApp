@@ -334,30 +334,103 @@ class TestServer(Base):
         finally:
             req("DELETE", f"/api/jobs/{job}")
 
-    def test_the_upload_warns_of_a_language_bookapp_does_not_support(self):
+    def upload_docx(self, name, text):
         import docx
-        _start()
-        fresh_auth_store()
         b = "----lang"
         crlf = "\r\n"
-        for name, text, warned, lang in (("kat.docx", FOREIGN["dutch"], True, "english"),
-                                         ("kot.docx", FOREIGN["ukrainian"], True, "russian"),
-                                         ("cat.docx", SAMPLES["english"], False, "english"),
-                                         ("chat.docx", SAMPLES["french"], False, "french")):
-            d = docx.Document()
-            for _ in range(6):
-                d.add_paragraph(text)
-            buf = __import__("io").BytesIO()
-            d.save(buf)
-            body = (f"--{b}{crlf}Content-Disposition: form-data; name=\"file\"; filename=\"{name}\"{crlf}"
-                    f"Content-Type: application/octet-stream{crlf}{crlf}").encode() + buf.getvalue() + \
-                f"{crlf}--{b}--{crlf}".encode()
-            st, _, js = req("POST", "/api/upload", raw=body, content_type=f"multipart/form-data; boundary={b}")
+        d = docx.Document()
+        for _ in range(6):
+            d.add_paragraph(text)
+        buf = __import__("io").BytesIO()
+        d.save(buf)
+        body = (f"--{b}{crlf}Content-Disposition: form-data; name=\"file\"; filename=\"{name}\"{crlf}"
+                f"Content-Type: application/octet-stream{crlf}{crlf}").encode() + buf.getvalue() + \
+            f"{crlf}--{b}--{crlf}".encode()
+        return req("POST", "/api/upload", raw=body, content_type=f"multipart/form-data; boundary={b}")
+
+    def test_an_upload_in_a_language_bookapp_does_not_support_is_refused(self):
+        """The user's request: a book in a language BookApp does not support is not loaded, in every tab (Book
+        Insights too), with a message; a book of the eight is loaded as before."""
+        from backend.api.common import UPLOAD_DIR
+        _start()
+        fresh_auth_store()
+        before = {d.name for d in UPLOAD_DIR.iterdir() if d.is_dir()}
+        jobs_before = {j["job_id"] for j in req("GET", "/api/jobs")[2]}
+        for name, text in (("kat.docx", FOREIGN["dutch"]), ("kot.docx", FOREIGN["ukrainian"])):
+            st, _, js = self.upload_docx(name, text)
+            self.assertEqual(st, 422, js)
+            self.assertTrue(js["unsupported_language"])
+            self.assertEqual(js["detail"], f"Το «{name}» είναι σε γλώσσα που δεν υποστηρίζει το BookApp και δεν "
+                                           f"φορτώθηκε. Το BookApp μεταφράζει και αφηγείται Αγγλικά, Ελληνικά, "
+                                           f"Γαλλικά, Γερμανικά, Ισπανικά, Ιταλικά, Πορτογαλικά και Ρωσικά.")
+            self.assertNotIn("job_id", js)
+        self.assertEqual({j["job_id"] for j in req("GET", "/api/jobs")[2]}, jobs_before, "no book was loaded")
+        self.assertEqual({d.name for d in UPLOAD_DIR.iterdir() if d.is_dir()} - before - {"tmp"}, set(),
+                         "nothing left on the disk")
+        for name, text, lang in (("cat.docx", SAMPLES["english"], "english"), ("chat.docx", SAMPLES["french"], "french"),
+                                 # only weak evidence (no frequent word of the eight): what an unreadable text layer
+                                 # also looks like; loaded, as before
+                                 ("digital.docx", "Plain digital text. " * 20, "english")):
+            st, _, js = self.upload_docx(name, text)
             try:
-                self.assertEqual(st, 200, js)
-                self.assertEqual((js["unsupported_language"], js["detected_language"]), (warned, lang), name)
+                self.assertEqual((st, js["detected_language"]), (200, lang), name)
             finally:
                 req("DELETE", f"/api/jobs/{js.get('job_id')}")
+        self.assertEqual(languages.unsupported_reason("Plain digital text. " * 80), "prose")
+        self.assertNotIn("prose", languages.CLEAR_EVIDENCE, "weak evidence never refuses a book")
+        self.assertEqual(languages.unsupported_reason((FOREIGN["dutch"] + " ") * 6), "words")
+        self.assertEqual(languages.unsupported_reason((FOREIGN["ukrainian"] + " ") * 6), "cyrillic")
+
+    def test_an_audiobook_is_read_in_its_texts_language(self):
+        """The user's report: a Russian voice once read a book although Russian was turned off and not chosen (a
+        language left chosen on the page). The server refuses a voice language that is not the text's, names the
+        text's language for the page, and judges only a text long enough to tell."""
+        _start()
+        fresh_auth_store()
+        st, _, js = self.upload_docx("cat.docx", SAMPLES["english"])
+        job = js["job_id"]
+        try:
+            for wrong in ("russian", "greek", "french"):
+                st, _, refused = req("POST", "/api/audiobook", body={"job_id": job, "language": wrong,
+                                                                     "voice_name": "Svetlana (Female)"})
+                self.assertEqual(st, 409, refused)
+                self.assertEqual(refused["text_language"], "english")
+                self.assertTrue(refused["detail"].startswith("Το κείμενο είναι στα Αγγλικά, αλλά για το audiobook"),
+                                refused["detail"])
+            st, _, status = req("GET", f"/api/status/{job}")
+            self.assertNotEqual(status["status"], "running", "nothing started")
+            from backend import main
+            short = main.NARRATION_CHECK_LETTERS
+            with mock.patch.object(main, "NARRATION_CHECK_LETTERS", 10 ** 6):
+                st, _, started = req("POST", "/api/audiobook", body={"job_id": job, "language": "french",
+                                                                     "voice_name": "Denise (Female)"})
+            self.assertEqual(st, 200, "a text too short to judge is read as asked")
+            self.assertGreater(short, 0)
+        finally:
+            req("POST", f"/api/jobs/{job}/cancel")
+            req("DELETE", f"/api/jobs/{job}")
+
+    def test_an_upload_in_a_language_turned_off_says_so(self):
+        """The user's request: a book in one of the eight languages that the user has not turned on asks whether to
+        turn it on (the page asks; the upload says which language)."""
+        _start()
+        fresh_auth_store()
+        settings = load_settings()
+        try:
+            save_settings({k: v for k, v in settings.items() if k != "enabled_languages"})  # English and Greek
+            st, _, js = self.upload_docx("chat.docx", SAMPLES["french"])
+            req("DELETE", f"/api/jobs/{js.get('job_id')}")
+            self.assertEqual((st, js["language_disabled"]), (200, "french"))
+            st, _, js = self.upload_docx("cat.docx", SAMPLES["english"])
+            req("DELETE", f"/api/jobs/{js.get('job_id')}")
+            self.assertEqual(js["language_disabled"], "", "turned on: nothing to ask")
+            self.assertEqual(req("POST", "/api/settings", body={"enabled_languages": ["english", "greek", "french"]})[0],
+                             200)
+            st, _, js = self.upload_docx("chat.docx", SAMPLES["french"])
+            req("DELETE", f"/api/jobs/{js.get('job_id')}")
+            self.assertEqual(js["language_disabled"], "", "turned on now")
+        finally:
+            save_settings(settings)
 
 
 # ===========================================================================
@@ -1101,28 +1174,95 @@ const keys = (id) => els.get(id).options.map((o) => o.value);
   audio.value = 'english';
   ctx.setSelectLanguages(audio, ['greek', 'french'], false);
   assert.deepStrictEqual(audio.options.map((o) => o.value), ['greek', 'french']);
-  // a book in a language BookApp does not support: a note under the file and a toast; gone with the next file
-  const note = getEl('tr-lang-warning');
-  note.hidden = true;
-  ctx.showLanguageWarning('tr', { unsupported_language: true, detected_language: 'english' });
-  assert.strictEqual(note.hidden, false);
-  assert.strictEqual(toasts.pop()[1], 'warning');
-  ctx.showLanguageWarning('tr', { unsupported_language: false, detected_language: 'english' });
-  assert.strictEqual(note.hidden, true);
-  ctx.showLanguageWarning('tr', { unsupported_language: true });
-  ctx.showLanguageWarning('tr', null);
-  assert.strictEqual(note.hidden, true, 'another file, or none');
-  // a batch: those files listed under the queue, with or without failed uploads
-  ctx.finishBatchUpload(2, 2, [], ['kat.epub']);
+  // the user's request: a book in a language turned off asks; yes turns it on and keeps the book, no deletes it
+  ctx.applyLanguageSettings({ enabled_languages: ['english', 'greek'] });
+  const asked = []; const requests = [];
+  ctx.fetch = async (url, opts = {}) => {
+    const body = opts.body ? JSON.parse(opts.body) : null;
+    requests.push([opts.method || 'GET', url, body]);
+    return { ok: true, status: 200, json: async () => (body && body.enabled_languages ? { enabled_languages: body.enabled_languages } : {}) };
+  };
+  ctx.window.confirm = (q) => { asked.push(q); return true; };
+  assert.strictEqual(await ctx.confirmBookLanguage({ job_id: 'j0', file_name: 'cat.docx', language_disabled: '' }), true);
+  assert.strictEqual(asked.length, 0, 'a language turned on: nothing to ask');
+  assert.ok(!requests.some(([m]) => m !== 'GET'), 'and nothing sent');
+  assert.strictEqual(await ctx.confirmBookLanguage({ job_id: 'j1', file_name: 'chat.docx', language_disabled: 'french' }), true);
+  assert.strictEqual(asked[0], 'Το «chat.docx» είναι στα Γαλλικά, που δεν είναι ενεργοποιημένα στις γλώσσες σας. '
+    + 'Να ενεργοποιηθούν τα Γαλλικά και να φορτωθεί το βιβλίο;');
+  const find = (m, end) => requests.filter(([rm, ru]) => rm === m && ru.endsWith(end)).pop() || [];
+  const [postMethod, postUrl, postBody] = find('POST', '/api/settings');
+  assert.ok(postMethod === 'POST' && postUrl.endsWith('/api/settings'), postUrl);
+  assert.deepStrictEqual(postBody, { enabled_languages: ['english', 'greek', 'french'] });
+  assert.ok(keys('tr-source-lang').includes('french'), 'offered from now on');
+  ctx.window.confirm = (q) => { asked.push(q); return false; };
+  assert.strictEqual(await ctx.confirmBookLanguage({ job_id: 'j2', file_name: 'hund.docx', language_disabled: 'german' }), false);
+  const [delMethod, delUrl] = find('DELETE', '/api/jobs/j2');
+  assert.ok(delMethod === 'DELETE' && delUrl.endsWith('/api/jobs/j2'), delUrl);
+  assert.strictEqual(toasts.pop()[0], 'Το «hund.docx» δεν φορτώθηκε: τα Γερμανικά δεν ενεργοποιήθηκαν.');
+  assert.ok(!keys('tr-source-lang').includes('german'));
+  // a batch: asked once per language
+  const answers = {};
+  const n = asked.length;
+  assert.strictEqual(await ctx.confirmBookLanguage({ job_id: 'j3', file_name: 'a.docx', language_disabled: 'italian' }, answers), false);
+  assert.strictEqual(await ctx.confirmBookLanguage({ job_id: 'j4', file_name: 'b.docx', language_disabled: 'italian' }, answers), false);
+  assert.strictEqual(asked.length, n + 1, 'once for the whole batch');
+  assert.ok(find('DELETE', '/api/jobs/j3').length && find('DELETE', '/api/jobs/j4').length, 'both books deleted');
+  // a batch: the books not loaded listed under the queue (refused by the server, or their language not turned on)
+  ctx.finishBatchUpload(1, 3, [['kat.epub', 'Το «kat.epub» είναι σε γλώσσα που δεν υποστηρίζει το BookApp'],
+                                ['a.docx', 'η γλώσσα του δεν ενεργοποιήθηκε']]);
   assert.strictEqual(getEl('tr-batch-upload').style.display, '');
-  let listed = getEl('tr-batch-upload-text').innerHTML;
-  assert.ok(listed.includes('γλώσσες του BookApp') && listed.includes('<strong>kat.epub</strong>'), listed);
-  assert.ok(!listed.includes('Δεν ανέβηκαν'), listed);
-  ctx.finishBatchUpload(1, 2, [['bad.pdf', 'κατεστραμμένο']], ['kat.epub']);
-  listed = getEl('tr-batch-upload-text').innerHTML;
-  assert.ok(listed.includes('Δεν ανέβηκαν') && listed.includes('bad.pdf') && listed.includes('kat.epub'), listed);
+  const listed = getEl('tr-batch-upload-text').innerHTML;
+  assert.ok(listed.includes('Δεν ανέβηκαν') && listed.includes('<strong>kat.epub</strong>') && listed.includes('a.docx'), listed);
   ctx.finishBatchUpload(2, 2, []);
   assert.strictEqual(getEl('tr-batch-upload').style.display, 'none', 'nothing to say: hidden, as before');
+  // the user's report: Russian, turned off, stayed chosen and a Russian voice read the book. Turned off: not kept
+  ctx.applyLanguageSettings({ enabled_languages: ['english', 'greek', 'russian'] });
+  ctx.setLangs('english', 'russian');
+  vm.runInContext("state.tr.jobId = null;", ctx); vm.runInContext("state.ab.jobId = null;", ctx);
+  ctx.restrictAudiobookLanguage(null);  // no book's language holds it
+  els.get('ab-lang-select').value = 'russian';
+  assert.strictEqual(els.get('ab-lang-select').value, 'russian');
+  ctx.applyLanguageSettings({ enabled_languages: ['english', 'greek'] });
+  assert.strictEqual(els.get('tr-target-lang').value, 'greek', 'the target goes back to Greek');
+  assert.ok(!keys('tr-target-lang').includes('russian'), 'and Russian is no longer offered');
+  assert.strictEqual(els.get('ab-lang-select').value, 'greek', 'no book in the Audiobook tab: Greek');
+  // a loaded book keeps its own language as the source (and the audiobook its text's, which the server checks)
+  vm.runInContext("state.tr.jobId = \'book-1\';", ctx);
+  ctx.setLangs('french', 'greek');
+  ctx.applyLanguageSettings({ enabled_languages: ['english', 'greek'] });
+  assert.strictEqual(els.get('tr-source-lang').value, 'french', "the book's language stays its source");
+  vm.runInContext("state.tr.jobId = null;", ctx);
+  ctx.applyLanguageSettings({ enabled_languages: ['english', 'greek'] });
+  assert.strictEqual(els.get('tr-source-lang').value, 'english', 'no book: English');
+  // the server refuses an audiobook in another language than its text: the choice follows the text
+  vm.runInContext("state.ab.jobId = \'book-2\';", ctx);
+  getEl('ab-voice-selected').value = 'Svetlana (Female)';
+  els.get('ab-lang-select').value = 'greek';
+  ctx.fetch = async (url) => (url.endsWith('/api/audiobook')
+    ? { ok: false, status: 409, json: async () => ({ detail: 'Το κείμενο είναι στα Αγγλικά, αλλά για το audiobook είχαν επιλεγεί τα Ελληνικά. Η γλώσσα άλλαξε στα Αγγλικά: διαλέξτε φωνή και πατήστε ξανά δημιουργία.', text_language: 'english' }) }
+    : { ok: true, status: 200, json: async () => ({}) });
+  ctx.showError = (prefix, msg) => toasts.push([msg, 'shown']);
+  await ctx.startAudiobook();
+  assert.strictEqual(els.get('ab-lang-select').value, 'english', "the choice follows the text's language");
+  assert.ok(toasts.pop()[0].startsWith('Το κείμενο είναι στα Αγγλικά'), 'and the reason is shown');
+  // their English
+  const i18 = vm.createContext({ console, MutationObserver: class { observe() {} }, CustomEvent: class {},
+    localStorage: { getItem: () => null, setItem() {} }, navigator: { language: 'el-GR' },
+    document: { documentElement: {}, addEventListener() {}, querySelectorAll: () => [], dispatchEvent() {} },
+    window: { alert() {}, confirm() { return true; }, prompt() {} }, NodeFilter: {} });
+  vm.runInContext(fs.readFileSync('frontend/i18n.js', 'utf8') + ';globalThis.I18N = I18N;', i18);
+  const en = (t) => i18.I18N.text(t, 'en');
+  assert.strictEqual(en('Το «kat.epub» είναι σε γλώσσα που δεν υποστηρίζει το BookApp και δεν φορτώθηκε. Το BookApp '
+    + 'μεταφράζει και αφηγείται Αγγλικά, Ελληνικά, Γαλλικά, Γερμανικά, Ισπανικά, Ιταλικά, Πορτογαλικά και Ρωσικά.'),
+    '“kat.epub” is in a language BookApp does not support and was not loaded. BookApp translates and narrates '
+    + 'English, Greek, French, German, Spanish, Italian, Portuguese and Russian.');
+  assert.strictEqual(en('Το «chat.docx» είναι στα French, που δεν είναι ενεργοποιημένα στις γλώσσες σας. Να ενεργοποιηθούν τα French και να φορτωθεί το βιβλίο;'),
+    '“chat.docx” is in French, which is not turned on among your languages. Turn on French and load the book?');
+  assert.strictEqual(en('Το «hund.docx» δεν φορτώθηκε: τα German δεν ενεργοποιήθηκαν.'), '“hund.docx” was not loaded: German was not turned on.');
+  assert.strictEqual(en('✅ Ενεργοποιήθηκαν τα French.'), '✅ French turned on.');
+  assert.strictEqual(en('η γλώσσα του δεν ενεργοποιήθηκε'), 'its language was not turned on');
+  assert.strictEqual(en('Το κείμενο είναι στα English, αλλά για το audiobook είχαν επιλεγεί τα Russian. Η γλώσσα άλλαξε στα English: διαλέξτε φωνή και πατήστε ξανά δημιουργία.'),
+    'The text is in English, but Russian was chosen for the audiobook. The language was changed to English: choose a voice and press create again.');
   console.log('page ok');
 })().catch((e) => { console.error(e); process.exit(1); });
 """
@@ -1137,15 +1277,13 @@ const keys = (id) => els.get(id).options.map((o) => o.value);
     def test_the_page_has_the_choices_and_the_window(self):
         html = (ROOT / "frontend" / "index.html").read_text(encoding="utf-8")
         for needed in ('<select class="lang-select" id="tr-source-lang"', '<select class="lang-select" id="tr-target-lang"',
-                       'id="languages-modal"', 'onclick="openLanguagesModal()"', 'src="languages.js?v=',
-                       'id="tr-lang-warning" role="status" hidden', 'id="ab-lang-warning" role="status" hidden'):
+                       'id="languages-modal"', 'onclick="openLanguagesModal()"', 'src="languages.js?v='):
             self.assertIn(needed, html)
+        self.assertNotIn("lang-warning", html, "a book in another language is refused now: no note under a file")
         self.assertLess(html.index('src="app.js?v='), html.index('src="languages.js?v='), "after app.js (langConfig)")
         i18n = (ROOT / "frontend" / "i18n.js").read_text(encoding="utf-8")
         for pair in ("['🇫🇷 Γαλλικά', '🇫🇷 French']", "['🌍 Γλώσσες', '🌍 Languages']", "['🇷🇺 Ρωσικά', '🇷🇺 Russian']"):
             self.assertIn(pair, i18n)
-        note = re.search(r'id="tr-lang-warning"[^>]*>([^<]+)<', html).group(1)
-        self.assertIn(f"['{note}',", i18n, "the note has its English")
 
 
 if __name__ == "__main__":

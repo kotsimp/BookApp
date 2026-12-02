@@ -609,11 +609,39 @@ def _document_languages(file_path: str, file_type: str) -> tuple:
     except Exception:
         return None, False
     from backend import languages
-    try:
-        foreign = languages.unsupported(sample)
+    try:  # refused only on clear evidence: another alphabet, another language's words or letters
+        foreign = languages.unsupported_reason(sample) in languages.CLEAR_EVIDENCE
     except Exception:
         foreign = False
     return _language_of_sample(sample[:3000]), foreign
+
+
+NARRATION_CHECK_LETTERS = 800  # a shorter text is not judged: a few sentences may read as another language
+
+
+def _narrated_text_language(job, translated_path: Optional[str]) -> Optional[str]:
+    """The language of the text an audiobook will read (its translation, or the original), when it is long enough to
+    tell; None otherwise."""
+    try:
+        if translated_path:
+            sample = Path(translated_path).read_text(encoding="utf-8", errors="replace")[:6000]
+        else:
+            sample = _language_sample(job.file_path, job.file_type, 6000)
+    except Exception:
+        return None
+    if sum(1 for ch in sample if ch.isalpha()) < NARRATION_CHECK_LETTERS:
+        return None
+    return _language_of_sample(sample)
+
+
+def audiobook_language_message(text_language: str, chosen: str) -> str:
+    return (f"Το κείμενο είναι στα {text_language}, αλλά για το audiobook είχαν επιλεγεί τα {chosen}. Η γλώσσα άλλαξε "
+            f"στα {text_language}: διαλέξτε φωνή και πατήστε ξανά δημιουργία.")
+
+
+def unsupported_language_message(file_name: str) -> str:
+    return (f"Το «{file_name}» είναι σε γλώσσα που δεν υποστηρίζει το BookApp και δεν φορτώθηκε. Το BookApp μεταφράζει "
+            f"και αφηγείται Αγγλικά, Ελληνικά, Γαλλικά, Γερμανικά, Ισπανικά, Ιταλικά, Πορτογαλικά και Ρωσικά.")
 
 
 @app.post("/api/upload")
@@ -716,6 +744,18 @@ async def upload_file(file: UploadFile = File(...)):
                                      f"({e.strerror or e}).")
         raise
 
+    # Its language first: a book clearly in a language BookApp does not translate or narrate (Dutch, Polish,
+    # Arabic ...) is not loaded at all (the user's choice: refused everywhere, Book Insights too). A document
+    # without text (a comic, a scan) has no language to judge.
+    detected_language, unsupported_language = await asyncio.to_thread(_document_languages, str(final_path), file_type)
+    if unsupported_language:
+        from backend.api.common import purge_job
+        await asyncio.to_thread(purge_job, job.job_id)
+        logger.info(f"Upload refused: {file.filename} is in a language BookApp does not support.")
+        from fastapi.responses import JSONResponse
+        return JSONResponse({"detail": unsupported_language_message(safe_filename), "unsupported_language": True},
+                            status_code=422)
+
     # Extract and cache cover image from original input if present
     try:
         from backend.exporter import extract_cover_image
@@ -735,8 +775,6 @@ async def upload_file(file: UploadFile = File(...)):
         page_count = await asyncio.to_thread(count_pages, str(final_path), file_type)
     except Exception:
         page_count = 0
-
-    detected_language, unsupported_language = await asyncio.to_thread(_document_languages, str(final_path), file_type)
 
     from backend.parsers import detect_is_graphic_novel
     comic_info = await asyncio.to_thread(detect_is_graphic_novel, str(final_path), file_type, file.filename)
@@ -760,19 +798,23 @@ async def upload_file(file: UploadFile = File(...)):
     )
 
     logger.info(
-        f"Uploaded: {file.filename} → job_id={job.job_id}, pages≈{page_count}, lang={detected_language}"
-        f"{' (a language BookApp does not support)' if unsupported_language else ''}, is_comic={comic_info['is_comic']}, is_scanned={comic_info['is_scanned']}"
+        f"Uploaded: {file.filename} → job_id={job.job_id}, pages≈{page_count}, lang={detected_language}, "
+        f"is_comic={comic_info['is_comic']}, is_scanned={comic_info['is_scanned']}"
     )
-
+    from backend import languages
+    try:
+        turned_on = languages.enabled_languages()
+    except Exception:
+        turned_on = []
     return {
         "job_id": job.job_id,
         "file_name": file.filename,
         "file_type": file_type,
         "estimated_pages": page_count,
         "detected_language": detected_language,
-        # clearly in another language (Dutch, Polish, Arabic ...): the page warns; detected_language is the closest
-        # of BookApp's languages, as before
-        "unsupported_language": unsupported_language,
+        # one of BookApp's languages that this user has not turned on (🌍): the page asks whether to turn it on and
+        # keep the book, or delete it
+        "language_disabled": detected_language if detected_language and detected_language not in turned_on else "",
         "is_comic": is_comic,
         "is_scanned": comic_info["is_scanned"],
         "scan_kind": ("book" if scanned_book else "comic") if scanned_pdf else "",
@@ -1631,6 +1673,17 @@ async def start_audiobook(req: AudiobookRequest, background_tasks: BackgroundTas
         if txt_files:
             txt_files.sort(key=lambda f: f.stat().st_mtime, reverse=True)
             translated_path = str(txt_files[0])
+
+    # The voice's language is the text's: a language left chosen on the page (one the user turned off since, or an
+    # earlier book's) once had a Russian voice read a Greek or English book. The page switches to the text's language.
+    text_language = await asyncio.to_thread(_narrated_text_language, job, translated_path)
+    if text_language and text_language != lang_norm:
+        from backend import languages
+        from fastapi.responses import JSONResponse
+        logger.info(f"[{req.job_id}] Audiobook refused: the text is {text_language}, the voice's language {lang_norm}.")
+        return JSONResponse({"detail": audiobook_language_message(languages.greek_name(text_language),
+                                                                  languages.greek_name(lang_norm)),
+                             "text_language": text_language}, status_code=409)
 
     from backend.gemini_key_pool import resolve_gemini_api_key
     resolved_key = resolve_gemini_api_key(req.api_key)

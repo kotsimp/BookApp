@@ -214,12 +214,18 @@ async function uploadInsightsDocument(file) {
     const res = await fetch(`${API}/upload`, { method: 'POST', body: formData });
     if (!res.ok) throw new Error(await parseApiError(res, 'Η μεταφόρτωση απέτυχε'));
     const data = await res.json();
+    // a book in one of BookApp's languages that is turned off: turn it on and keep the book, or not (it is deleted)
+    if (typeof confirmBookLanguage === 'function' && !(await confirmBookLanguage(data))) {
+      removeInsightsDocument();  // no book here now (the one before is not shown under this name)
+      return;
+    }
     insState.jobId = data.job_id;
     insState.fileName = file.name;
     await loadInsightsAnalysis();
   } catch (err) {
+    // not loaded (a language BookApp does not support, a damaged file): the tab is empty again, with the reason
+    removeInsightsDocument();
     showInsightsError(_insFriendlyNetworkError(err));
-    document.getElementById('ins-file-meta').textContent = 'Σφάλμα';
   }
 }
 

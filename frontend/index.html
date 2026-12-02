@@ -9,8 +9,8 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <link rel="stylesheet" href="style.css?v=2.37.0" />
-  <script src="i18n.js?v=1.31.0"></script>
+  <link rel="stylesheet" href="style.css?v=2.38.0" />
+  <script src="i18n.js?v=1.33.0"></script>
   <script src="theme.js?v=1.0.0"></script>
   <!-- App icon: SVG for Chrome/Firefox/Edge, PNG/ICO for Safari, apple-touch-icon for the iPhone/iPad home screen -->
   <link rel="icon" href="favicon.ico" sizes="48x48" />
@@ -211,7 +211,6 @@
         <div class="file-info">
           <div class="file-info-name" id="tr-file-name" translate="no">filename.pdf</div>
           <div class="file-info-meta" id="tr-file-meta">Loading...</div>
-          <div class="file-lang-warning" id="tr-lang-warning" role="status" hidden>⚠️ Το βιβλίο δεν φαίνεται να είναι σε μία από τις γλώσσες του BookApp (Αγγλικά, Ελληνικά, Γαλλικά, Γερμανικά, Ισπανικά, Ιταλικά, Πορτογαλικά, Ρωσικά), ή το κείμενό του δεν διαβάζεται σωστά. Η μετάφραση με AI συχνά βγαίνει, αλλά οι έλεγχοί της και οι φωνές του audiobook είναι φτιαγμένοι για αυτές τις γλώσσες: ελέγξτε το αποτέλεσμα.</div>
           <div class="upload-bar" id="tr-upload-bar" style="display:none" role="progressbar" aria-label="Ανέβασμα αρχείου" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar-fill" id="tr-upload-bar-fill" style="width:0%"></div></div>
         </div>
         <button type="button" class="btn-sm btn-outline" id="btn-single-add-more" onclick="document.getElementById('tr-file-input').click()" title="Προσθέστε κι άλλα αρχεία για μαζική μετάφραση (έως 20)" style="border-color:rgba(16,185,129,0.45); color:var(--emerald); white-space:nowrap">
@@ -728,7 +727,6 @@
         <div class="file-info">
           <div class="file-info-name" id="ab-file-name" translate="no">filename.pdf</div>
           <div class="file-info-meta" id="ab-file-meta">Loading...</div>
-          <div class="file-lang-warning" id="ab-lang-warning" role="status" hidden>⚠️ Το βιβλίο δεν φαίνεται να είναι σε μία από τις γλώσσες του BookApp (Αγγλικά, Ελληνικά, Γαλλικά, Γερμανικά, Ισπανικά, Ιταλικά, Πορτογαλικά, Ρωσικά), ή το κείμενό του δεν διαβάζεται σωστά. Η μετάφραση με AI συχνά βγαίνει, αλλά οι έλεγχοί της και οι φωνές του audiobook είναι φτιαγμένοι για αυτές τις γλώσσες: ελέγξτε το αποτέλεσμα.</div>
           <div class="upload-bar" id="ab-upload-bar" style="display:none" role="progressbar" aria-label="Ανέβασμα αρχείου" aria-valuemin="0" aria-valuemax="100"><div class="progress-bar-fill" id="ab-upload-bar-fill" style="width:0%"></div></div>
         </div>
         <button class="remove-file-btn" onclick="removeFile('ab')" aria-label="Remove file">✕</button>
@@ -1897,7 +1895,9 @@
         <ul>
           <li>Πατήστε <strong>🌍 Γλώσσες</strong> (δίπλα στην κατεύθυνση μετάφρασης ή στη γλώσσα ήχου), τσεκάρετε όσες θέλετε (τουλάχιστον δύο) και <strong>💾 Αποθήκευση</strong>. Οι επιλογές δείχνουν μόνο αυτές· αρχικά Αγγλικά και Ελληνικά. Με λογαριασμούς χρηστών η επιλογή είναι δική σας.</li>
           <li>Η γλώσσα ενός βιβλίου αναγνωρίζεται στο ανέβασμα, και όταν δεν είναι ενεργοποιημένη. Στην Απλή λειτουργία μεταφράζεται στα Ελληνικά (ένα ελληνικό στα Αγγλικά).</li>
-          <li>Ένα βιβλίο σε <strong>άλλη γλώσσα</strong> (Ολλανδικά, Πολωνικά, Τουρκικά, Ουκρανικά, Αραβικά…) παίρνει μια σημείωση κάτω από το αρχείο. Δεν μπλοκάρεται: η εφαρμογή το παίρνει για την πιο κοντινή της γλώσσα (Ολλανδικά για Αγγλικά, Ουκρανικά για Ρωσικά). Η μετάφραση με AI συχνά βγαίνει, αλλά οι έλεγχοί της και οι φωνές είναι φτιαγμένοι για τις οκτώ γλώσσες: ελέγξτε το αποτέλεσμα.</li>
+          <li>Ένα βιβλίο σε <strong>γλώσσα που δεν υποστηρίζει η εφαρμογή</strong> (Ολλανδικά, Πολωνικά, Τουρκικά, Ουκρανικά, Αραβικά…) <strong>δεν φορτώνεται</strong>: ένα μήνυμα το λέει, σε κάθε καρτέλα. Ένα PDF με κείμενο που δεν διαβάζεται σωστά φορτώνεται κανονικά.</li>
+          <li>Ένα βιβλίο σε μία από τις οκτώ γλώσσες που <strong>δεν έχετε ενεργοποιήσει</strong> ρωτά αν θέλετε να ενεργοποιηθεί η γλώσσα: «ΟΚ» την ενεργοποιεί και φορτώνει το βιβλίο, «Άκυρο» δεν το φορτώνει. Μια γλώσσα που απενεργοποιείτε δεν μένει επιλεγμένη πουθενά.</li>
+          <li>Το <strong>audiobook διαβάζεται στη γλώσσα του κειμένου του</strong>: η γλώσσα της μετάφρασης διαβάζει τη μετάφραση, η γλώσσα του πρωτοτύπου το πρωτότυπο. Αν έχει μείνει επιλεγμένη άλλη γλώσσα, η εφαρμογή δεν ξεκινά: αλλάζει την επιλογή στη γλώσσα του κειμένου για να διαλέξετε φωνή.</li>
           <li>Όλα λειτουργούν όπως στα Αγγλικά ⇄ Ελληνικά: AI Polish, Μέγιστη ποιότητα, δείγμα, ουρά, επεξεργασία, δίγλωσση έκδοση, όλες οι μορφές αρχείων.</li>
           <li>Μια σύντομη γραμμή που έμεινε στη γλώσσα του πρωτοτύπου (επικεφαλίδα, λεζάντα) μεταφράζεται ξανά στο τέλος, σε κάθε κατεύθυνση (και Αγγλικά ⇄ Ελληνικά). Στα Γαλλικά μπαίνει το αδιάσπαστο κενό πριν από ; : ! ? και μέσα στα « », στα Ρωσικά τα εισαγωγικά «».</li>
           <li>Τα ονόματα μιας <strong>📚 σειράς</strong> περνούν από βιβλίο σε βιβλίο σε κάθε γλώσσα, όταν η κατεύθυνση είναι η ίδια (π.χ. Γαλλικά → Ελληνικά), μαζί με τις διορθώσεις σας στο <strong>✏️ Έλεγχος &amp; διόρθωση</strong>· τα λέμε στο AI, που τα κλίνει όπως θέλει η πρόταση.</li>
@@ -2117,7 +2117,9 @@
         <ul>
           <li>Press <strong>🌍 Languages</strong> (next to the translation direction or the audio language), tick the ones you want (at least two) and <strong>💾 Save</strong>. The choices offer only those; English and Greek at first. With user accounts the choice is your own.</li>
           <li>A book's language is recognised on upload, also when it is not turned on. In Basic mode it is translated into Greek (a Greek one into English).</li>
-          <li>A book in <strong>another language</strong> (Dutch, Polish, Turkish, Ukrainian, Arabic…) gets a note under the file. It is not blocked: the app takes it for its closest language (Dutch for English, Ukrainian for Russian). An AI translation often still works, but its checks and the voices are made for the eight languages: check the result.</li>
+          <li>A book in <strong>a language the app does not support</strong> (Dutch, Polish, Turkish, Ukrainian, Arabic…) <strong>is not loaded</strong>: a message says so, in every tab. A PDF whose text cannot be read properly is loaded as usual.</li>
+          <li>A book in one of the eight languages that <strong>you have not turned on</strong> asks whether to turn the language on: OK turns it on and loads the book, Cancel does not load it. A language you turn off no longer stays chosen anywhere.</li>
+          <li>An <strong>audiobook is read in its text's language</strong>: the translation's language reads the translation, the original's language the original. If another language was left chosen, the app does not start: it switches the choice to the text's language for you to pick a voice.</li>
           <li>Everything works as for English ⇄ Greek: AI Polish, Maximum quality, samples, the queue, editing, the bilingual edition, every file format.</li>
           <li>A short line left in the original language (a heading, a caption) is translated again at the end, in every direction (English ⇄ Greek too). French gets its no-break space before ; : ! ? and inside « », Russian its «» quotation marks.</li>
           <li>A <strong>📚 series'</strong> names go on from book to book in every language when the direction is the same (French → Greek, say), with your corrections in <strong>✏️ Review &amp; Edit</strong>; they are told to the AI, which puts them in the case the sentence needs.</li>
@@ -2373,9 +2375,9 @@
   <button type="button" class="btn-sm btn-outline" onclick="hideFileReady()" aria-label="Κλείσιμο">✖</button>
 </div>
 
-<script src="app.js?v=2.37.0"></script>
-<script src="languages.js?v=1.1.0"></script>
-<script src="insights.js?v=2.19.0"></script>
+<script src="app.js?v=2.39.0"></script>
+<script src="languages.js?v=1.3.0"></script>
+<script src="insights.js?v=2.21.0"></script>
 <script src="library.js?v=1.2.0"></script>
 <script src="pairing.js?v=2.9.1"></script>
 <script src="auth.js?v=1.1.3"></script>

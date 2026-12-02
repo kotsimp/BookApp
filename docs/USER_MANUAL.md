@@ -321,19 +321,25 @@ so nothing changes until you want it to. Press **🌍 Γλώσσες** (next to 
 tick the languages you want (at least two) and press **💾 Αποθήκευση**. The choice is kept on the server: with user
 accounts it is yours alone and follows you to every device; without accounts it is the server's one setting.
 
-**Recognised on upload.** A book's language is recognised when you upload it (all eight languages), also when it is not
-one you turned on: it is then offered for that book.
-* **A book in another language** (Dutch, Polish, Swedish, Turkish, Ukrainian, Bulgarian, Arabic, Chinese…): a note in
-  amber under the file, and a toast, say that it does not seem to be in one of BookApp's languages (in a batch, the
-  files are listed under the queue). Nothing is blocked: BookApp takes it for the closest of its languages (Dutch for
-  English, Ukrainian for Russian), which the direction shows. An AI translation often still comes out right, because the
-  AI reads the real language, but BookApp's checks of the translation and the audiobook's voices are made for its eight
-  languages: check the result, and don't make an audiobook of the original. The same note appears for a PDF whose text
-  cannot be read properly. Languages very close to Spanish, Portuguese, Italian or French (Galician, Occitan, Corsican,
-  Asturian…) may not get the note.
+**Recognised on upload.** A book's language is recognised when you upload it, in every tab (Book Insights too):
+* **A book in a language BookApp does not support** (Dutch, Polish, Swedish, Turkish, Ukrainian, Bulgarian, Arabic,
+  Chinese…) **is not loaded**: a message says so, and nothing of it stays on the server (in a batch, such files are
+  listed under the queue with the others not loaded). BookApp refuses a book only on clear evidence (another alphabet,
+  another language's most frequent words or letters); a PDF whose text cannot be read properly is still loaded (the AI
+  translation reads such pages from their image). Languages very close to Spanish, Portuguese, Italian or French
+  (Galician, Occitan, Corsican, Asturian…) may not be recognised as foreign.
+* **A book in one of the eight languages that you have not turned on** asks: *Το «…» είναι στα Γαλλικά, που δεν είναι
+  ενεργοποιημένα στις γλώσσες σας. Να ενεργοποιηθούν τα Γαλλικά και να φορτωθεί το βιβλίο;* **OK** turns the language
+  on (as in 🌍) and loads the book; **Cancel** does not load it. In a batch you are asked once per language.
+* A language you turn off is no longer kept chosen anywhere: a translation target that was in it goes back to Greek
+  (English for a Greek book).
 * Basic Mode: a book in any of the languages is translated into **Greek** (a Greek book into English).
 * Advanced Mode: the book's language becomes the source and the translation language you chose stays (French → English
   if English was chosen). Choosing the same language on both sides swaps them, as **⇄** does.
+* **An audiobook is read in its text's language.** The audio language chooses which text is read: the translation's
+  language reads the translation, the original's language the original. If another language is chosen (one left over
+  from an earlier book), BookApp does not start: it says which language the text is in and switches the choice to it,
+  so that you pick a voice and press create again.
 
 **Translation.** Everything works as for English ⇄ Greek: AI translation with AI Polish, **🏆 Maximum quality**, the
 **🧪 sample**, the free engine without a key, **✨ AI Polish** of a translation (which keeps the text in its language),

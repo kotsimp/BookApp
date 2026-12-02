@@ -2321,9 +2321,6 @@ p.reader-page-target { background: rgba(124, 58, 237, 0.08); border-radius: 6px;
   border: 1px solid var(--border-focus); border-radius: var(--radius-sm); font-size: 0.85rem; }
 .ins-followup[hidden] { display: none; }
 .ins-followup-of { font-size: 0.8rem; color: var(--text-muted); margin: 2px 0 4px; }
-.file-lang-warning { margin-top: 6px; font-size: 0.8rem; line-height: 1.45; color: var(--amber); }
-.file-lang-warning[hidden] { display: none; }
-[data-theme="light"] .file-lang-warning { color: #b45309; }  /* amber readable on white */
 .lang-modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 12px; }
 @media (max-width: 520px) {  /* a phone: the two choices one above the other, the names in full */
   .lang-direction { flex-direction: column; align-items: stretch; gap: 8px; }

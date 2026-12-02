@@ -252,9 +252,20 @@ _SENTENCE_MARK_RE = re.compile(r"[.,;:!?»”)](?=\s)")
 
 
 def unsupported(text: str) -> bool:
+    """Whether a text is in a language BookApp does not support (unsupported_reason says on which evidence)."""
+    return unsupported_reason(text) is not None
+
+
+# The evidence an upload is refused on. The last kind ("prose": almost none of the eight's frequent words) is also what
+# a PDF with an unreadable text layer looks like, or English made of short phrases ("Plain digital text." again and
+# again): such a book is loaded, as before (an unreadable layer is read from the page images by the AI translation).
+CLEAR_EVIDENCE = ("script", "cyrillic", "words", "letters")
+
+
+def unsupported_reason(text: str) -> Optional[str]:
     """Whether a text is clearly in a language BookApp does not support (Dutch, Polish, Ukrainian, Arabic, Chinese
-    ...), for a warning at upload: detect() still names the closest of the eight (Dutch -> English, Ukrainian ->
-    Russian), which the translation, its checks and the audiobook's voices then assume. Only on clear evidence:
+    ...), and on which evidence ("script", "cyrillic", "words", "letters", "prose"), or None. detect() still names the
+    closest of the eight (Dutch -> English, Ukrainian -> Russian). Only on clear evidence:
     another alphabet; Cyrillic with letters Russian does not write (or Bulgarian's ъ without ы); Latin letters none of
     the eight writes; another language's most frequent words (at least 4 of them, and at least half as common as the
     closest of the eight's); or prose with almost none of the eight's frequent words. Measured on the Universal
@@ -289,29 +300,32 @@ def unsupported(text: str) -> bool:
             other += 1  # Arabic, Hebrew, Chinese, Japanese, Korean, Devanagari, Armenian, Georgian ...
     letters = latin + greek + cyrillic + other
     if letters < 300:
-        return False
+        return None
     if other >= 0.5 * letters:
-        return True
+        return "script"
     if greek >= max(latin, cyrillic):
-        return False
+        return None
     if cyrillic > latin:
         if cyr_old >= 0.001 * cyrillic:  # Russian in its spelling before 1918 (ѣ, і)
-            return False
-        return cyr_other >= 0.005 * cyrillic or \
+            return None
+        other_cyrillic = cyr_other >= 0.005 * cyrillic or \
             (cyrillic >= 500 and cyr_y < 0.002 * cyrillic and cyr_hard >= 0.008 * cyrillic)  # Bulgarian
+        return "cyrillic" if other_cyrillic else None
     words = [w.lower() for w in _ANY_WORD_RE.findall(text)]
     n = len(words)
     if n < 60:
-        return False
+        return None
     ours = max(sum(1 for w in words if w in stop) for stop in _STOPWORDS.values()) / n
     unique = set(words)
     theirs = max((sum(1 for w in words if w in stop) / n for stop in _OTHER_STOPWORDS.values()
                   if len(unique & stop) >= 4), default=0.0)
     if (theirs >= 0.08 and theirs >= 2 * ours) or (theirs >= 0.045 and theirs >= 0.5 * ours):
-        return True
+        return "words"
     if latin_other >= 0.015 * latin and ours < 0.10:
-        return True
-    return n >= 150 and ours < 0.03 and len(_SENTENCE_MARK_RE.findall(text)) >= n / 40
+        return "letters"
+    if n >= 150 and ours < 0.03 and len(_SENTENCE_MARK_RE.findall(text)) >= n / 40:
+        return "prose"
+    return None
 
 
 # ---------------------------------------------------------------------------

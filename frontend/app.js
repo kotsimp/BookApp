@@ -382,7 +382,6 @@ function showSelectedFile(prefix, file) {
 
   document.getElementById(`${prefix}-file-icon`).textContent = icon;
   document.getElementById(`${prefix}-file-name`).textContent = file.name;
-  if (typeof showLanguageWarning === 'function') showLanguageWarning(prefix, null);  // the last file's note goes
   showUploadProgress(prefix, file, 0, file.size);
   document.getElementById(`${prefix}-selected-file`).classList.add('visible');
   document.getElementById(`${prefix}-upload-zone`).style.display = 'none';
@@ -396,7 +395,6 @@ function removeFile(prefix) {
     upload.abort();
   }
   hideUploadProgress(prefix);
-  if (typeof showLanguageWarning === 'function') showLanguageWarning(prefix, null);
   state[prefix].file = null;
   state[prefix].jobId = null;
   if (typeof onBookChanged === 'function') onBookChanged(prefix);
@@ -415,6 +413,10 @@ function removeFile(prefix) {
   resetProgress(prefix, false);
   if (prefix === 'ab') {
     restrictAudiobookLanguage(null);
+    if (typeof refreshLanguageChoice === 'function') {  // no book: a language turned off is not kept chosen
+      refreshLanguageChoice(document.getElementById('ab-lang-select'));
+      updateVoices();
+    }
     const transOpt = document.getElementById('ab-translate-option');
     if (transOpt) transOpt.style.display = 'none';
     const useTranslated = document.getElementById('ab-use-translated');
@@ -844,6 +846,11 @@ async function uploadFile(prefix, file) {
       console.log(`[Upload] File was swapped while upload was in flight; ignoring job ${data.job_id}`);
       return;
     }
+    // a book in one of BookApp's languages that is turned off: turn it on and keep the book, or not (it is deleted)
+    if (typeof confirmBookLanguage === 'function' && !(await confirmBookLanguage(data))) {
+      if (state[prefix].file === selected) removeFile(prefix);
+      return;
+    }
     hideUploadProgress(prefix);
     state[prefix].jobId = data.job_id;
     if (typeof onBookChanged === 'function') onBookChanged(prefix);  // its series (library.js)
@@ -877,8 +884,6 @@ async function uploadFile(prefix, file) {
       if (directBtn) directBtn.disabled = false;
     }
     toast(`✅ "${file.name}" uploaded successfully.`, 'success');
-    // a book in a language BookApp does not support (Dutch, Polish, Arabic ...): a note under the file
-    if (typeof showLanguageWarning === 'function') showLanguageWarning(prefix, data);
 
     // Direct upload in Audiobook tab: lock Audio Language to detected document language
     if (prefix === 'ab') {
@@ -1814,6 +1819,17 @@ async function startAudiobook() {
         quota_behavior: quotaBehavior,
       }),
     });
+    if (res.status === 409) {
+      const refused = await res.json().catch(() => ({}));
+      if (refused.text_language && langConfig[refused.text_language]) {
+        // the text is in another language than the one chosen: the choice follows the text, the user picks a voice
+        const langSelect = document.getElementById('ab-lang-select');
+        _offerLanguage(langSelect, refused.text_language);
+        langSelect.value = refused.text_language;
+        updateVoices();
+      }
+      throw new Error(refused.detail || 'Failed to start audiobook generation');
+    }
     if (!res.ok) {
       throw new Error(await parseApiError(res, 'Failed to start audiobook generation'));
     }
@@ -5253,29 +5269,23 @@ function showBatchUploadProgress(index, count, file, fileLoaded, batchLoaded, ba
 }
 
 // After the uploads: the box goes away when all went up, or stays with the files that did not and why
-function finishBatchUpload(uploaded, count, failed, foreign = []) {
+function finishBatchUpload(uploaded, count, failed) {
   const box = document.getElementById('tr-batch-upload');
   const text = document.getElementById('tr-batch-upload-text');
   const fill = document.getElementById('tr-batch-upload-fill');
   if (!box || !text || !fill) return;
   fill.classList.remove('shimmer');
-  if (!failed.length && !foreign.length) {
+  if (!failed.length) {
     box.style.display = 'none';
     fill.style.width = '0%';
     return;
   }
   box.style.display = '';
   fill.style.width = `${Math.round((uploaded / Math.max(count, 1)) * 100)}%`;
-  // the files in a language BookApp does not support: queued, listed here as well as in a toast
-  const foreignHtml = foreign.length
-    ? `⚠️ Δεν φαίνονται να είναι σε μία από τις γλώσσες του BookApp (ελέγξτε τη μετάφρασή τους):<br>`
-      + foreign.map((name) => `• <strong>${escHtml(name)}</strong>`).join('<br>')
-    : '';
-  text.innerHTML = (failed.length
-    ? `⚠️ Ανέβηκαν ${uploaded} από ${count} αρχεία. Δεν ανέβηκαν:<br>`
-      + failed.map(([name, reason]) => `• <strong>${escHtml(name)}</strong>: ${escHtml(reason)}`).join('<br>')
-      + (foreignHtml ? '<br>' : '')
-    : '') + foreignHtml
+  // also the books in a language BookApp does not support (the server refused them) and those whose language the
+  // user chose not to turn on
+  text.innerHTML = `⚠️ Ανέβηκαν ${uploaded} από ${count} αρχεία. Δεν ανέβηκαν:<br>`
+    + failed.map(([name, reason]) => `• <strong>${escHtml(name)}</strong>: ${escHtml(reason)}`).join('<br>')
     + ` <button type="button" class="btn-sm btn-outline" style="margin-left:6px; padding:1px 8px"`
     + ` onclick="document.getElementById('tr-batch-upload').style.display='none'">✕</button>`;
 }
@@ -5346,7 +5356,7 @@ async function enqueueMultipleFiles(files) {
   let added = 0;
   const uploadedPayloads = [];
   const failedUploads = [];  // [name, reason]: listed under the queue when the uploads end, not only in toasts
-  const foreignUploads = [];  // names of files in a language BookApp does not support: listed there too
+  const languageAnswers = {};  // a language turned off: asked once for the whole batch
   const uploadable = filesToUpload.filter((file) => {
     const ok = allowed.includes('.' + file.name.split('.').pop().toLowerCase());
     if (!ok) failedUploads.push([file.name, 'μη υποστηριζόμενο format']);
@@ -5366,9 +5376,9 @@ async function enqueueMultipleFiles(files) {
         continue;
       }
       const upData = await upRes.json();
-      if (upData.unsupported_language) {  // Dutch, Polish, Arabic ...: still queued, with a warning
-        foreignUploads.push(file.name);
-        toast(`⚠️ "${file.name}": δεν φαίνεται να είναι σε μία από τις γλώσσες του BookApp· ελέγξτε τη μετάφραση.`, 'warning');
+      if (typeof confirmBookLanguage === 'function' && !(await confirmBookLanguage(upData, languageAnswers))) {
+        failedUploads.push([file.name, 'η γλώσσα του δεν ενεργοποιήθηκε']);
+        continue;
       }
       const isComic = Boolean(upData.is_comic) || ['.cbz', '.cbr', '.zip'].includes(ext);
       const isScanned = Boolean(upData.is_scanned);
@@ -5380,7 +5390,7 @@ async function enqueueMultipleFiles(files) {
       doneBytes += file.size;
     }
   }
-  finishBatchUpload(uploadedPayloads.length, filesToUpload.length, failedUploads, foreignUploads);
+  finishBatchUpload(uploadedPayloads.length, filesToUpload.length, failedUploads);
 
   // Detect mixed queue (Books + Graphic Novels) BEFORE enqueueing so Auto-Start is safely disabled upfront
   const existingHasComic = (_batchQueueState.items || []).some((it) => it.is_comic);
