@@ -44,6 +44,7 @@ _EXACT: Dict[Tuple[str, str], str] = {
     ("POST", "/api/ai/check-key"): "ai",
     ("POST", "/api/ai/cost-test"): "ai",
     ("POST", "/api/voices/health/check"): "ai",
+    ("POST", "/api/catalog/check"): "ai",
     ("GET", "/api/tts/preview"): "voice",
 }
 _PATTERNS = [

@@ -15,6 +15,7 @@ Welcome to the **AI Book Companion** (DocTranslate & AudioBook) user guide. This
    - [Managing Users (Administrators)](#-managing-users-administrators)
    - [What Uses Gemini (AI Tokens) and What Is Free](#-what-uses-gemini-ai-tokens-and-what-is-free)
    - [Claude and OpenAI: Optional Paid AI Engines](#-claude-and-openai-optional-paid-ai-engines)
+   - [New AI Models and Voices, by Themselves](#-new-ai-models-and-voices-by-themselves)
 2. [Operating Modes: Basic Mode vs Advanced Mode](#2-operating-modes-basic-mode-vs-advanced-mode)
 3. [Document Translation](#3-document-translation)
    - [Supported File Formats](#supported-file-formats)
@@ -254,6 +255,14 @@ how much the model "thinks" (billed as output too), so BookApp measures it inste
 * To go back, choose **✨ Gemini** and save. Emptying a paid key's field and saving removes the key.
 
 ---
+
+### 🆕 New AI Models and Voices, by Themselves
+Once a day BookApp looks for new Gemini models and new Microsoft voices, and keeps itself current:
+* A **newer Gemini model** that answers with your keys is used first, for translations, Book Insights and comics.
+* **New Microsoft voices** of the eight languages appear in the voice choice of their language, after they have read a test sentence.
+* **Failed or obsolete ones are dropped:** a model Google no longer offers or that keeps failing, a voice Microsoft withdrew or that refuses to speak. A voice you had chosen is then read by another voice of its language; the last voice of a language always stays.
+
+A banner at the top, **🆕 Τα μοντέλα AI και οι φωνές ενημερώθηκαν**, lists what changed until you close it with **✕**. Model changes are shown to administrators (to everyone without user accounts). Nothing to set up.
 
 ## 2. Operating Modes: Basic Mode vs Advanced Mode
 

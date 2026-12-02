@@ -70,6 +70,7 @@ _ADMIN_ONLY = (
     ("*", "/api/auth/users", True),
     ("*", "/api/auth/audit", False),
     ("*", "/api/voices/health/check", False),
+    ("*", "/api/catalog/check", False),
 )
 
 _MESSAGES = {

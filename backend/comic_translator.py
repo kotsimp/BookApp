@@ -882,6 +882,12 @@ def reset_vision_model_cache() -> None:
     _CACHED_VISION_MODEL = None
     _DEAD_VISION_MODELS.clear()
 
+def _note_model(model: str, failure: Optional[str]) -> None:
+    """A model's answer for backend/catalog_updates.py (a lasting failure, or None for a success)."""
+    from backend.ai_polisher import _note_model as note
+    note(model, failure)
+
+
 VISION_MODELS_PRIORITY = [
     # Full Flash models FIRST for accurate Greek spelling, grammar & zero mixed-script glitches
     "gemini-3-flash-preview",
@@ -1129,10 +1135,13 @@ async def _detect_comic_balloons_vision_async(
         session = aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=45))
 
     global _CACHED_VISION_MODEL
-    vision_models = [m for m in VISION_MODELS_PRIORITY if m not in _DEAD_VISION_MODELS]
+    # the models as they are now (backend/catalog_updates.py): a newer Flash first, failed and retired ones dropped
+    from backend.catalog_updates import arrange
+    priority = arrange(VISION_MODELS_PRIORITY)
+    vision_models = [m for m in priority if m not in _DEAD_VISION_MODELS]
     if not vision_models:
         _DEAD_VISION_MODELS.clear()
-        vision_models = list(VISION_MODELS_PRIORITY)
+        vision_models = list(priority)
     if _CACHED_VISION_MODEL and _CACHED_VISION_MODEL in vision_models and "lite" not in _CACHED_VISION_MODEL.lower():
         vision_models = [_CACHED_VISION_MODEL] + [m for m in vision_models if m != _CACHED_VISION_MODEL]
 
@@ -1180,6 +1189,7 @@ async def _detect_comic_balloons_vision_async(
             return False
         detected_items = _clean_items(parsed)
         succeeded = True
+        _note_model(model, None)
         if "lite" not in model.lower():
             _CACHED_VISION_MODEL = model
         if cache_key and detected_items:
@@ -1277,6 +1287,7 @@ async def _detect_comic_balloons_vision_async(
                                 logger.warning(f"Vision model {model} returned unparseable JSON; trying next model...")
                         elif resp.status == 404:
                             _DEAD_VISION_MODELS.add(model)
+                            _note_model(model, "not_found")  # on 3 different days: dropped (catalog_updates)
                             if _CACHED_VISION_MODEL == model:
                                 _CACHED_VISION_MODEL = None
                             logger.info(f"Vision model {model} unavailable (404) — skipping for remaining pages.")
@@ -1338,6 +1349,10 @@ async def _detect_comic_balloons_vision_async(
                                 trip_gemini_quota_exhaustion(delay or 3600.0)
                                 out_of_quota = True
                                 break
+                            if category == "MODEL_TIER_RESTRICTED" or (
+                                    category == "QUOTA_EXCEEDED_DAILY_MODEL"
+                                    and re.search(r"limit:\s*0(?![\d.])", err_detail.lower())):
+                                _note_model(model, "not_available")  # not in the keys' plan
                             if category in ("QUOTA_EXCEEDED_DAILY_MODEL", "MODEL_TIER_RESTRICTED"):
                                 cooldown = delay if category == "QUOTA_EXCEEDED_DAILY_MODEL" and delay else 86400.0
                                 GeminiKeyPool.mark_model_exhausted(api_key, model, cooldown, reason=err_detail[:120])

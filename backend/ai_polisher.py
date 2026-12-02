@@ -150,6 +150,7 @@ STYLE_TEMPERATURES = {
 # Cached discoveries to avoid querying Google ModelService on every single page
 _CACHED_AVAILABLE_MODELS: Optional[list[str]] = None  # the models of the key used last
 _MODELS_BY_KEY: dict[str, list[str]] = {}  # key hash -> its text models: requests take the pool's keys in turn
+_MODELS_LISTED_AT: dict[str, float] = {}  # key hash -> when its list was asked (again after a day)
 _CHECKPOINT_LOCK = threading.RLock()
 
 POLISH_STATUS: dict[str, dict[str, Any]] = {}
@@ -178,6 +179,7 @@ def reset_model_cache():
     global _CACHED_AVAILABLE_MODELS
     _CACHED_AVAILABLE_MODELS = None
     _MODELS_BY_KEY.clear()
+    _MODELS_LISTED_AT.clear()
     reset_gemini_quota_exhaustion()
 
 
@@ -1433,41 +1435,82 @@ async def _get_available_models(api_key: str, session: aiohttp.ClientSession) ->
 
     global _CACHED_AVAILABLE_MODELS
     key_hash = hashlib.sha256(api_key.encode("utf-8")).hexdigest()[:16]
-    # each key is listed once: requests take the pool's keys in turn, so a single cached list would be re-read
-    # on every request
+    # each key is listed once a day (backend/catalog_updates.py: new models taken into use, retired ones dropped):
+    # requests take the pool's keys in turn, so a single cached list would be re-read on every request
+    from backend import catalog_updates
     known = _MODELS_BY_KEY.get(key_hash)
-    if known:
+    if known and time.time() - _MODELS_LISTED_AT.get(key_hash, 0.0) < catalog_updates.MODELS_TTL:
         _CACHED_AVAILABLE_MODELS = known
         return known
 
     url = "https://generativelanguage.googleapis.com/v1beta/models"
     headers = {"x-goog-api-key": api_key}
     try:
-        async with session.get(url, headers=headers, timeout=aiohttp.ClientTimeout(total=10)) as resp:
-            if resp.status == 200:
+        valid_models: list[str] = []
+        page = ""
+        for _ in range(10):  # the list comes in pages: every page, or a model on the second would look retired
+            params = {"pageSize": "1000", **({"pageToken": page} if page else {})}
+            async with session.get(url, headers=headers, params=params,
+                                   timeout=aiohttp.ClientTimeout(total=10)) as resp:
+                if resp.status != 200:
+                    err = await resp.text()
+                    logger.warning(f"Could not list models ({resp.status}): {err}")
+                    raise _ModelListUnavailable()
                 data = await resp.json()
-                models = data.get("models", [])
-                valid_models = []
-                for m in models:
-                    name = m.get("name", "").replace("models/", "")
-                    methods = m.get("supportedGenerationMethods", [])
-                    if "generateContent" not in methods:
-                        continue
-                    if any(p in name.lower() for p in EXCLUDE_PATTERNS):
-                        continue
-                    valid_models.append(name)
+            for m in data.get("models", []):
+                name = m.get("name", "").replace("models/", "")
+                methods = m.get("supportedGenerationMethods", [])
+                if "generateContent" not in methods:
+                    continue
+                if any(p in name.lower() for p in EXCLUDE_PATTERNS):
+                    continue
+                valid_models.append(name)
+            page = data.get("nextPageToken") or ""
+            if not page:
+                break
+        else:
+            raise _ModelListUnavailable()  # an endless list: not taken as complete
 
-                logger.info(f"Discovered {len(valid_models)} valid text Gemini models: {valid_models}")
-                if valid_models:
-                    _MODELS_BY_KEY[key_hash] = valid_models
-                _CACHED_AVAILABLE_MODELS = valid_models
-                return valid_models
-            else:
-                err = await resp.text()
-                logger.warning(f"Could not list models ({resp.status}): {err}")
+        logger.info(f"Discovered {len(valid_models)} valid text Gemini models: {valid_models}")
+        if valid_models:
+            _MODELS_BY_KEY[key_hash] = valid_models
+            _MODELS_LISTED_AT[key_hash] = time.time()
+            try:
+                catalog_updates.after_discovery(valid_models, api_key)  # new ones tried, missing ones counted
+            except Exception as e:
+                logger.warning(f"[Catalog] Gemini's models not recorded: {e}")
+        _CACHED_AVAILABLE_MODELS = valid_models
+        return valid_models
+    except _ModelListUnavailable:
+        pass
     except Exception as e:
         logger.warning(f"Error querying Gemini ModelService: {e}")
+    if known:  # yesterday's list rather than none; asked again in 10 minutes
+        _MODELS_LISTED_AT[key_hash] = time.time() - catalog_updates.MODELS_TTL + 600
+        return known
     return []
+
+
+class _ModelListUnavailable(Exception):
+    pass
+
+
+def _note_model(model: str, failure: Optional[str]) -> None:
+    """A model's answer for backend/catalog_updates.py: a lasting failure ("not_found", "not_available"), or a
+    success (None). Never stops a request."""
+    try:
+        from backend import catalog_updates
+        if failure:
+            catalog_updates.note_model_failure(model, failure)
+        else:
+            catalog_updates.note_model_success(model)
+    except Exception as e:
+        logger.debug(f"[Catalog] {model}: not recorded ({e})")
+
+
+def forget_models_of(api_key: str) -> None:
+    """The key's list of models is asked again at its next use (the daily check)."""
+    _MODELS_LISTED_AT.pop(hashlib.sha256(api_key.encode("utf-8")).hexdigest()[:16], None)
 
 
 async def polish_text_with_gemini(
@@ -2459,10 +2502,14 @@ async def _call_gemini_api(
             # model is tried last for a while instead (_deprioritize_slow_models).
             candidates = []
             discovered = await _get_available_models(active_key, session)
+            # the models as they are now (backend/catalog_updates.py): a newer one in use first in its kind, the
+            # failed and retired ones dropped
+            from backend.catalog_updates import arrange, is_dropped
+            preferred = arrange(PREFERRED_FLASH_MODELS)
 
             if discovered:
                 # 1. Preferred full Flash models first, then Flash-Lite
-                for pref in PREFERRED_FLASH_MODELS:
+                for pref in preferred:
                     if pref in discovered and pref not in candidates:
                         candidates.append(pref)
 
@@ -2470,16 +2517,17 @@ async def _call_gemini_api(
                 _EXCLUDED_MODELS = ("gemma", "hydrogen", "neon", "carbon", "robotics", "computer-use", "custom", "embedding", "aqa", "imagen")
                 for m in discovered:
                     m_low = m.lower()
-                    if any(bad in m_low for bad in _EXCLUDED_MODELS):
+                    if any(bad in m_low for bad in _EXCLUDED_MODELS) or is_dropped(m):
                         continue
                     if m not in candidates:
                         candidates.append(m)
             else:
-                for fb in PREFERRED_FLASH_MODELS:
+                for fb in preferred:
                     if fb not in candidates:
                         candidates.append(fb)
 
             if prefer_models:
+                prefer_models = arrange(prefer_models)
                 first = [m for m in prefer_models if m in candidates]
                 candidates = first + [m for m in candidates if m not in first]
 
@@ -2589,6 +2637,7 @@ async def _call_gemini_api(
                                     meta_out["model"] = model
                                     meta_out["finish_reason"] = finish_reason
                                 logger.info(f"Gemini API success using model: {model}")
+                                _note_model(model, None)
                                 record_gemini_usage(result)
                                 _MODEL_SLOW_UNTIL.pop(model, None)
                                 cacheable = (
@@ -2620,6 +2669,7 @@ async def _call_gemini_api(
                             elif resp.status == 404:
                                 logger.debug(f"Model {model} returned 404, trying next candidate...")
                                 not_found.add(model)
+                                _note_model(model, "not_found")  # on 3 different days: dropped (catalog_updates)
                                 break
                             elif resp.status in (500, 502, 503, 504):
                                 err_text = await resp.text()
@@ -2641,6 +2691,7 @@ async def _call_gemini_api(
                                     if re.search(r"limit:\s*0(?![\d.])", err_text.lower()):
                                         # a daily limit of zero: not in this key's plan today, whatever the retry says
                                         cooldown_mod = 86400.0
+                                        _note_model(model, "not_available")
                                     GeminiKeyPool.mark_model_exhausted(
                                         active_key, exh_mod, cooldown_seconds=cooldown_mod, reason=err_text[:120]
                                     )
@@ -2661,6 +2712,7 @@ async def _call_gemini_api(
                                 # 2. Model tier restriction (e.g. plan/billing requirement)
                                 if cat == "MODEL_TIER_RESTRICTED":
                                     GeminiKeyPool.mark_model_exhausted(active_key, model, cooldown_seconds=86400.0, reason="Tier restricted")
+                                    _note_model(model, "not_available")
                                     logger.info(f"Model {model} unavailable on current key tier ({resp.status}). Trying next candidate model on SAME key...")
                                     break
 

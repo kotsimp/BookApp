@@ -159,12 +159,20 @@ async def lifespan(_app: FastAPI):
     monitor_task = asyncio.create_task(_quota_auto_resume_monitor())
     from backend import voice_health
     voice_task = asyncio.create_task(voice_health.monitor()) if voice_health.monitoring_enabled() else None
+    from backend import catalog_updates
+    try:
+        catalog_updates.apply_voices()  # the voices Microsoft added since, without those it dropped
+    except Exception as e:
+        logger.warning(f"[Catalog] Voices not brought up to date: {e}")
+    catalog_task = asyncio.create_task(catalog_updates.monitor()) if catalog_updates.monitoring_enabled() else None
     try:
         yield
     finally:
         monitor_task.cancel()
         if voice_task:
             voice_task.cancel()
+        if catalog_task:
+            catalog_task.cancel()
 
 
 app = FastAPI(
@@ -2405,6 +2413,22 @@ async def delete_cover_image(job_id: str):
                     except Exception:
                         pass
     return {"status": "deleted", "job_id": job_id}
+
+
+@app.get("/api/catalog/news")
+async def catalog_news(after: int = 0):
+    """What changed in Gemini's models and Microsoft's voices (backend/catalog_updates.py) after the event `after`:
+    the models' changes for administrators only (everyone, without user accounts)."""
+    from backend import catalog_updates
+    models = not auth.is_enabled() or (current_user() or {}).get("role") == "admin"
+    return await asyncio.to_thread(catalog_updates.news, max(0, int(after or 0)), models)
+
+
+@app.post("/api/catalog/check")
+async def catalog_check_now():
+    """Administrators: the daily check of models and voices, now."""
+    from backend import catalog_updates
+    return await catalog_updates.check_now()
 
 
 @app.get("/api/voices")

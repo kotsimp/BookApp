@@ -747,6 +747,78 @@ async function checkVoicesNow() {
   }
 }
 
+// ── 🆕 Gemini's models and Microsoft's voices (backend/catalog_updates.py) ─────────
+// Once a day the server takes new models and voices into use and drops failed or obsolete ones. Each change is shown
+// here until ✕ (remembered in this browser); the models' changes to administrators only (the server decides).
+const CATALOG_SEEN_KEY = 'bookapp-catalog-seen';
+const _CATALOG_LANGS = {
+  el: { english: 'Αγγλικά', greek: 'Ελληνικά', french: 'Γαλλικά', german: 'Γερμανικά', spanish: 'Ισπανικά',
+        italian: 'Ιταλικά', portuguese: 'Πορτογαλικά', russian: 'Ρωσικά' },
+  en: { english: 'English', greek: 'Greek', french: 'French', german: 'German', spanish: 'Spanish',
+        italian: 'Italian', portuguese: 'Portuguese', russian: 'Russian' },
+};
+let _catalogNews = null;
+let _catalogLatest = 0;  // the newest change shown: ✕ remembers it
+
+function _catalogSeen() {
+  try { return Number(localStorage.getItem(CATALOG_SEEN_KEY) || 0) || 0; } catch (_) { return 0; }
+}
+
+function catalogNewsLine(e) {
+  const ui = (typeof I18N !== 'undefined' && I18N.lang === 'en') ? 'en' : 'el';
+  const items = Array.isArray(e && e.items) ? e.items : [];
+  const voices = items.map((i) => {
+    const label = String(i.label || i.code || '').replace(/ \((Female|Male)(?:, ([^)]+))?\)/,
+      (m, sex, place) => ` ${sex === 'Female' ? '♀' : '♂'}${place ? ` · ${place}` : ''}`);
+    const lang = _CATALOG_LANGS[ui][i.language];
+    return lang ? `${label} (${lang})` : label;
+  }).join(', ');
+  const models = items.map((i) => i.name).filter(Boolean).join(', ');
+  switch (e && e.kind) {
+    case 'voices_added': return `🆕 Νέες φωνές της Microsoft στην εφαρμογή: ${voices}.`;
+    case 'voices_dropped': return `🔇 Φωνές που αφαιρέθηκαν (τις απέσυρε η Microsoft ή δεν μιλούν): ${voices}. Όπου ήταν επιλεγμένες, διαβάζει άλλη φωνή της ίδιας γλώσσας.`;
+    case 'voices_back': return `🔊 Φωνές που επέστρεψαν: ${voices}.`;
+    case 'model_in_use': return `✨ Νέο μοντέλο Gemini σε χρήση: ${models}.`;
+    case 'models_found': return `ℹ️ Νέα μοντέλα Gemini, ως εναλλακτικά: ${models}.`;
+    case 'models_back': return `ℹ️ Μοντέλα Gemini που επέστρεψαν: ${models}.`;
+    case 'models_dropped': return `🗑️ Μοντέλα Gemini που αφαιρέθηκαν (αποσύρθηκαν ή αποτυγχάνουν): ${models}.`;
+    default: return '';
+  }
+}
+
+function renderCatalogNews(data) {
+  const banner = document.getElementById('catalog-news-banner');
+  const list = document.getElementById('catalog-news-list');
+  if (!banner || !list) return;
+  const seen = _catalogSeen();
+  const lines = ((data && data.events) || []).filter((e) => Number(e.id) > seen).map(catalogNewsLine).filter(Boolean);
+  banner.hidden = !lines.length;
+  _catalogLatest = Number((data && data.latest) || 0);
+  list.innerHTML = lines.map((l) => `<li>${escHtml(l)}</li>`).join('');
+}
+
+async function refreshCatalogNews() {
+  try {
+    const res = await fetch(`${API}/catalog/news?after=${_catalogSeen()}`);
+    if (!res.ok) return;
+    _catalogNews = await res.json();
+  } catch (_) {
+    return;
+  }
+  renderCatalogNews(_catalogNews);
+}
+
+function dismissCatalogNews() {
+  const banner = document.getElementById('catalog-news-banner');
+  if (!banner) return;
+  try { localStorage.setItem(CATALOG_SEEN_KEY, String(_catalogLatest)); } catch (_) {}
+  banner.hidden = true;
+}
+
+if (typeof document !== 'undefined' && document.addEventListener) {
+  document.addEventListener('bookapp:ui-lang', () => { if (_catalogNews) renderCatalogNews(_catalogNews); });
+}
+
 function dismissVoiceHealth() {
   _voiceHealthDismissed = true;
   const banner = document.getElementById('voice-health-banner');
@@ -5861,6 +5933,9 @@ async function init() {
   // 🔇 Microsoft's voices: a banner for the administrators while they do not answer
   await refreshVoiceHealth();
   setInterval(() => refreshVoiceHealth(), 15 * 60 * 1000);
+  // 🆕 new and dropped models and voices (the daily check)
+  refreshCatalogNews();
+  setInterval(() => refreshCatalogNews(), 60 * 60 * 1000);
 
   // Load history & any active batch queue
   await refreshHistory();

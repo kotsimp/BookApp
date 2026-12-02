@@ -71,6 +71,9 @@ VOICES = {
         "Dmitry (Male)": "ru-RU-DmitryNeural",
     },
 }
+# BookApp's own list: Microsoft's new voices are added to VOICES and the dropped ones taken out by
+# backend/catalog_updates.py, which rebuilds it from this one
+BASE_VOICES = {lang: dict(voices) for lang, voices in VOICES.items()}
 # What a voice of each language says when previewed without a text of the user's
 _PREVIEW_TEXTS = {
     "fr": "Bonjour ! Ceci est un aperçu de la narration neuronale de BookApp.",
@@ -109,6 +112,7 @@ _FALLBACK_VOICES = {
     "pt-PT-DuarteNeural": "pt-BR-AntonioNeural", "pt-BR-AntonioNeural": "pt-PT-DuarteNeural",
     "ru-RU-SvetlanaNeural": "ru-RU-DmitryNeural", "ru-RU-DmitryNeural": "ru-RU-SvetlanaNeural",
 }
+BASE_FALLBACKS = dict(_FALLBACK_VOICES)  # the code's own; catalog_updates.apply_voices adds the new voices'
 _TTS_PIECE_STEPS = ((500, 3), (160, 4), (60, 5))  # (characters per request, attempts) after a whole part was refused
 _RETRY_WAITS = (1.5, 5.0, 12.0)                   # between the attempts of a whole part
 _OUTAGE_PAUSE = 30.0                              # before the second round of a voice that has no substitute
@@ -958,6 +962,7 @@ async def generate_audiobook(
             # never hand out a book with holes in it as finished
             Path(output_path).unlink(missing_ok=True)
             error = _not_narrated(silent, total_chunks)
+            _report_voices(tts_state)
             update_job(job_id, status="error", error=error)
             raise NarrationError(error)
 
@@ -985,6 +990,7 @@ async def generate_audiobook(
                      if any(ch.isalpha() for ch in text) and not is_speakable(text, code))
     if unreadable:
         notices.append(f"{unreadable} part(s) in a script this voice cannot read were skipped")
+    _report_voices(tts_state)
     if tts_state.substituted:
         names = {code: label.split(" ")[0] for group in VOICES.values() for label, code in group.items()}
         swaps = "; ".join(f"{count} part(s) read by {names.get(used, used)}, because {names.get(wanted, wanted)} returned no audio"
@@ -1090,6 +1096,21 @@ class TtsState:
         self.failures: dict[str, int] = {}      # consecutive parts a voice failed completely
         self.refused: dict[str, bool] = {}      # whether the voice said no the last time, or could not be reached
         self.substituted: dict[tuple[str, str], int] = {}
+        self.spoke: set[str] = set()            # voices that read at least one part
+        self.refusing: set[str] = set()         # voices that said no ("no audio") to a whole part
+
+
+def _report_voices(state: "TtsState") -> None:
+    """After a narration, for backend/catalog_updates.py: a voice that refused and never spoke counts one failing day
+    (on 3 days without speaking between them it is no longer offered); one that spoke is in order."""
+    try:
+        from backend import catalog_updates
+        for voice in state.spoke:
+            catalog_updates.note_voice_result(voice, True)
+        for voice in state.refusing - state.spoke:
+            catalog_updates.note_voice_result(voice, False)
+    except Exception as e:
+        logger.debug(f"[Catalog] Voices not recorded: {e}")
 
 
 def _readable_chars(voice: str) -> str:
@@ -1276,14 +1297,18 @@ async def _tts_chunk_with_retry(
                     continue
                 _write_audio(output_path, audio)
             state.failures.pop(voice, None)
+            state.spoke.add(voice)
             return voice
         if not state.cancelled():
             state.failures[voice] = state.failures.get(voice, 0) + 1
             state.refused[voice] = refused  # only a voice that says no is replaced by another
+            if refused:
+                state.refusing.add(voice)
 
     if refused and substitute and not state.cancelled() and is_speakable(clean_text, substitute):
         done, _ = await whole(substitute)
         if done:
+            state.spoke.add(substitute)
             key = (voice, substitute)
             state.substituted[key] = state.substituted.get(key, 0) + 1
             logger.warning(f"{voice} returned no audio for a part; it was read by {substitute}.")

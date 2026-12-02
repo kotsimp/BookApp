@@ -9,8 +9,8 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <link rel="stylesheet" href="style.css?v=2.36.0" />
-  <script src="i18n.js?v=1.30.0"></script>
+  <link rel="stylesheet" href="style.css?v=2.37.0" />
+  <script src="i18n.js?v=1.31.0"></script>
   <script src="theme.js?v=1.0.0"></script>
   <!-- App icon: SVG for Chrome/Firefox/Edge, PNG/ICO for Safari, apple-touch-icon for the iPhone/iPad home screen -->
   <link rel="icon" href="favicon.ico" sizes="48x48" />
@@ -121,6 +121,18 @@
     <div class="voice-health-actions">
       <button type="button" class="btn btn-sm btn-outline" id="voice-health-check-btn" onclick="checkVoicesNow()">🔄 Έλεγχος τώρα</button>
       <button type="button" class="btn btn-sm btn-outline" onclick="dismissVoiceHealth()" aria-label="Κλείσιμο" title="Κλείσιμο">✕</button>
+    </div>
+  </div>
+
+  <!-- New and dropped Gemini models and Microsoft voices, found by the daily check (backend/catalog_updates.py) -->
+  <div id="catalog-news-banner" class="voice-health-banner catalog-news-banner" role="status" hidden>
+    <span class="voice-health-icon" aria-hidden="true">🆕</span>
+    <div class="voice-health-text">
+      <strong>Τα μοντέλα AI και οι φωνές ενημερώθηκαν.</strong>
+      <ul id="catalog-news-list" class="catalog-news-list"></ul>
+    </div>
+    <div class="voice-health-actions">
+      <button type="button" class="btn btn-sm btn-outline" onclick="dismissCatalogNews()" aria-label="Κλείσιμο" title="Κλείσιμο">✕</button>
     </div>
   </div>
 
@@ -2066,6 +2078,10 @@
             <p>Ο διακομιστής ελέγχει μία φορά τη μέρα ότι οι φωνές του ηχητικού βιβλίου απαντούν (κάθε ώρα όσο δεν απαντούν). Μέχρι να επανέλθουν, ηχητικά βιβλία δεν φτιάχνονται· τα μέρη που αφηγήθηκαν ήδη κρατούνται για τη <strong>Συνέχιση</strong>. Συνήθως είναι πρόβλημα της Microsoft για λίγες ώρες: πατήστε <strong>🔄 Έλεγχος τώρα</strong> αργότερα, και η ειδοποίηση φεύγει μόλις απαντήσουν. Αν κρατήσει, ο διαχειριστής ενημερώνει την εφαρμογή (μια νεότερη έκδοση του edge-tts). Την ειδοποίηση τη βλέπουν οι διαχειριστές (όλοι, χωρίς λογαριασμούς χρηστών).</p>
           </details>
           <details>
+            <summary>Μια ειδοποίηση λέει «🆕 Τα μοντέλα AI και οι φωνές ενημερώθηκαν».</summary>
+            <p>Μία φορά τη μέρα η εφαρμογή ψάχνει νέα μοντέλα Gemini και νέες φωνές της Microsoft και ενημερώνεται μόνη της: ένα νεότερο μοντέλο Gemini που απαντά με τα κλειδιά σας χρησιμοποιείται πρώτο, οι νέες φωνές μπαίνουν στην επιλογή φωνής της γλώσσας τους, και όσα αποσύρθηκαν ή αποτυγχάνουν αφαιρούνται (μια φωνή που είχατε διαλέξει τη διαβάζει τότε άλλη φωνή της ίδιας γλώσσας). Η ειδοποίηση λέει τι άλλαξε· το <strong>✕</strong> την κλείνει. Τις αλλαγές των μοντέλων τις βλέπουν οι διαχειριστές.</p>
+          </details>
+          <details>
             <summary>Το λογότυπο ή η σελίδα τίτλου ενός PDF χάνεται ή βγαίνει με περίεργους χαρακτήρες.</summary>
             <p>Το PDF γράφει αυτό το κείμενο με γραμματοσειρά που δεν δίνει γράμματα (π.χ. <code>7^WYS`f7Taa]e</code>), οπότε η εφαρμογή το αφήνει έξω. Με AI (κλειδί Gemini και AI Polish) διαβάζει πρώτα αυτές τις σελίδες από την εικόνα τους, και οι λέξεις τους κρατιούνται· η εκτίμηση πριν από τη μετάφραση τις μετρά.</p>
           </details>
@@ -2282,6 +2298,10 @@
             <p>The server checks once a day that the audiobook voices answer (every hour while they do not). Until they are back, audiobooks cannot be made; parts already narrated are kept for <strong>Resume</strong>. It is usually a problem on Microsoft's side for a few hours: press <strong>🔄 Check now</strong> later, and the banner goes as soon as they answer. If it lasts, the administrator updates the app (a newer edge-tts). Administrators see the banner (everyone, without user accounts).</p>
           </details>
           <details>
+            <summary>A banner says "🆕 The AI models and the voices were updated".</summary>
+            <p>Once a day the app looks for new Gemini models and new Microsoft voices and updates itself: a newer Gemini model that answers with your keys is used first, new voices join the voice choice of their language, and those withdrawn or failing are removed (a voice you had chosen is then read by another voice of the same language). The banner says what changed; <strong>✕</strong> closes it. Administrators see the model changes.</p>
+          </details>
+          <details>
             <summary>A PDF's logo or title page goes missing or comes out as strange characters.</summary>
             <p>The PDF writes that text in a font that gives no letters (such as <code>7^WYS`f7Taa]e</code>), so the app leaves it out. With AI (a Gemini key and AI Polish) it first reads those pages from their picture, and their words are kept; the estimate before a translation counts them.</p>
           </details>
@@ -2353,7 +2373,7 @@
   <button type="button" class="btn-sm btn-outline" onclick="hideFileReady()" aria-label="Κλείσιμο">✖</button>
 </div>
 
-<script src="app.js?v=2.36.0"></script>
+<script src="app.js?v=2.37.0"></script>
 <script src="languages.js?v=1.1.0"></script>
 <script src="insights.js?v=2.19.0"></script>
 <script src="library.js?v=1.2.0"></script>
