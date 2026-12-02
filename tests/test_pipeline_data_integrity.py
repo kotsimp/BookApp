@@ -23,8 +23,6 @@ except ImportError:
 
 import sys
 sys.path.insert(0, ".")
-import io
-import os
 import asyncio
 import zipfile
 import tempfile

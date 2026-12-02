@@ -14,7 +14,6 @@ except ImportError:
 
 import sys
 sys.path.insert(0, ".")
-import os
 import asyncio
 import tempfile
 from pathlib import Path
@@ -28,7 +27,7 @@ from backend.tts_engine import (
     _concatenate_mp3s,
     generate_audiobook,
 )
-from backend.job_manager import create_job, get_job, cancel_job, update_job, _jobs
+from backend.job_manager import create_job, get_job, cancel_job, _jobs
 
 
 class TestTTSAudiobookDeep(unittest.TestCase):

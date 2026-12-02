@@ -150,6 +150,7 @@ def _event(data: Dict[str, Any], kind: str, items: List[Dict[str, Any]]) -> None
 
 
 def reset_cache() -> None:
+    """Forgets the state read into memory, so the next call reads the file again (tests start clean with it)."""
     _cache.clear()
 
 

@@ -29,7 +29,6 @@ from backend.ai_polisher import (
     _extract_gemini_text_and_reason,
     _find_mixed_script_tokens,
     reset_model_cache,
-    polish_text,
     polish_text_with_gemini,
     sanitize_ai_output,
     get_polish_job_status,
@@ -91,7 +90,7 @@ class TestAIPolisherDeep(unittest.TestCase):
             "Η δεύτερη σελίδα περιέχει περισσότερες λεπτομέρειες.\n"
         )
 
-        result = asyncio.run(polish_text(
+        result = asyncio.run(polish_text_with_gemini(
             text=raw_draft,
             style="literature",
             api_key=mock_key,

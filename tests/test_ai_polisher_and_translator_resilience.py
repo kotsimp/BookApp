@@ -24,7 +24,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import patch, MagicMock
+from unittest.mock import patch
 
 import backend.ai_polisher as ap
 import backend.translator as tr

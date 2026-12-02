@@ -17,7 +17,6 @@ sys.path.insert(0, ".")
 import asyncio
 import concurrent.futures
 import threading
-import time
 import unittest
 
 from backend.job_manager import (
@@ -29,7 +28,7 @@ from backend.job_manager import (
     _jobs,
 )
 from backend.settings_manager import save_setting, get_setting
-from backend.glossary import load_glossary, apply_glossary, set_term, delete_term
+from backend.glossary import apply_glossary
 
 
 class TestConcurrencyAndStress(unittest.TestCase):

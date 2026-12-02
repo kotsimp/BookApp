@@ -18,7 +18,6 @@ sys.path.insert(0, ".")
 import zipfile
 import tempfile
 import os
-from pathlib import Path
 
 from backend.parsers import count_cbz_pages, split_into_chunks, _clean_text
 from backend.glossary import apply_glossary, set_term, delete_term

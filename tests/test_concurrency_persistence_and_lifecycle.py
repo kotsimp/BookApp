@@ -25,9 +25,7 @@ import unittest
 from pathlib import Path
 from unittest.mock import patch
 
-from backend.job_manager import (
-    create_job, get_job, update_job, cancel_job, cleanup_old_jobs, _jobs,
-)
+from backend.job_manager import create_job, update_job, cancel_job, _jobs
 from backend.database import (
     db_save_job, db_get_job, db_delete_job, db_reset_orphaned_running_jobs, compute_cache_key,
 )

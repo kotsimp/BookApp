@@ -40,9 +40,16 @@ async function refreshInsightsSeriesChoice() {
 function chooseInsightsSeries(seriesId) {
   if (!seriesId) {
     if (insState.seriesId) removeInsightsDocument();
+    _serShowChoice();  // still busy: the list shows the series that stays loaded
     return Promise.resolve(false);
   }
   return loadSeriesIntoInsights(seriesId);
+}
+
+// The list under the upload shows what is loaded (a choice refused while a text is being made goes back)
+function _serShowChoice() {
+  const select = document.getElementById('ins-series-select');
+  if (select) select.value = insState.seriesId || '';
 }
 
 // The series takes the place of the book: the book's cards hide, the series' card shows, questions go to the series
@@ -50,6 +57,7 @@ async function loadSeriesIntoInsights(seriesId) {
   if (!seriesId) return false;
   if (insState.busy) {
     toast('Περιμένετε να ολοκληρωθεί η τρέχουσα δημιουργία.', 'info');
+    _serShowChoice();
     return false;
   }
   insState.jobId = null;

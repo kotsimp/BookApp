@@ -846,6 +846,16 @@ const ANALYSIS = { series: { id: S, name: 'Saga <i>' }, language: 'greek', has_a
   // and the ✕ leaves a series too
   await ctx.loadSeriesIntoInsights(S);
   await settle();
+  // while a text is being made, another choice in the list is refused and the list shows the series again
+  vm.runInContext('insState.busy = true', ctx);
+  getEl('ins-series-select').value = 'ffffffffffff';
+  assert.strictEqual(await ctx.chooseInsightsSeries('ffffffffffff'), false);
+  assert.strictEqual(vm.runInContext('insState.seriesId', ctx), S, 'busy: the series stays');
+  assert.strictEqual(getEl('ins-series-select').value, S, 'and the list shows it again');
+  getEl('ins-series-select').value = '';
+  await ctx.chooseInsightsSeries('');
+  assert.strictEqual(getEl('ins-series-select').value, S, 'nor is it left by choosing none');
+  vm.runInContext('insState.busy = false', ctx);
   ctx.removeInsightsDocument();
   assert.strictEqual(vm.runInContext('insState.seriesId', ctx), null);
   assert.ok(!getEl('tab-insights').classList.contains('ins-series-mode'));

@@ -62,11 +62,11 @@ async def test_retry():
     # Test empty string
     result = await _translate_with_retry("", "english", "greek")
     assert result == ""
-    print(f"  Empty string: OK")
+    print("  Empty string: OK")
 
     # Test whitespace-only
     result = await _translate_with_retry("   ", "english", "greek")
-    print(f"  Whitespace: OK")
+    print("  Whitespace: OK")
 
 asyncio.run(test_retry())
 print("  ALL TRANSLATOR TESTS PASSED")

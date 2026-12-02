@@ -16,7 +16,6 @@ import sys
 sys.path.insert(0, ".")
 import time
 import unittest
-from pathlib import Path
 
 from backend.database import (
     init_db,
@@ -101,9 +100,7 @@ class TestDatabaseAndCache(unittest.TestCase):
         self.assertIsInstance(key, str)
         self.assertEqual(len(key), 64)  # SHA-256 length
 
-        # Initially not in cache
-        init_val = db_get_cached_translation(key)
-        # (Could have been cached in earlier run or test, so let's use a unique text)
+        # A text cached by an earlier run or test would prove nothing: a unique one
         unique_src = f"Unique sentence {time.time()} - The clock ticked softly."
         unique_key = compute_cache_key(unique_src, src_lang, tgt_lang, engine)
         self.assertIsNone(db_get_cached_translation(unique_key))

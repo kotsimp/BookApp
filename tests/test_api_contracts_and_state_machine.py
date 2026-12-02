@@ -32,7 +32,6 @@ from pathlib import Path
 import docx
 from PIL import Image
 
-from backend.job_manager import get_job, update_job, _jobs
 
 API = "http://127.0.0.1:8000/api"
 
@@ -331,14 +330,13 @@ class TestAPIContractsAndStateMachine(unittest.TestCase):
     def test_6_mime_map_and_comic_pdf_download(self):
         print("-> 6. Testing MIME_MAP .doc support and comic PDF download handler...")
         from backend.main import MIME_MAP, download_output
-        from fastapi import Request
         from types import SimpleNamespace
 
         # 1. Verify MIME_MAP contains .doc
         self.assertEqual(MIME_MAP.get(".doc"), "application/msword")
 
         # 2. Test comic PDF download does not 404
-        with tempfile.TemporaryDirectory() as tmpdir:
+        with tempfile.TemporaryDirectory():
             comic_dir = Path("temp/outputs/test_comic_dl_job")
             comic_dir.mkdir(parents=True, exist_ok=True)
             try:

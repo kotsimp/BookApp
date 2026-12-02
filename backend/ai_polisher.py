@@ -85,7 +85,7 @@ class track_gemini_usage:
         self._token = _USAGE_ACC.set(self.acc)
         return self.acc
 
-    def __exit__(self, *exc) -> bool:
+    def __exit__(self, *_exc) -> bool:
         _USAGE_ACC.reset(self._token)
         return False
 
@@ -2246,9 +2246,6 @@ async def polish_text_with_gemini(
         await _run_progress(1, 1)
         return _postprocess(polished_single)
 
-
-# Alias for concise invocation
-polish_text = polish_text_with_gemini
 
 
 async def _call_paid_engine(engine: str, content_text: str, system_prompt: str, clean_answer: Callable,

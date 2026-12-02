@@ -13,7 +13,6 @@ except ImportError:
 
 import sys
 sys.path.insert(0, ".")
-import os
 import unittest
 from pathlib import Path
 

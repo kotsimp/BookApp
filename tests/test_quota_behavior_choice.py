@@ -18,7 +18,7 @@ from unittest.mock import patch
 # Add project root to sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.job_manager import create_job, get_job, update_job, cleanup_test_jobs, Job
+from backend.job_manager import create_job, get_job, update_job, cleanup_test_jobs
 from backend.queue_manager import add_to_queue, clear_queue, apply_settings_to_queued_items, get_queue_state
 from backend.ai_polisher import (
     DailyQuotaExhaustedError,
@@ -243,11 +243,7 @@ class TestQuotaBehaviorChoice(unittest.TestCase):
 
     def test_10_queue_auto_resume_after_quota_reset(self):
         """Queue paused for quota automatically resumes when quota resets."""
-        from backend.queue_manager import (
-            _queue_items,
-            resume_queue_after_quota,
-            is_queue_paused_for_quota,
-        )
+        from backend.queue_manager import resume_queue_after_quota, is_queue_paused_for_quota
 
         job = create_job("test_auto_res.txt", "test_auto_res.txt", "txt")
         # Waiting for a reset needs a key: without one the queue always uses the free engine

@@ -119,7 +119,7 @@ try:
     assert False, "GET /download (missing) should have returned 404"
 except urllib.error.HTTPError as e:
     assert e.code == 404
-    print(f"  GET /download (missing job): OK (404 returned)")
+    print("  GET /download (missing job): OK (404 returned)")
 
 # Test 6e: GET /status for nonexistent job
 try:
@@ -128,7 +128,7 @@ try:
     assert False, "GET /status (missing) should have returned 404"
 except urllib.error.HTTPError as e:
     assert e.code == 404
-    print(f"  GET /status (missing job): OK (404 returned)")
+    print("  GET /status (missing job): OK (404 returned)")
 
 # Test 6e-2: POST /jobs/{job_id}/cancel for nonexistent job
 try:
@@ -172,7 +172,7 @@ try:
     })
     assert status == 200
     assert data["status"] == "started"
-    print(f"  POST /translate: OK (status=started)")
+    print("  POST /translate: OK (status=started)")
 
     # Poll status until done (max 120s)
     for i in range(240):
@@ -208,7 +208,7 @@ try:
     })
     assert status == 200
     assert data["status"] == "started"
-    print(f"  POST /audiobook: OK (status=started)")
+    print("  POST /audiobook: OK (status=started)")
 
     for i in range(120):
         time.sleep(0.5)
@@ -253,7 +253,7 @@ try:
         if sdata["status"] in ("done", "error"):
             break
     assert sdata["status"] == "done", f"Greek->English translation failed: {sdata}"
-    print(f"  Greek->English translation: OK")
+    print("  Greek->English translation: OK")
 
     status, data = api_post_json("/audiobook", {
         "job_id": gr_job_id,

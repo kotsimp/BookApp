@@ -791,7 +791,7 @@ async def generate_audiobook(
 
     async def _process_chunk(idx: int, item: tuple[str, str]) -> Optional[str]:
         nonlocal completed
-        chunk, chunk_voice = item
+        chunk = item[0]  # its voice goes with it in _narrate_part (voice_segments[idx])
         from backend.job_manager import is_job_cancelled
         if is_job_cancelled(job_id):
             raise asyncio.CancelledError("Audiobook generation was cancelled.")

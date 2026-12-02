@@ -357,7 +357,7 @@ class TestE2ERegressionGuard(unittest.TestCase):
     def test_6_source_anchored_auto_disables_when_source_equals_draft(self):
         print("-> 6. Testing Source-Anchored Verification auto-disables when source == draft...")
         import asyncio
-        from unittest.mock import patch, AsyncMock
+        from unittest.mock import patch
         from backend.ai_polisher import polish_text_with_gemini
 
         same_text = "=== PAGE 1 ===\nΑυτό είναι ένα ήδη ελληνικό κείμενο προς επιμέλεια."
@@ -368,7 +368,7 @@ class TestE2ERegressionGuard(unittest.TestCase):
             return same_text
 
         with patch("backend.ai_polisher._call_gemini_api", side_effect=fake_call):
-            res = asyncio.run(polish_text_with_gemini(
+            asyncio.run(polish_text_with_gemini(
                 text=same_text,
                 api_key="AQ.TestMockSameText123",
                 style="literature",
@@ -399,7 +399,7 @@ class TestE2ERegressionGuard(unittest.TestCase):
             with patch("backend.translator._translate_gtx", side_effect=always_429), \
                  patch("backend.settings_manager.get_setting", return_value=""), \
                  patch.object(tr_mod, "_translate_mymemory_async", new=AsyncMock(return_value="Δοκιμή")):
-                out = asyncio.run(tr_mod._translate_with_retry(
+                asyncio.run(tr_mod._translate_with_retry(
                     "Unique circuit breaker probe " + str(time.time()),
                     "english",
                     "greek",

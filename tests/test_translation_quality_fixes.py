@@ -36,7 +36,6 @@ from backend.typography import (
     fix_broken_hyphens,
     fix_greek_elision_apostrophes,
     format_greek_punctuation,
-    format_greek_typography,
 )
 
 

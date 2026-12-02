@@ -14,9 +14,7 @@ except ImportError:
 
 import sys
 sys.path.insert(0, ".")
-import os
 import tempfile
-import zipfile
 from pathlib import Path
 import unittest
 

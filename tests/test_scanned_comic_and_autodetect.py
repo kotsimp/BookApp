@@ -11,7 +11,6 @@ except ImportError:
 
 import sys
 sys.path.insert(0, ".")
-import io
 import json
 import time
 import urllib.request
@@ -19,7 +18,7 @@ import unittest
 from pathlib import Path
 
 import pymupdf as fitz
-from PIL import Image, ImageDraw, ImageFont
+from PIL import Image, ImageDraw
 from ebooklib import epub
 
 from backend.parsers import detect_is_graphic_novel

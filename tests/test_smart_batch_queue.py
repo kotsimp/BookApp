@@ -34,7 +34,7 @@ import docx
 
 from backend.comic_translator import _parse_vision_json
 from backend import queue_manager
-from backend.job_manager import create_job, get_job, update_job, register_task, unregister_task, _jobs
+from backend.job_manager import create_job, update_job, register_task, unregister_task, _jobs
 from backend.database import db_delete_job
 
 API = "http://127.0.0.1:8000/api"

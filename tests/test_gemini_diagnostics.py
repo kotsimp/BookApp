@@ -20,7 +20,6 @@ except ImportError:
     from tests import _sandbox_guard  # noqa: F401
 
 import sys
-import os
 import time
 import json
 import asyncio
@@ -31,20 +30,11 @@ from unittest.mock import patch, MagicMock, AsyncMock
 # Add project root to sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from backend.gemini_key_pool import (
-    GeminiKeyPool,
-    GeminiRateLimiter,
-    parse_gemini_error,
-    mask_api_key,
-    MAX_KEYS,
-    resolve_gemini_api_key,
-)
+from backend.gemini_key_pool import GeminiKeyPool, GeminiRateLimiter, parse_gemini_error, mask_api_key, MAX_KEYS
 from backend.settings_manager import get_setting, save_setting, delete_setting
 from backend.ai_polisher import (
     _call_gemini_api,
     is_gemini_quota_exhausted,
-    trip_gemini_quota_exhaustion,
-    reset_gemini_quota_exhaustion,
     get_gemini_quota_info,
     DailyQuotaExhaustedError,
 )

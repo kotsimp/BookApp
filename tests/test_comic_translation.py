@@ -20,7 +20,6 @@ import time
 import zipfile
 import urllib.request
 import urllib.error
-from pathlib import Path
 import pymupdf as fitz
 from PIL import Image, ImageDraw
 

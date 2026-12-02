@@ -13,19 +13,13 @@ except ImportError:
 
 import unittest
 import time
-import os
 import sys
 from pathlib import Path
 
 BASE_DIR = Path(__file__).parent.parent.resolve()
 sys.path.insert(0, str(BASE_DIR))
 
-from backend.database import (
-    compute_cache_key,
-    db_set_cached_translation,
-    db_get_cached_translation,
-    db_get_cache_stats,
-)
+from backend.database import compute_cache_key, db_set_cached_translation, db_get_cached_translation
 from backend.typography import format_greek_typography
 from backend.genre_detector import detect_genre_and_style
 from backend.glossary import apply_glossary, load_glossary
@@ -109,14 +103,14 @@ class TestPerformanceAndBenchmarks(unittest.TestCase):
     def test_glossary_regex_scalability(self):
         print("-> 4. Benchmarking Categorized Glossary on 50,000 words...")
         # Create a 50,000-word text containing repeated technical terms
-        glossary = load_glossary()
+        load_glossary()  # read once before the timing
         sample = "The cloud server interacts with the database using docker containers and python api.\n"
         repeats = 50000 // len(sample.split()) + 1
         large_text = sample * repeats
         total_words = len(large_text.split())
 
         t0 = time.time()
-        replaced = apply_glossary(large_text, category="technical")
+        apply_glossary(large_text, category="technical")
         dur = time.time() - t0
 
         words_per_sec = total_words / max(0.001, dur)

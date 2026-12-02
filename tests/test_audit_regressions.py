@@ -19,7 +19,6 @@ except ImportError:
 import sys
 sys.path.insert(0, ".")
 import ast
-import json
 import time
 import socket
 import asyncio

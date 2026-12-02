@@ -21,7 +21,6 @@ import unittest
 import asyncio
 import json
 from pathlib import Path
-from unittest.mock import patch, MagicMock
 
 # Add project root to sys.path
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -36,12 +35,6 @@ from backend.main import (
     update_app_settings,
     delete_app_setting,
     SettingsRequest,
-)
-from backend.ai_polisher import (
-    reset_gemini_quota_exhaustion,
-    is_gemini_quota_exhausted,
-    get_gemini_quota_info,
-    DailyQuotaExhaustedError,
 )
 from backend.job_manager import cleanup_test_jobs
 

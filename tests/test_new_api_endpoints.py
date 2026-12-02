@@ -15,7 +15,6 @@ import unittest
 import urllib.request
 import urllib.error
 import json
-import os
 import sys
 import time
 import threading

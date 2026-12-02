@@ -46,7 +46,7 @@ import anthropic  # noqa: E402
 import httpx2  # noqa: E402
 import openai  # noqa: E402
 
-from backend import ai_engines, ai_polisher, auth, anthropic_engine, openai_engine  # noqa: E402
+from backend import ai_engines, ai_polisher, auth, anthropic_engine  # noqa: E402
 from backend import book_insights as bi, job_manager, queue_manager as qm  # noqa: E402
 from backend.gemini_key_pool import GeminiKeyPool, mask_api_key, rejected_key_message, resolve_gemini_api_key  # noqa: E402
 from backend.request_context import acting_for_keys  # noqa: E402
@@ -688,7 +688,8 @@ class TestHttp(Base):
 
     def test_settings_check_key_and_spend_per_user(self):
         self.accounts_on()
-        boss, anna = self.users("boss", role="admin")[0], self.users("anna")[0]
+        self.users("boss", role="admin")
+        anna = self.users("anna")[0]
         st, admin, _, _ = login("boss")
         st, user, _, _ = login("anna")
         st, _, js = req("POST", "/api/settings", cookie=user, body={"ai_engine": "anthropic",

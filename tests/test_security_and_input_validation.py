@@ -18,18 +18,14 @@ except ImportError:
 import sys
 sys.path.insert(0, ".")
 import io
-import os
 import json
 import time
-import zipfile
-import asyncio
-import tempfile
 import unittest
 import urllib.request
 import urllib.error
 from pathlib import Path
 
-from backend.job_manager import get_job, is_valid_job_id, create_job
+from backend.job_manager import get_job, is_valid_job_id
 
 API = "http://127.0.0.1:8000/api"
 
