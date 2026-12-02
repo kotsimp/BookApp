@@ -71,6 +71,7 @@ EXTRA_TYPES: Dict[str, Dict[str, str]] = {
     "relations": {"kind": "relations"},
     "vocabulary": {"kind": "vocabulary"},
     "series_recap": {"kind": "series"},  # made by generate_series_recap, from the earlier books of the series
+    "key_ideas": {"kind": "key_ideas"},  # non-fiction: its thesis, ideas with their evidence, terms, takeaways
 }
 UNTIL_TYPES = ("recap", "characters_so_far")  # written only from the pages up to `until`
 
@@ -78,11 +79,13 @@ LABELS = {
     "greek": {"characters": "Πρόσωπα & όροι", "chapter_summaries": "Περίληψη ανά κεφάλαιο", "chapter": "Κεφάλαιο",
               "recap": "Η ιστορία ως τώρα", "blurb": "Οπισθόφυλλο", "quotes": "Αξιομνημόνευτα αποσπάσματα",
               "study_guide": "Οδηγός μελέτης", "timeline": "Χρονολόγιο", "characters_so_far": "Πρόσωπα ως τώρα",
-              "relations": "Χάρτης σχέσεων", "vocabulary": "Λεξιλόγιο", "series_recap": "Τα προηγούμενα της σειράς"},
+              "relations": "Χάρτης σχέσεων", "vocabulary": "Λεξιλόγιο", "series_recap": "Τα προηγούμενα της σειράς",
+              "key_ideas": "Βασικές ιδέες"},
     "english": {"characters": "Characters & terms", "chapter_summaries": "Chapter by chapter", "chapter": "Chapter",
                 "recap": "The story so far", "blurb": "Back-cover blurb", "quotes": "Memorable quotes",
                 "study_guide": "Study guide", "timeline": "Timeline", "characters_so_far": "Characters so far",
-                "relations": "Relationship map", "vocabulary": "Vocabulary", "series_recap": "Previously in the series"},
+                "relations": "Relationship map", "vocabulary": "Vocabulary", "series_recap": "Previously in the series",
+                "key_ideas": "Key ideas"},
 }
 # headings and page labels in each output language ("other" = the book's own language: English labels)
 WORDS = {
@@ -118,9 +121,11 @@ def extract_pages(file_path: str, file_type: str) -> Tuple[List[Tuple[int, str]]
     p = Path(file_path or "")
     if not p.is_file():
         raise InsightsError("extraction_failed", "source file missing", http_status=404)
-    from backend.scan_reader import sidecar_path
+    from backend.scan_reader import GLYPH_SUFFIX, sidecar_path
     side = sidecar_path(str(p))
-    version = (p.stat().st_mtime, side.stat().st_mtime if side.exists() else 0)
+    glyph = sidecar_path(str(p), GLYPH_SUFFIX)  # pages in an unreadable font, read from their picture since
+    version = (p.stat().st_mtime, side.stat().st_mtime if side.exists() else 0,
+               glyph.stat().st_mtime if glyph.exists() else 0)
     key = str(p.resolve())
     cached = _PAGES_CACHE.get(key)
     if cached and cached[0] == version:
@@ -694,11 +699,6 @@ _NOTICE_RE = re.compile(r"\b(?:copyright|all rights reserved|public domain|isbn|
 FRONT_MATTER_MAX_PAGES = 5
 
 
-def _plain(text: str) -> str:
-    """Accent-free, in lower case: for matching words in Greek and English alike."""
-    return "".join(c for c in unicodedata.normalize("NFD", text) if not unicodedata.combining(c)).casefold()
-
-
 def front_matter_pages(pages: List[Tuple[int, str]]) -> set:
     """The pages of a book without chapter headings that come before the work itself: its first page when that is a
     title page (a few words) and notices (copyright, licence, publication details), up to the first page of the
@@ -916,6 +916,33 @@ _CHAPTER_TASK = (
 )
 
 
+_HEADING_LINE_RE = re.compile(r"^\s*#{1,6}\s+")
+
+
+def _paragraph_like(line: str) -> bool:
+    """A "heading" as long as a paragraph is one (live finding: every paragraph opened with '## ')."""
+    text = _HEADING_LINE_RE.sub("", line).strip()
+    return len(text) > 120 or len(text.split()) > 14
+
+
+def _chapter_parts(text: str) -> Tuple[str, str]:
+    """(the model's own title of the chapter, or "", the account). "No other headings": one the model added anyway
+    ("## I" under the title: live finding) is left out, but a paragraph marked as a heading keeps its words."""
+    first, _, rest = (text or "").strip().partition("\n")
+    own = ""
+    if _HEADING_LINE_RE.match(first) and not _paragraph_like(first):
+        own = _HEADING_LINE_RE.sub("", first).strip()
+    body = rest if own else (text or "").strip()
+    lines = []
+    for ln in body.split("\n"):
+        if _HEADING_LINE_RE.match(ln):
+            if not _paragraph_like(ln):
+                continue
+            ln = _HEADING_LINE_RE.sub("", ln)
+        lines.append(ln)
+    return own, re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+
+
 async def _chapter(ctx: _Ctx) -> Tuple[str, Dict[str, Any]]:
     """One chapter of the list that "Chapter by chapter" uses (its pieces included), in detail."""
     chapters = detect_chapters(ctx.pages, ctx.unit, ctx.outline)
@@ -924,13 +951,10 @@ async def _chapter(ctx: _Ctx) -> Tuple[str, Dict[str, Any]]:
         raise InsightsError("invalid_request", f"chapter {ctx.chapter} of {len(chapters)}")
     ctx.step(15, "Κεφάλαιο: ανάγνωση…")
     least = max(20, min(80, bi.count_words(c["text"]) // 4))
+    # checked as it will be shown: an account that is all headings is no account (live finding: 39 characters)
     text = await _text_call(ctx, _chapter_text(c), ctx.head() + _CHAPTER_TASK,
-                            lambda t: _common_checks(t, ctx, c["text"], min_words=least))
-    first, _, rest = text.strip().partition("\n")
-    own = re.sub(r"^#+\s*", "", first).strip() if first.lstrip().startswith("#") else ""
-    body = rest.strip() if own else text.strip()
-    # "No other headings": one the model added anyway ("## I" under the title: live finding) is left out
-    body = re.sub(r"\n{3,}", "\n\n", "\n".join(ln for ln in body.split("\n") if not re.match(r"\s*#{1,6}\s", ln))).strip()
+                            lambda t: _common_checks(_chapter_parts(t)[1], ctx, c["text"], min_words=least))
+    own, body = _chapter_parts(text)
     w = _words(ctx.lang)
     title = re.sub(r"\s*[(\[][^()\[\]]*[)\]]\s*$", "", own).strip() or c["title"] or f"{w['part']} {c['n']}"
     if c.get("piece"):  # the part's number is ours
@@ -1063,6 +1087,30 @@ async def _study_guide(ctx: _Ctx) -> Tuple[str, Dict[str, Any]]:
     return await _text_call(ctx, material, prompt, check, temperature=0.4), {"from_notes": from_notes}
 
 
+# ---- key ideas (non-fiction) ----
+
+async def _key_ideas(ctx: _Ctx) -> Tuple[str, Dict[str, Any]]:
+    """A non-fiction book (an essay, science, history, business, self-help, a manual): what it argues and how."""
+    material, from_notes = await _material(ctx, ctx.full)
+    prompt = (ctx.head() + ("The source is faithful notes of the whole book.\n" if from_notes else "")
+              + "TASK: this is the KEY IDEAS of a NON-FICTION book, in Markdown with exactly these four sections, their "
+              "titles translated into the output language: '## Main thesis' (2-4 sentences: what the book argues or "
+              "sets out to show), '## Key ideas' (6-10 bullets: each idea in one sentence, then how the book supports "
+              "it: its evidence, examples, cases or data, with the [[N]] page), '## Key terms' (up to 10 bullets: "
+              "**term** — what it means as the book uses it, with the [[N]] page) and '## Takeaways' (4-6 bullets: "
+              "what a reader can apply or should remember). Use ONLY the book; never add facts or opinions of your "
+              "own. If the book is fiction, say so in one sentence under the first title and give its central "
+              "themes in the other sections instead.\n" + bi._COMMON_RULES)
+
+    def check(t: str) -> List[str]:
+        problems = _common_checks(t, ctx, ctx.full, min_words=120, names=False)
+        if bi._heading_count(t) < 4:
+            problems.append("the key ideas need their four sections")
+        return problems
+
+    return await _text_call(ctx, material, prompt, check, temperature=0.3), {"from_notes": from_notes}
+
+
 # ---- timeline ----
 
 _EVENTS_TASK = (
@@ -1181,6 +1229,8 @@ def sentence_with(word: str, text: str, limit: int = 300) -> str:
 
 
 def _plain(s: str) -> str:
+    """Accent-free, in lower case, one form for quotes and dashes: for matching words in Greek and English alike (the
+    notices of a book's front matter, a vocabulary meaning in the translation)."""
     return _strip_accents(_fold(s)).strip(" .()\"'«»“”")
 
 
@@ -1354,7 +1404,7 @@ async def _relations(ctx: _Ctx) -> Tuple[str, Dict[str, Any]]:
 _GENERATORS = {
     "characters": _characters, "chapter_summaries": _chapter_summaries, "chapter": _chapter, "recap": _recap,
     "blurb": _blurb, "quotes": _quotes, "study_guide": _study_guide, "timeline": _timeline,
-    "characters_so_far": _characters, "vocabulary": _vocabulary, "relations": _relations,
+    "characters_so_far": _characters, "vocabulary": _vocabulary, "relations": _relations, "key_ideas": _key_ideas,
 }
 
 
@@ -1755,9 +1805,13 @@ async def ask_book(
     progress: Optional[Callable[[int, str], None]] = None,
     session=None,
     until: Optional[int] = None,
+    follow_up_of: Optional[str] = None,
+    follow_up_until: Optional[int] = None,
 ) -> Dict[str, Any]:
     """An answer from the book, citing its pages; kept with the job's earlier questions (newest first).
-    `until`: answered only from the pages up to there (an EPUB: chapters), so nothing that follows is given away."""
+    `until`: answered only from the pages up to there (an EPUB: chapters), so nothing that follows is given away.
+    `follow_up_of` (with `follow_up_until`, that question's page limit): a follow-up of that earlier question, whose
+    exchange (and the ones it followed, up to 3) the AI reads first ("and then what did he do?")."""
     question = re.sub(r"\s+", " ", question or "").strip()
     if not (3 <= len(question) <= 500):
         raise InsightsError("invalid_request", "a question of 3-500 characters")
@@ -1773,6 +1827,7 @@ async def ask_book(
     if not info["can_summary"]:
         raise InsightsError("insufficient_text", f"{info['meaningful_words']} words", http_status=422)
     lang = _question_language(question, language)
+    earlier = earlier_exchange(job_output_dir, follow_up_of, follow_up_until, until) if follow_up_of else []
     whole = sum(len(t) for _, t in pages) <= ASK_FULL_CHARS
     # A long book goes by its parts related to the question, with its chapter overview when one was made (up to a
     # page: only the chapters that end by then)
@@ -1803,6 +1858,9 @@ async def ask_book(
               + (". An overview of the chapters read so far, with their pages, comes first between <OVERVIEW> tags: "
                  "use it to place the passages, and the book text for the details" if overview and until is not None
                  else "")
+              + (". This is a FOLLOW-UP: the reader's earlier questions and the answers they were given come first "
+                 "between <EARLIER> tags; read the new question in their light (who 'he', 'she' or 'then' means), but "
+                 "answer it from the book text, not from the earlier answers alone" if earlier else "")
               + (f". The reader has read the book only up to {where}, where the text given ends: never reveal, guess "
                  f"or hint at anything after it; when the answer would lie further on, say that the book has not "
                  f"told it yet up to there" if until is not None else "")
@@ -1819,9 +1877,13 @@ async def ask_book(
         else:
             if progress:
                 progress(10, "Αναζήτηση των σχετικών σελίδων…")
-            terms = await search_terms(question, info.get("detected_language") or "", api_key, session)
-            chosen = relevant_pages(question, pages, ASK_FULL_CHARS - len(overview), terms)
-        content = (f"<OVERVIEW>\n{overview}\n</OVERVIEW>\n\n" if overview else "") + marked(chosen)
+            # a follow-up ("and then?") is looked for with the questions it follows
+            searched = " ".join([r["question"] for r in earlier] + [question])
+            terms = await search_terms(searched, info.get("detected_language") or "", api_key, session)
+            chosen = relevant_pages(searched, pages, ASK_FULL_CHARS - len(overview), terms)
+        exchange = "".join(f"Q: {r['question']}\nA: {r['answer']}\n\n" for r in earlier)
+        content = ((f"<EARLIER>\n{exchange.strip()}\n</EARLIER>\n\n" if exchange else "")
+                   + (f"<OVERVIEW>\n{overview}\n</OVERVIEW>\n\n" if overview else "") + marked(chosen))
         if progress:
             progress(20, "Αναζήτηση της απάντησης στο βιβλίο…")
         raw = await bi._ai(content, prompt, api_key, session, temperature=0.2)
@@ -1848,6 +1910,10 @@ async def ask_book(
               "whole_book": whole, "created_at": time.time()}
     if until is not None:
         record["until"] = until
+    if earlier:  # a follow-up: the question it follows (its page limit, when it had one)
+        record["follow_up_of"] = earlier[-1]["question"]
+        if earlier[-1].get("until") is not None:
+            record["follow_up_until"] = earlier[-1]["until"]
     if job_output_dir is not None:  # one answer per question (and page limit)
         history = [r for r in list_questions(job_output_dir)
                    if not (r.get("question") == question and r.get("until") == until)]
@@ -1855,6 +1921,31 @@ async def ask_book(
     if progress:
         progress(100, "Έτοιμο")
     return record
+
+
+FOLLOW_UP_DEPTH = 3
+
+
+def earlier_exchange(job_output_dir: Optional[Path], question: Optional[str], question_until: Optional[int],
+                     until: Optional[int]) -> List[Dict[str, Any]]:
+    """The earlier question a follow-up continues, with the ones it continued in turn (up to 3, oldest first), from
+    the book's stored questions. A follow-up limited to a page never reads an answer written from further on: an
+    earlier answer without a limit, or with a later one, ends the chain (none: the question stands alone)."""
+    if job_output_dir is None or not (question or "").strip():
+        return []
+    stored = list_questions(job_output_dir)
+    chain: List[Dict[str, Any]] = []
+    want, want_until = question, question_until
+    while want and len(chain) < FOLLOW_UP_DEPTH:
+        rec = next((r for r in stored if r.get("question") == want and r.get("until") == want_until
+                    and r not in chain), None)
+        if rec is None:
+            break
+        if until is not None and (rec.get("until") is None or int(rec["until"]) > until):
+            break  # no spoilers: an answer from beyond the reader's page is never read
+        chain.append(rec)
+        want, want_until = rec.get("follow_up_of"), rec.get("follow_up_until")
+    return list(reversed(chain))
 
 
 def glossary_items(record: Dict[str, Any]) -> List[Tuple[str, str]]:

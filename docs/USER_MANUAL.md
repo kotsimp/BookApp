@@ -822,7 +822,7 @@ As soon as a book opens in Book Insights (in both modes), the **📊 Το βιβ
 Below them: **the names that come back most often** (words written with a capital in the middle of a sentence and never in lower case; a Greek name's forms, *Ελένη* and *Ελένης*, are counted as one) and, under **Μήκος κεφαλαίων**, a bar for each chapter with its number of words (the chapters of **📑 Ανά κεφάλαιο**; a book without chapters is shown in equal parts). The figures are guides, not exact counts: a scanned PDF shows them once its pages have been read.
 
 ### 🔎 More About the Book
-The **🔎 Περισσότερα για το βιβλίο** card (Advanced Mode) makes seven more kinds of text. Choose the **text language** first: the book's own, Greek or English. Like the summaries, each result shows on screen, downloads as PDF, DOCX or TXT, can be narrated, and is kept with the book: asking again gives the stored result at once, with no new Gemini requests. Each is checked before you see it (right language, nothing the book does not contain); a result that fails is not shown (the recap, blurb and study guide are first written once more).
+The **🔎 Περισσότερα για το βιβλίο** card (Advanced Mode) makes eight more kinds of text. Choose the **text language** first: the book's own, Greek or English. Like the summaries, each result shows on screen, downloads as PDF, DOCX or TXT, can be narrated, and is kept with the book: asking again gives the stored result at once, with no new Gemini requests. Each is checked before you see it (right language, nothing the book does not contain); a result that fails is not shown (the recap, blurb and study guide are first written once more).
 
 | Button | What you get | How it is checked |
 |---|---|---|
@@ -832,10 +832,13 @@ The **🔎 Περισσότερα για το βιβλίο** card (Advanced Mode
 | **🧭 Η ιστορία ως τώρα, έως σελίδα N** | A recap of everything up to the page (EPUB: chapter) you have reached, to pick a book up again. | Only the pages up to N are sent, so nothing later can leak in. |
 | **📣 Οπισθόφυλλο** | An 80–130-word back-cover text that sets up the premise and stops before the ending or the twists. | Length and language. It also becomes the book's description in the e-reader catalogue (📲 Συσκευές). |
 | **❝ Αποσπάσματα** | Up to 12 memorable passages, spread over the book, each with its page and a line on why it matters. | Every passage is searched for word for word in the book; one that is not found exactly is left out (the notes say how many), and a wrong page is corrected. Passages stay in the book's own language. |
-| **🎓 Οδηγός μελέτης** | Themes, 8–10 discussion questions, an 8-question quiz and its answers. | It must have its four sections. |
+| **🎓 Οδηγός μελέτης** | Themes, 8–10 discussion questions, an 8-question quiz and its answers. On screen each answer stays hidden under its question until you press **Απάντηση**, and **👁️ Όλες οι απαντήσεις** shows them all (the downloads keep the whole text). | It must have its four sections. |
+| **💡 Βασικές ιδέες** | For non-fiction (an essay, science, history, business, a manual): the main thesis, 6–10 key ideas each with the book's evidence (examples, cases, data) and its page, up to 10 key terms, and 4–6 takeaways. A novel gets its central themes instead. | It must have its four sections; only what the book says. |
 | **🕰️ Χρονολόγιο** | Up to 40 main events in the order they happen in the story (dates, years or seasons where the book states them), each with its page. | Page numbers must exist in the book. If putting them in story order fails, they stay in the order the book tells them, and the notes say so. |
 
 **Where the result appears.** The progress bar, any message and the result appear below this card, and the page scrolls down to them on its own; **✕** at the top of a result closes it.
+
+**Pages open the book.** A page cited in a result or an answer, such as `(σ. 42)`, `(p. 11–36)` or `(κεφ. 3)`, is a link: press the number and the book opens in the reader at that page (a translated book: its original next to the translation). A series recap's pages are the earlier books' and stay plain text.
 
 **👥 → 📚 Glossary.** When the characters list is in Greek and the book is not, **➕ Ονόματα στο Γλωσσάρι** adds every name and term with its Greek spelling to the Glossary (General category), so a translation of the book writes them the same way everywhere.
 
@@ -880,6 +883,8 @@ Type a question in **💬 Ρωτήστε το βιβλίο** and press Enter or 
 * A book of up to about 350,000 characters (about 200 pages) is sent whole. For a longer one, a small request to a light model first turns the question into search words in the book's own language (a Greek question about an English book shares no word with it), and the pages that hold them are sent, with the pages next to them. When none matches, pages spread over the whole book are sent. A **📑 Ανά κεφάλαιο** made earlier goes along as an overview, which helps questions about the whole story or its ending.
 * Each question is **one large Gemini request**. The same question asked again is answered from the cache.
 * **🛡️ Χωρίς spoilers:** tick it and write the page you have read up to: the answer comes only from those pages (see [No Spoilers](#-no-spoilers-only-what-you-have-read)).
+* **↪ A follow-up question:** press **↪** on an answer, then ask (*"And what did he do then?"*). A line above the box shows which question you are following up (**✕** cancels it). The AI reads that question and its answer first (and the ones it followed, up to three), so *he* or *then* mean what they meant there; the answer still comes from the book. With **🛡️ Χωρίς spoilers**, an earlier answer is used only when it was asked up to the same page or an earlier one: one from further on is never read, and the question is answered on its own.
+* **Pages open the book:** each page of an answer, such as `(σ. 42)`, opens the reader at that page.
 * The last 30 questions and answers are kept with the book and shown under the box.
 * **🗑️** next to a question deletes it and its answer. With two answers or more, **🗑️ Διαγραφή όλων** above them deletes them all (after you confirm). A deleted question can be asked again; it is answered from the cache without a new request.
 
@@ -889,7 +894,7 @@ Type a question in **💬 Ρωτήστε το βιβλίο** and press Enter or 
 | Document too short / not enough text | Use a longer document. A scanned PDF uploaded as a comic is not read as text. |
 | Language not detected | Choose the output language in Advanced Mode. |
 | Gemini key required / key rejected | Add or correct your key with **🔑 Μηχανή AI & κλειδιά API**. |
-| Strange characters (such as ``7^WYS`f7Taa]e``) from a PDF's title page or logo in the translation, the audiobook or a search | The PDF draws that text in a font BookApp cannot read as letters; such text is now left out. With AI (a Gemini key, AI Polish on), BookApp first reads those pages from their picture (Gemini Vision, one light request per page, step *📖 Reading pages with an unreadable font*), so their words are kept; the estimate counts these pages. Upload the PDF again and translate it. |
+| Strange characters (such as ``7^WYS`f7Taa]e``) from a PDF's title page or logo in the translation, the audiobook or a search | The PDF draws that text in a font BookApp cannot read as letters; such text is now left out. With AI (a Gemini key, AI Polish on), BookApp first reads those pages from their picture (Gemini Vision, one light request per page, step *📖 Reading pages with an unreadable font*), so their words are kept; the estimate counts these pages. Only pages where that text matters are read so: a title page, a logo, a page mostly in that font (a running header in it is no reason). Upload the PDF again and translate it. |
 | Daily Gemini limit reached / too many requests | Wait, or add another key to the pool. |
 | Connection problem | Check your internet connection and that the app is running. |
 | Quality check failed | Press the button again; the AI will write a new version. |

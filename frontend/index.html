@@ -8,8 +8,8 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <link rel="stylesheet" href="style.css?v=2.32.0" />
-  <script src="i18n.js?v=1.27.0"></script>
+  <link rel="stylesheet" href="style.css?v=2.33.0" />
+  <script src="i18n.js?v=1.28.0"></script>
   <script src="theme.js?v=1.0.0"></script>
   <!-- App icon: SVG for Chrome/Firefox/Edge, PNG/ICO for Safari, apple-touch-icon for the iPhone/iPad home screen -->
   <link rel="icon" href="favicon.ico" sizes="48x48" />
@@ -1165,6 +1165,7 @@
         <button type="button" class="btn btn-secondary ins-more-btn" id="ins-more-timeline" onclick="runExtraInsight('timeline')" disabled>🕰️ Χρονολόγιο<small>Τα γεγονότα με τη σειρά</small></button>
         <button type="button" class="btn btn-secondary ins-more-btn" id="ins-more-relations" onclick="runExtraInsight('relations')" disabled>🕸️ Χάρτης σχέσεων<small>Ποιος σχετίζεται με ποιον</small></button>
         <button type="button" class="btn btn-secondary ins-more-btn" id="ins-more-vocabulary" onclick="runExtraInsight('vocabulary')" disabled>🗂️ Λεξιλόγιο<small>Δύσκολες λέξεις, και για Anki</small></button>
+        <button type="button" class="btn btn-secondary ins-more-btn" id="ins-more-key_ideas" onclick="runExtraInsight('key_ideas')" disabled>💡 Βασικές ιδέες<small>Μη μυθοπλασία: θέση, επιχειρήματα, συμπεράσματα</small></button>
       </div>
       <div class="ins-recap-row">
         <span class="ins-recap-title">🧭 Η ιστορία ως τώρα, έως</span>
@@ -1206,7 +1207,11 @@
           <input type="text" id="ins-ask-input" class="form-input" maxlength="500" placeholder="π.χ. Γιατί φεύγει ο ήρωας από την πόλη;" onkeydown="if (event.key === 'Enter') askBook()" />
           <button type="button" class="btn-sm btn-primary" id="ins-ask-btn" onclick="askBook()" disabled>💬 Ερώτηση</button>
         </div>
-        <p class="sample-hint">Η απάντηση βγαίνει μόνο από το βιβλίο, με τις σελίδες όπου στηρίζεται. Κάθε ερώτηση είναι ένα μεγάλο αίτημα Gemini.</p>
+        <div class="ins-followup" id="ins-followup" hidden>
+          <span>↪ Συνέχεια της ερώτησης:</span> «<span id="ins-followup-text" translate="no"></span>»
+          <button type="button" class="btn-sm btn-outline" onclick="clearInsightFollowUp()" title="Χωρίς συνέχεια" aria-label="Χωρίς συνέχεια">✕</button>
+        </div>
+        <p class="sample-hint">Η απάντηση βγαίνει μόνο από το βιβλίο, με τις σελίδες όπου στηρίζεται· πατήστε μια σελίδα για να την ανοίξετε. Με ↪ σε μια απάντηση ρωτάτε τη συνέχειά της. Κάθε ερώτηση είναι ένα μεγάλο αίτημα Gemini.</p>
         <div class="paid-engine-note" data-paid-note="ask" style="display:none" aria-live="polite"></div>
         <div class="ins-ask-limit">
           <label class="result-extras-toggle"><input type="checkbox" id="ins-ask-limit" onchange="updateAskLimit()" /> <span>🛡️ Χωρίς spoilers: μόνο από όσα έχω διαβάσει, ως</span></label>
@@ -1885,13 +1890,15 @@
           <li><strong>🧭 Η ιστορία ως τώρα</strong>: γράψτε ως ποια σελίδα (ή κεφάλαιο) έχετε διαβάσει και πατήστε <strong>🧭 Ανακεφαλαίωση</strong>. Γράφεται μόνο από αυτές τις σελίδες.</li>
           <li><strong>📣 Οπισθόφυλλο</strong>: κείμενο που δεν αποκαλύπτει το τέλος. Γίνεται και η περιγραφή του βιβλίου στον κατάλογο του <strong>📲 Συσκευές</strong>.</li>
           <li><strong>❝ Αποσπάσματα</strong>: σημαντικά αποσπάσματα με τη σελίδα τους. Όποιο δεν βρίσκεται λέξη προς λέξη στο βιβλίο αφαιρείται.</li>
-          <li><strong>🎓 Οδηγός μελέτης</strong>: θέματα, ερωτήσεις για συζήτηση, κουίζ και απαντήσεις.</li>
+          <li><strong>🎓 Οδηγός μελέτης</strong>: θέματα, ερωτήσεις για συζήτηση, κουίζ και απαντήσεις. Κάθε απάντηση μένει κρυμμένη κάτω από την ερώτησή της μέχρι να πατήσετε <strong>Απάντηση</strong>.</li>
+          <li><strong>💡 Βασικές ιδέες</strong>: για μη μυθοπλασία (δοκίμιο, επιστήμη, ιστορία, οικονομία, εγχειρίδιο): η κεντρική θέση, οι βασικές ιδέες με τα στοιχεία του βιβλίου και τη σελίδα τους, βασικοί όροι και τι κρατάμε.</li>
           <li><strong>🕰️ Χρονολόγιο</strong>: τα γεγονότα με τη σειρά που συνέβησαν, όχι με τη σειρά που αφηγούνται.</li>
           <li><strong>🕸️ Χάρτης σχέσεων</strong>: τα πρόσωπα ως σημεία και οι σχέσεις τους ως γραμμές, από τα 👥 Πρόσωπα &amp; όροι. Πατήστε ένα πρόσωπο για να φανούν μόνο οι δικές του σχέσεις.</li>
           <li><strong>🗂️ Λεξιλόγιο</strong>: οι δύσκολες λέξεις του βιβλίου με τη σημασία τους, την πρόταση όπου βρίσκονται και τη σελίδα. Αν το βιβλίο έχει μετάφραση, η σημασία είναι η λέξη που χρησιμοποίησε η μετάφραση. Με <strong>⬇️ Anki (CSV)</strong> γίνονται κάρτες για το Anki.</li>
           <li><strong>👥 Πρόσωπα ως εκεί</strong> και <strong>🕸️ Σχέσεις ως εκεί</strong> (δίπλα στην «Ιστορία ως τώρα»): μόνο από όσα έχετε διαβάσει ως τη σελίδα που γράψατε, χωρίς spoilers.</li>
           <li><strong>📚 Τα προηγούμενα της σειράς</strong>: σε ένα βιβλίο σειράς, μια ανακεφαλαίωση των προηγούμενων βιβλίων ως το τέλος τους.</li>
           <li><strong>💬 Ρωτήστε το βιβλίο</strong>: απαντήσεις μόνο από το κείμενο, με τις σελίδες όπου στηρίζονται. Με <strong>🛡️ Χωρίς spoilers</strong> η απάντηση βγαίνει μόνο ως τη σελίδα που έχετε διαβάσει.</li>
+          <li>Με <strong>↪</strong> σε μια απάντηση ρωτάτε τη συνέχειά της («Και μετά τι έκανε;»): το AI διαβάζει πρώτα εκείνη την ερώτηση και την απάντησή της. Κάθε σελίδα σε ένα αποτέλεσμα ή μια απάντηση, π.χ. <em>(σ. 42)</em>, ανοίγει το βιβλίο στον αναγνώστη σε εκείνη τη σελίδα.</li>
         </ul>
         <p>Το <strong>📊 Το βιβλίο με μια ματιά</strong> φαίνεται μόλις ανοίξει ένα βιβλίο, και στις δύο λειτουργίες: λέξεις, χρόνος ανάγνωσης και ακρόασης, διάλογος, ονόματα που επανέρχονται, μήκος κεφαλαίων και μια χοντρική ένδειξη δυσκολίας. Μετριούνται από το κείμενο, χωρίς αίτημα Gemini.</p>
         <p>Κάθε αποτέλεσμα φαίνεται στην οθόνη, κατεβαίνει ως PDF, DOCX ή TXT, ακούγεται με <strong>🎧 Δημιουργία ήχου</strong> και κρατιέται με το βιβλίο. Χρειάζεται κλειδί Gemini.</p>
@@ -2098,13 +2105,15 @@
           <li><strong>🧭 The story so far</strong>: write the page (or chapter) you have read up to and press <strong>🧭 Recap</strong>. It is written from those pages only.</li>
           <li><strong>📣 Back-cover blurb</strong>: a text that keeps the ending secret. It is also the book's description in the <strong>📲 Devices</strong> catalogue.</li>
           <li><strong>❝ Quotes</strong>: memorable passages with their page. Any that is not in the book word for word is dropped.</li>
-          <li><strong>🎓 Study guide</strong>: themes, discussion questions, a quiz and its answers.</li>
+          <li><strong>🎓 Study guide</strong>: themes, discussion questions, a quiz and its answers. Each answer stays hidden under its question until you press <strong>Answer</strong>.</li>
+          <li><strong>💡 Key ideas</strong>: for non-fiction (an essay, science, history, business, a manual): the main thesis, the key ideas with the book's evidence and their pages, key terms and takeaways.</li>
           <li><strong>🕰️ Timeline</strong>: the events in the order they happened, not the order they are told.</li>
           <li><strong>🕸️ Relationship map</strong>: the people as points and their relations as lines, from 👥 Characters &amp; terms. Press a person to show only their relations.</li>
           <li><strong>🗂️ Vocabulary</strong>: the book's hard words with their meaning, the sentence each comes in and its page. When the book has a translation, the meaning is the word the translation used. <strong>⬇️ Anki (CSV)</strong> turns them into Anki cards.</li>
           <li><strong>👥 Characters up to there</strong> and <strong>🕸️ Relations up to there</strong> (next to «The story so far»): only from what you have read up to the page you wrote, without spoilers.</li>
           <li><strong>📚 Previously in the series</strong>: for a book in a series, a recap of the earlier books, endings included.</li>
           <li><strong>💬 Ask the book</strong>: answers from the text only, with the pages they rest on. With <strong>🛡️ No spoilers</strong> the answer comes only from the pages up to where you have read.</li>
+          <li>With <strong>↪</strong> on an answer you ask a follow-up to it ("And what did he do then?"): the AI reads that question and its answer first. Every page in a result or an answer, e.g. <em>(p. 42)</em>, opens the book in the reader at that page.</li>
         </ul>
         <p><strong>📊 The book at a glance</strong> shows as soon as a book opens, in both modes: words, reading and listening time, dialogue, the names that come back, chapter lengths and a rough level of difficulty. They are counted from the text, with no Gemini request.</p>
         <p>Every result shows on screen, downloads as PDF, DOCX or TXT, can be heard with <strong>🎧 Create audio</strong> and is kept with the book. It needs a Gemini key.</p>
@@ -2335,7 +2344,7 @@
 
 <script src="app.js?v=2.35.0"></script>
 <script src="languages.js?v=1.1.0"></script>
-<script src="insights.js?v=2.18.2"></script>
+<script src="insights.js?v=2.19.0"></script>
 <script src="library.js?v=1.1.1"></script>
 <script src="pairing.js?v=2.9.1"></script>
 <script src="auth.js?v=1.1.3"></script>

@@ -184,6 +184,11 @@ class FakeGemini:
                         "Generations: " + self.lines(greek, 2) + "\n- Estrangement: " + self.lines(greek, 1) + " (see [[2]])"
                         + "".join(f"\n\n## {h}\n{self.lines(greek, 5)}" for h in heads[1:]))
             return "\n\n".join(f"## {h}\n{self.lines(greek, 5)}" for h in heads[:count])
+        if "KEY IDEAS of a NON-FICTION book" in sp:
+            heads = ["Κεντρική θέση", "Βασικές ιδέες", "Βασικοί όροι", "Συμπεράσματα"] if greek else \
+                ["Main thesis", "Key ideas", "Key terms", "Takeaways"]
+            page = (re.findall(r"\[\[(\d+)\]\]", content) or ["1"])[0]
+            return "\n\n".join(f"## {h}\n- {self.lines(greek, 4)} [[{page}]]" for h in heads)
         if "list the main EVENTS" in sp:
             pages = [int(p) for p in re.findall(r"\[\[(\d+)\]\]", content)]
             events = [{"page": p, "when": ("χειμώνας 1987" if greek else "winter 1987") if k == 0 else "",
@@ -508,6 +513,28 @@ class ModuleTests(unittest.TestCase):
         self.assertIn("Το σπίτι καίγεται.", text, "the text under a dropped heading stays")
         self.assertEqual(data["chapter"]["title"], "Η Μαυρόγατα")
 
+    def test_one_chapter_whose_paragraphs_open_with_hashes(self):
+        """Live finding (The Black Cat): every paragraph came opened with '## ', so dropping the extra headings left the
+        account empty: 39 characters, a title and the pages, taken as done. A paragraph marked as a heading keeps its
+        words now, and the check reads the account as it will be shown."""
+        para = ("Ο αφηγητής αρχίζει να καταγράφει μια σειρά από φρικτά και οικιακά γεγονότα που τον κατέστρεψαν, "
+                "γνωρίζοντας ότι κανείς δεν θα πιστέψει την ιστορία του.")
+        async def answer(ctx, material, prompt, check, temperature=0.3):
+            return f"## Η ιστορία του Πλούτωνα\n\n## {para}\n\n## {para}"
+        pages, unit = im.extract_pages(str(self.book), "txt")
+        ctx = im._Ctx(pages=pages, unit=unit, full="", lang="greek", src_lang="english", api_key="k", session=None,
+                      title="t", words=0, chapter=1)
+        with mock.patch.object(im, "_text_call", answer):
+            text, data = run(im._chapter(ctx))
+        self.assertTrue(text.startswith(f"## 1. Η ιστορία του Πλούτωνα\n{para}\n\n{para}"), text)
+        self.assertEqual(text.count("#"), 2, "only the title's heading")
+        self.assertEqual(im._chapter_parts("## Τίτλος\n## Α\n## Β")[1], "", "headings alone: no account")
+        empty = im._Ctx(pages=pages, unit=unit, full="", lang="greek", src_lang="english", api_key="k", session=None,
+                        title="t", words=0, chapter=1)
+        chapter_text = im.detect_chapters(pages, unit, [])[0]["text"]
+        self.assertTrue(im._common_checks(im._chapter_parts("## Τίτλος\n## Α\n## Β")[1], empty, chapter_text,
+                                          min_words=20), "refused (asked again, then an error)")
+
     def test_characters_only_from_the_work_itself(self):
         """Live finding (Blindsight): the title page, the contents and the epigraphs put the author and the quoted
         writers among the people. Only the work's own pages are read now, without epigraph attributions."""
@@ -668,6 +695,80 @@ class ModuleTests(unittest.TestCase):
         self.assertIn("- Nature and Tradition: ", rec["text"], "theme titles are no unknown names")
         self.assertIn("(see (p. 2))", rec["text"], "a page cited as [[N]] reads as the reader's page")
         self.assertNotIn("[[", rec["text"])
+
+    def test_key_ideas_of_a_non_fiction_book(self):
+        rec = self.make("key_ideas", "english")
+        self.assertEqual(bi._heading_count(rec["text"]), 4)
+        self.assertEqual((rec["label"], rec["kind"]), ("Key ideas", "key_ideas"))
+        self.assertRegex(rec["text"], r"\(p\. \d+\)", "its evidence with the page")
+        self.assertNotIn("[[", rec["text"])
+        self.assertTrue(self.make("key_ideas", "english").get("reused"), "stored, not asked again")
+        self.assertEqual(self.make("key_ideas")["label"], "Βασικές ιδέες")
+        with mock.patch.object(FAKE, "lines", lambda greek, n: "Short."):
+            with self.assertRaises(bi.InsightsError):  # too short: written once more, then refused
+                run(im.generate_extra(str(self.book), "txt", "key_ideas", "english", "fake-key", title="lighthouse"))
+
+    def test_a_follow_up_question_reads_the_earlier_exchange(self):
+        first = run(im.ask_book(str(self.book), "txt", "Who is Nikos?", "english", "fake-key", job_output_dir=self.out))
+        self.assertNotIn("follow_up_of", first)
+        FAKE.reset()
+        second = run(im.ask_book(str(self.book), "txt", "And what does he want?", "english", "fake-key",
+                                 job_output_dir=self.out, follow_up_of="Who is Nikos?"))
+        sp, content = next((s, c) for s, c in FAKE.calls if "answer a reader's question" in s)
+        self.assertIn("FOLLOW-UP", sp)
+        self.assertIn("<EARLIER>\nQ: Who is Nikos?\nA: " + first["answer"], content)
+        self.assertEqual(second["follow_up_of"], "Who is Nikos?")
+        FAKE.reset()
+        run(im.ask_book(str(self.book), "txt", "Did he get it?", "english", "fake-key", job_output_dir=self.out,
+                        follow_up_of="And what does he want?"))
+        content = next(c for s, c in FAKE.calls if "answer a reader's question" in s)
+        self.assertLess(content.index("Q: Who is Nikos?"), content.index("Q: And what does he want?"),
+                        "the chain, oldest first")
+        FAKE.reset()
+        alone = run(im.ask_book(str(self.book), "txt", "Where is the harbour?", "english", "fake-key",
+                                job_output_dir=self.out, follow_up_of="A question never asked"))
+        self.assertNotIn("follow_up_of", alone, "an unknown question: it stands alone")
+        self.assertFalse(any("<EARLIER>" in c for _, c in FAKE.calls))
+
+    def test_a_follow_up_never_reads_an_answer_from_further_on(self):
+        run(im.ask_book(str(self.book), "txt", "Who is Nikos?", "english", "fake-key", job_output_dir=self.out))
+        run(im.ask_book(str(self.book), "txt", "Who is Elena?", "english", "fake-key", job_output_dir=self.out,
+                        until=3))
+        run(im.ask_book(str(self.book), "txt", "Who is Zorbas?", "english", "fake-key", job_output_dir=self.out,
+                        until=1))
+        for follows, follows_until, until, read in (("Who is Nikos?", None, 2, False),   # whole book: no
+                                                    ("Who is Elena?", 3, 2, False),      # a later page: no
+                                                    ("Who is Zorbas?", 1, 2, True),      # an earlier page: yes
+                                                    ("Who is Elena?", 3, None, True)):   # asked of the whole book
+            FAKE.reset()
+            rec = run(im.ask_book(str(self.book), "txt", f"And then? ({follows})", "english", "fake-key",
+                                  job_output_dir=self.out, until=until, follow_up_of=follows,
+                                  follow_up_until=follows_until))
+            content = next(c for s, c in FAKE.calls if "answer a reader's question" in s)
+            self.assertEqual("<EARLIER>" in content, read, (follows, until))
+            self.assertEqual(rec.get("follow_up_of"), follows if read else None)
+
+    def test_the_pages_follow_text_read_from_page_pictures(self):
+        import backend.parsers as parsers_mod
+        from backend.scan_reader import GLYPH_SUFFIX, sidecar_path
+        calls = []
+        original = parsers_mod.parse_document
+
+        def counting(*a, **k):
+            calls.append(1)
+            return original(*a, **k)
+        with mock.patch.object(parsers_mod, "parse_document", counting):
+            im._PAGES_CACHE.clear()
+            im.extract_pages(str(self.book), "txt")
+            im.extract_pages(str(self.book), "txt")
+            self.assertEqual(len(calls), 1, "cached")
+            side = sidecar_path(str(self.book), GLYPH_SUFFIX)
+            side.write_text("{}", encoding="utf-8")
+            try:
+                im.extract_pages(str(self.book), "txt")
+            finally:
+                side.unlink()
+            self.assertEqual(len(calls), 2, "pages read from their picture since: read again")
 
     def test_tidy(self):
         self.assertEqual(im.tidy("As told ([[12]]) and [[3]].", "greek", "page"), "As told (σ. 12) and (σ. 3).")

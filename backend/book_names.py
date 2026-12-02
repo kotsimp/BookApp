@@ -418,5 +418,7 @@ def series_names_block(names: Dict[str, str], text: str) -> str:
     if not present:
         return ""
     lines = "\n".join(f"- {s} -> {t}" for s, t in present)
-    return ("\n\n--- NAMES OF THIS SERIES (the earlier books wrote them so: keep these spellings, in the cases and "
-            f"forms the sentence needs) ---\n{lines}\n")
+    return ("\n\n--- NAMES OF THIS SERIES (MANDATORY) ---\nThe earlier books of this series, as the reader corrected "
+            "them, write these names so. Use EXACTLY these spellings for these names, even where another "
+            "transliteration seems more usual: the reader chose them. Only the ending may change, for the case the "
+            f"sentence needs.\n{lines}\n")

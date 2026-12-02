@@ -706,6 +706,78 @@ process.stdout.write(JSON.stringify([short, el('ins-more-series_recap').disabled
         self.assertEqual(json.loads(res.stdout or "null"), [[False, True, True], True], res.stderr)
 
 
+    def test_pages_open_the_reader_the_quiz_keeps_its_answers_and_follow_ups(self):
+        import shutil
+        import subprocess
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node.js not available in PATH")
+        harness = r"""
+const fs = require('fs'); const vm = require('vm'); const assert = require('assert');
+const els = new Map();
+const el = (id) => { if (!els.has(id)) els.set(id, { id, value: '', checked: false, hidden: true, disabled: false,
+  style: {}, textContent: '', innerHTML: '', classList: { add() {}, remove() {}, toggle() {} }, focus() {},
+  scrollIntoView() {} }); return els.get(id); };
+const opened = [];
+const ctx = vm.createContext({ console, setTimeout: () => 0, clearTimeout() {}, requestAnimationFrame: (f) => f(),
+  document: { getElementById: el, querySelector: () => null, querySelectorAll: () => [] },
+  escHtml: (s) => String(s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;'),
+  openReaderModal: (job, opts) => opened.push([job, opts]), toast() {}, getClientApiKey: () => null });
+vm.runInContext(fs.readFileSync('frontend/insights.js', 'utf8') + ';globalThis.insState = insState;', ctx);
+ctx.insState.jobId = 'job1';
+ctx.insState.fileName = 'book.pdf';
+(async () => {
+  // a page cited in a result: every number opens the reader there
+  const html = ctx.linkInsightPages(ctx.renderInsightMarkdown(
+    'As told (σ. 12) and (p. 11–36), (σ. 179, 209 και 223), (κεφ. 3); 2020 (not a page).'));
+  assert.deepStrictEqual([...html.matchAll(/openInsightPage\((\d+)\)/g)].map((m) => Number(m[1])),
+    [12, 11, 36, 179, 209, 223, 3]);
+  assert.ok(html.includes('(σ. <a ') && html.includes('2020 (not a page)'), html);
+  assert.strictEqual(ctx.openInsightPage(42), false);
+  assert.strictEqual(JSON.stringify(opened.pop()), JSON.stringify(['job1', { page: 42, kind: 'original', title: 'book.pdf' }]));
+  // the study guide: each answer under its question, and all of them, hidden until asked for
+  const guide = '## Themes\n- Sea: the sea.\n\n## Discussion questions\n- Why?\n\n## Quiz\n1. Who keeps the light?\n'
+    + '2. What is the boat called?\n\n## Answers\n1. Elena (σ. 2).\n2. Gannet.';
+  const g = ctx.renderStudyGuide(guide);
+  const shown = g.replace(/<details[\s\S]*?<\/details>/g, '');
+  assert.ok(shown.includes('Who keeps the light?') && shown.includes('Sea') && !shown.includes('Elena')
+    && !shown.includes('Gannet'), shown);
+  assert.ok(g.indexOf('Who keeps the light?') < g.indexOf('Elena') && g.indexOf('Elena') < g.indexOf('boat'), g);
+  assert.ok(g.includes('<summary>Απάντηση</summary>') && g.includes('👁️ Όλες οι απαντήσεις'));
+  assert.strictEqual(ctx.renderStudyGuide('## Themes\n- Sea.'), ctx.renderInsightMarkdown('## Themes\n- Sea.'));
+  // ↪ a follow-up: shown, sent with the question, then gone
+  ctx.renderInsightQuestions([
+    { question: 'Who is Nikos?', answer: 'Her brother (p. 2).', until: 3 },
+    { question: 'Why?', answer: 'Because.', follow_up_of: 'Who is Nikos?', follow_up_until: 3 }]);
+  const box = el('ins-answers').innerHTML;
+  assert.ok(box.includes('followUpInsightQuestion(0)') && box.includes('openInsightPage(2)')
+    && box.includes('συνέχεια της ερώτησης'), box);
+  ctx.followUpInsightQuestion(0);
+  assert.strictEqual(el('ins-followup').hidden, false);
+  assert.strictEqual(el('ins-followup-text').textContent, 'Who is Nikos?');
+  const sent = [];
+  ctx._insRunTask = async (path, body) => { sent.push([path, body]); return {}; };
+  ctx.loadInsightQuestions = async () => {};
+  el('ins-ask-input').value = 'And what does he want?';
+  await ctx.askBook();
+  assert.strictEqual(sent[0][0], '/insights/ask');
+  assert.strictEqual(sent[0][1].follow_up_of, 'Who is Nikos?');
+  assert.strictEqual(sent[0][1].follow_up_until, 3);
+  assert.strictEqual(el('ins-followup').hidden, true, 'asked: the follow-up goes');
+  ctx.followUpInsightQuestion(0);
+  ctx.renderInsightQuestions([]);
+  assert.strictEqual(ctx.insState.followUp, null, 'the question deleted: no follow-up of it');
+  console.log('ok');
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+        res = subprocess.run([node, "-e", harness], capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("ok", res.stdout)
+        html = (Path(__file__).resolve().parent.parent / "frontend" / "index.html").read_text(encoding="utf-8")
+        for needed in ('id="ins-more-key_ideas"', 'id="ins-followup" hidden', 'id="ins-followup-text" translate="no"'):
+            self.assertIn(needed, html)
+
+
 def _get(path, method="GET"):
     req = urllib.request.Request(f"http://127.0.0.1:{more._PORT}{path}", method=method)
     try:
@@ -753,6 +825,23 @@ class ApiTests(unittest.TestCase):
         st, data = more.api("POST", "/insights/export", {"job_id": self.job, "insight_type": "relations",
                                                           "language": "greek", "format": "txt"})
         self.assertEqual(st, 200, data)
+
+    def test_key_ideas_and_a_follow_up_through_the_api(self):
+        t = self.generate("key_ideas", "english")
+        self.assertEqual(t["status"], "done", t.get("error"))
+        self.assertEqual((t["result"]["insight_type"], t["result"]["label"]), ("key_ideas", "Key ideas"))
+        ask = {"job_id": self.job, "language": "english", "api_key": "fake-key"}
+        st, data = more.api("POST", "/insights/ask", {**ask, "question": "Who is Nikos?"})
+        self.assertEqual(st, 200, data)
+        self.assertEqual(more.wait_task(data["task_id"])["status"], "done")
+        st, data = more.api("POST", "/insights/ask", {**ask, "question": "And what does he want?",
+                                                       "follow_up_of": "Who is Nikos?"})
+        self.assertEqual(st, 200, data)
+        t = more.wait_task(data["task_id"])
+        self.assertEqual((t["status"], t["result"].get("follow_up_of")), ("done", "Who is Nikos?"), t.get("error"))
+        self.assertTrue(any("<EARLIER>" in c for s, c in FAKE.calls if "answer a reader's question" in s))
+        st, listing = more.api("GET", f"/insights/{self.job}/questions")
+        self.assertEqual(listing["questions"][0]["follow_up_of"], "Who is Nikos?")
 
     def test_vocabulary_and_its_csv(self):
         t = self.generate("vocabulary")

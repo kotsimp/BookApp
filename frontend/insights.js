@@ -12,12 +12,13 @@ const insState = {
   busy: false,
   record: null,     // last displayed insight record
   pollTimer: null,
+  followUp: null,   // ↪ {question, until}: the next question follows this earlier one
 };
 
 const INS_LANG_LABELS = { greek: 'Ελληνικά', english: 'English', other: 'Γλώσσα εγγράφου' };
 // the insights of the "More about the book" card (backend/insights_more.py)
 const INS_EXTRA_TYPES = ['characters', 'chapter_summaries', 'chapter', 'blurb', 'quotes', 'study_guide', 'timeline', 'recap',
-  'characters_so_far', 'relations', 'vocabulary', 'series_recap'];
+  'characters_so_far', 'relations', 'vocabulary', 'series_recap', 'key_ideas'];
 // written only from the pages up to the "story so far" page (relations: with its second button)
 const INS_UNTIL_TYPES = ['recap', 'characters_so_far'];
 
@@ -395,6 +396,56 @@ function renderInsightMarkdown(md) {
   }).join('').replace(/\*\*(.+?)\*\*/g, '<strong>$1</strong>');
 }
 
+// A page cited in a result or an answer ("(σ. 42)", "(p. 11–36)", "(σ. 179, 209 και 223)", "(κεφ. 3)"): each number
+// opens the book in the reader at that page (the original's pages, as Book Insights count them)
+const INS_PAGE_REF_RE = /\((σ\.|p\.|κεφ\.|ch\.)\s*(\d+(?:\s*(?:,|–|-|και|and)\s*\d+)*)\)/g;
+
+function linkInsightPages(html) {
+  if (!insState.jobId) return html;
+  return (html || '').replace(INS_PAGE_REF_RE, (_all, unit, numbers) => `(${unit} ${numbers.replace(/\d+/g, (n) => (
+    `<a href="#" class="ins-page-link" onclick="return openInsightPage(${Number(n)})" title="Άνοιγμα στον αναγνώστη">${n}</a>`
+  ))})`);
+}
+
+function openInsightPage(page) {
+  if (insState.jobId && page > 0 && typeof openReaderModal === 'function') {
+    openReaderModal(insState.jobId, { page, kind: 'original', title: insState.fileName || undefined });
+  }
+  return false;
+}
+
+// 🎓 The study guide: the quiz's answers stay hidden until asked for, each under its question and all together.
+// Only when the guide ends with its quiz and the answers to the same numbers; anything else shows as it is.
+function renderStudyGuide(md) {
+  const sections = String(md || '').split(/\n(?=##\s)/);
+  if (sections.length < 4) return renderInsightMarkdown(md);
+  const answersMd = sections[sections.length - 1];
+  const quizMd = sections[sections.length - 2];
+  const numbered = (block) => {
+    const found = {};
+    block.split('\n').forEach((line) => {
+      const m = line.match(/^\s*(\d+)[.)]\s+(.+)$/);
+      if (m) found[m[1]] = m[2];
+    });
+    return found;
+  };
+  const answers = numbered(answersMd);
+  const questions = Object.keys(numbered(quizMd));
+  const answered = Object.keys(answers);
+  if (!questions.length || questions.length !== answered.length || !questions.every((n) => n in answers)) {
+    return renderInsightMarkdown(md);
+  }
+  const quiz = quizMd.split('\n').map((line) => {
+    const m = line.match(/^\s*(\d+)[.)]\s+(.+)$/);
+    if (!m) return line.trim() ? renderInsightMarkdown(line) : '';
+    const answer = answers[m[1]]
+      ? `<details class="ins-quiz-answer"><summary>Απάντηση</summary>${renderInsightMarkdown(answers[m[1]])}</details>` : '';
+    return `<div class="ins-quiz-q">${renderInsightMarkdown(line.trim())}${answer}</div>`;
+  }).join('');
+  return renderInsightMarkdown(sections.slice(0, -2).join('\n')) + quiz
+    + `<details class="ins-quiz-all"><summary>👁️ Όλες οι απαντήσεις</summary>${renderInsightMarkdown(answersMd)}</details>`;
+}
+
 function renderInsightResult(rec) {
   if (!rec || !rec.text) {
     showInsightsError('Δεν επιστράφηκε έγκυρο αποτέλεσμα. Δοκιμάστε ξανά.');
@@ -412,7 +463,9 @@ function renderInsightResult(rec) {
   const warnings = Array.isArray(rec.warnings) ? rec.warnings : [];
   warnEl.textContent = warnings.length ? `⚠️ Σημειώσεις ελέγχου: ${warnings.join(' · ')}` : '';
   warnEl.style.display = warnings.length ? '' : 'none';
-  document.getElementById('ins-result-body').innerHTML = renderInsightMarkdown(rec.text);
+  const body = rec.insight_type === 'study_guide' ? renderStudyGuide(rec.text) : renderInsightMarkdown(rec.text);
+  // the earlier books' pages of a series recap are no pages of this book: not links
+  document.getElementById('ins-result-body').innerHTML = rec.insight_type === 'series_recap' ? body : linkInsightPages(body);
   const audioBox = document.getElementById('ins-audio-box');
   if (rec.audio_url) {
     _insShowAudio(rec.audio_url);
@@ -648,13 +701,24 @@ function renderInsightQuestions(list) {
   const limit = (r) => (Number(r.until) > 0
     ? `<span class="ins-answer-limit">${r.unit === 'chapter' ? `🛡️ ως το κεφάλαιο ${Number(r.until)}` : `🛡️ ως τη σελίδα ${Number(r.until)}`}</span>`
     : '');
+  const followed = (r) => (r.follow_up_of
+    ? `<div class="ins-followup-of">↪ <span>συνέχεια της ερώτησης</span> «<span translate="no">${escHtml(r.follow_up_of)}</span>»</div>`
+    : '');
   const answers = insState.questions.map((r, i) => (
     `<div class="ins-answer"><div class="ins-answer-head"><div class="ins-q" translate="no">❓ ${escHtml(r.question || '')}</div>`
     + limit(r)
+    + `<button type="button" class="btn-sm btn-outline ins-answer-follow" onclick="followUpInsightQuestion(${i})" `
+    + 'title="Ρωτήστε συνέχεια αυτής της απάντησης" aria-label="Ρωτήστε συνέχεια αυτής της απάντησης">↪</button>'
     + `<button type="button" class="btn-sm btn-outline ins-answer-del" onclick="deleteInsightQuestion(${i})" `
     + 'title="Διαγραφή της ερώτησης" aria-label="Διαγραφή της ερώτησης">🗑️</button></div>'
-    + `<div class="ins-a" translate="no">${renderInsightMarkdown(r.answer || '')}</div></div>`
+    + followed(r)
+    + `<div class="ins-a" translate="no">${linkInsightPages(renderInsightMarkdown(r.answer || ''))}</div></div>`
   ));
+  // a follow-up waiting for a question that is no longer there (deleted, another book) is dropped
+  const f = insState.followUp;
+  if (f && !insState.questions.some((r) => r.question === f.question && (r.until ?? null) === f.until)) {
+    clearInsightFollowUp();
+  }
   const all = insState.questions.length > 1
     ? '<div class="ins-answers-tools"><button type="button" class="btn-sm btn-outline" '
       + 'onclick="deleteAllInsightQuestions()">🗑️ Διαγραφή όλων</button></div>'
@@ -697,6 +761,25 @@ async function loadInsightQuestions(jobId) {
   } catch (_) {}
 }
 
+// ↪ A follow-up: the next question is asked in the light of an earlier one and its answer ("and then what did he do?")
+function followUpInsightQuestion(index) {
+  const rec = (insState.questions || [])[index];
+  if (!rec || !rec.question) return;
+  insState.followUp = { question: rec.question, until: Number(rec.until) > 0 ? Number(rec.until) : null };
+  const chip = document.getElementById('ins-followup');
+  const text = document.getElementById('ins-followup-text');
+  if (text) text.textContent = rec.question;
+  if (chip) chip.hidden = false;
+  const input = document.getElementById('ins-ask-input');
+  if (input && typeof input.focus === 'function') input.focus();
+}
+
+function clearInsightFollowUp() {
+  insState.followUp = null;
+  const chip = document.getElementById('ins-followup');
+  if (chip) chip.hidden = true;
+}
+
 async function askBook() {
   const input = document.getElementById('ins-ask-input');
   const question = (input?.value || '').trim();
@@ -723,6 +806,10 @@ async function askBook() {
     }
     body.until = until;
   }
+  if (insState.followUp) {  // ↪ asked in the light of an earlier question
+    body.follow_up_of = insState.followUp.question;
+    if (insState.followUp.until) body.follow_up_until = insState.followUp.until;
+  }
   showInsightsError('');
   setInsightsBusy(true);
   setInsightsProgress(2, 'Η ερώτηση στέλνεται…');
@@ -730,6 +817,7 @@ async function askBook() {
   try {
     await _insRunTask('/insights/ask', body);
     if (input) input.value = '';
+    clearInsightFollowUp();
     await loadInsightQuestions(jobId);
   } catch (err) {
     _insShowError(err);

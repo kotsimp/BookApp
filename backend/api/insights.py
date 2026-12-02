@@ -43,6 +43,8 @@ class InsightsAskRequest(BaseModel):
     language: Optional[str] = None        # 'greek' | 'english' | None/'auto' (= the question's language)
     api_key: Optional[str] = None
     until: Optional[int] = None           # answered only from the pages up to this one (no spoilers)
+    follow_up_of: Optional[str] = None    # a follow-up of this earlier question (its answer is read first)
+    follow_up_until: Optional[int] = None  # ... asked up to this page (None: of the whole book)
 
 
 class InsightsGlossaryRequest(BaseModel):
@@ -401,15 +403,19 @@ async def insights_ask(req: InsightsAskRequest):
     await _insights_source_text(job)
     out_dir = _job_output_dir(req.job_id)
     title = Path(job.file_name or "document").stem
+    follow_up_of = " ".join((req.follow_up_of or "").split()) or None
 
     async def _run(task):
         def _prog(pct, step):
             task.progress, task.step = int(pct), step
         await _scanned_book_read(job, api_key, _prog)
         return await ask_book(job.file_path, job.file_type, question, req.language, api_key, title=title,
-                              job_output_dir=out_dir, progress=_prog, until=req.until)
+                              job_output_dir=out_dir, progress=_prog, until=req.until,
+                              follow_up_of=follow_up_of, follow_up_until=req.follow_up_until)
 
-    key = hashlib.sha256(question.casefold().encode("utf-8")).hexdigest()[:16]
+    # the same words as a follow-up of another question are another question
+    key = hashlib.sha256((question.casefold() + "|" + (follow_up_of or "").casefold()
+                          + f"|{req.follow_up_until}").encode("utf-8")).hexdigest()[:16]
     task_lang = (req.language or "auto").lower() + (f"@{req.until}" if req.until is not None else "")
     task, duplicate = start_task(req.job_id, "ask", key, task_lang, _run)
     return {"task_id": task.task_id, "status": task.status, "duplicate": duplicate}

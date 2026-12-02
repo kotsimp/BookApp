@@ -345,6 +345,7 @@ async def read_scanned_text(
 # instead, once: the text is kept next to the file (`<file>.glyphtext.json`) and the parser gives it for those pages.
 
 GLYPH_SUFFIX = ".glyphtext.json"
+GLYPH_RULE = 2  # how the pages were looked for (backend.parsers.glyph_coded_pages): another rule looks again
 
 
 def load_glyph_text(file_path: str) -> dict[str, Any]:
@@ -363,6 +364,8 @@ def load_glyph_text(file_path: str) -> dict[str, Any]:
             or data.get("source_size") != empty["source_size"] or not isinstance(data.get("pages"), dict)
             or not isinstance(data.get("found"), list)):
         return empty
+    if data.get("rule") != GLYPH_RULE:  # looked for by another rule: looked for again (the pages read stay)
+        data["checked"] = False
     return data
 
 
@@ -386,6 +389,7 @@ def unreadable_pages(file_path: str, file_type: str = "pdf") -> list[int]:
             logger.warning(f"Pages with an unreadable font not looked for: {e}")
             return []
         data["checked"] = True
+        data["rule"] = GLYPH_RULE
         try:
             _save(file_path, data, GLYPH_SUFFIX)
         except OSError as e:

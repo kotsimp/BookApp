@@ -142,9 +142,15 @@ def _glyph_coded_fonts(blocks) -> set:
     return {font for font, (codes, total) in counts.items() if codes and codes >= 0.05 * total}
 
 
+GLYPH_PAGE_MIN_CHARS = 4       # text in such a font worth reading from the page's picture...
+GLYPH_PAGE_SHARE = 0.10        # ... when it is a tenth of the page's text or more,
+GLYPH_PAGE_FEW_READABLE = 300  # ... or the page has little readable text (a title page, a logo, a page all in it)
+
+
 def glyph_coded_pages(file_path: str) -> list[int]:
-    """The pages of a PDF with text (4 characters or more) in a font whose characters are glyph numbers: the parser
-    leaves that text out, and Gemini Vision can read those pages (backend.scan_reader.read_unreadable_pages)."""
+    """The pages of a PDF where text in a font whose characters are glyph numbers matters: the parser leaves that text
+    out, and Gemini Vision can read those pages (backend.scan_reader.read_unreadable_pages). A running header or page
+    number in such a font on pages of readable prose is no reason to read every page from its picture."""
     import pymupdf
     found = []
     with pymupdf.open(file_path) as doc:
@@ -153,9 +159,19 @@ def glyph_coded_pages(file_path: str) -> list[int]:
         for i, page in enumerate(doc):
             blocks = page.get_text("dict", flags=pymupdf.TEXTFLAGS_BLOCKS).get("blocks", [])
             fonts = _glyph_coded_fonts(blocks)
-            if fonts and sum(len(_GLYPH_CODE_RE.sub("", s.get("text", "")).strip())
-                             for b in blocks for ln in b.get("lines", []) for s in ln.get("spans", [])
-                             if s.get("font", "") in fonts) >= 4:
+            if not fonts:
+                continue
+            coded = readable = 0
+            for b in blocks:
+                for ln in b.get("lines", []):
+                    for s in ln.get("spans", []):
+                        n = len(_GLYPH_CODE_RE.sub("", s.get("text", "")).strip())
+                        if s.get("font", "") in fonts:
+                            coded += n
+                        else:
+                            readable += n
+            if coded >= GLYPH_PAGE_MIN_CHARS and (coded >= GLYPH_PAGE_SHARE * (coded + readable)
+                                                  or readable < GLYPH_PAGE_FEW_READABLE):
                 found.append(i + 1)
     return found
 

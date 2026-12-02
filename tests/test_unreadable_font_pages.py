@@ -44,6 +44,11 @@ def make_pdf(path: Path) -> None:
         page.insert_text((72, 300), GARBAGE, fontname="cour", fontsize=14)
         # 4: real text with one stray control character: a readable page
         doc.new_page().insert_text((72, 100), f"{BODY} \x02 and more.", fontname="tiro", fontsize=10)
+        # 5: a page of prose with only its running header in such a font: not worth reading from its picture
+        page = doc.new_page()
+        page.insert_text((72, 40), GARBAGE, fontname="cour", fontsize=9)
+        for k in range(6):
+            page.insert_text((72, 100 + 14 * k), BODY, fontname="tiro", fontsize=10)
         doc.save(path)
 
 
@@ -84,6 +89,24 @@ class TestFinding(Base):
         self.assertEqual(scan_reader.unreadable_pages_to_read(str(self.pdf), "pdf", (2, 4)), [3], "a sample's own")
         self.assertEqual(scan_reader.unreadable_pages(str(self.pdf), "docx"), [])
 
+    def test_a_garbled_running_header_is_no_reason(self):
+        self.assertNotIn(5, parsers.glyph_coded_pages(str(self.pdf)), "a page of prose, a header in such a font")
+        pages = {p["page"]: p["text"] for p in parsers.parse_pdf(str(self.pdf))}
+        self.assertNotIn("Taa]e", pages[5], "its garbage is still left out")
+        self.assertIn(BODY.split()[1], pages[5])
+
+    def test_a_result_of_an_older_rule_is_looked_at_again(self):
+        import json
+        scan_reader.unreadable_pages(str(self.pdf))
+        side = scan_reader.sidecar_path(str(self.pdf), scan_reader.GLYPH_SUFFIX)
+        data = json.loads(side.read_text(encoding="utf-8"))
+        self.assertEqual(data["rule"], scan_reader.GLYPH_RULE)
+        data.update(rule=1, found=[1, 3, 5], pages={"1": "THE BLACK CAT\n\nElegant Ebooks"})
+        side.write_text(json.dumps(data), encoding="utf-8")
+        self.assertEqual(scan_reader.unreadable_pages(str(self.pdf)), [1, 3], "looked for again")
+        self.assertEqual(scan_reader.unreadable_page_texts(str(self.pdf)), {1: "THE BLACK CAT\n\nElegant Ebooks"},
+                         "the pages read stay")
+
     def test_looked_for_once_per_file(self):
         scan_reader.unreadable_pages(str(self.pdf))
         with mock.patch.object(parsers, "glyph_coded_pages", side_effect=AssertionError("looked for again")):
@@ -107,7 +130,7 @@ class TestReading(Base):
         self.assertTrue(all(image for _, _, image in asked))
         self.assertIn("exactly as printed", asked[0][1])
         pages = {p["page"]: p["text"] for p in parsers.parse_pdf(str(self.pdf))}
-        self.assertEqual(sorted(pages), [1, 2, 3, 4])
+        self.assertEqual(sorted(pages), [1, 2, 3, 4, 5])
         self.assertIn("Elegant Ebooks", pages[1])
         self.assertIn("Elegant Ebooks", pages[3])
         self.assertEqual(" ".join(pages[2].split()), BODY, "other pages as before")
