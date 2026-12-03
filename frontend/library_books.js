@@ -5,7 +5,9 @@
    escHtml, parseApiError, saveFile, switchTab, processFile, state). */
 'use strict';
 
-const LIB_PAGE_SIZE = 10;
+const LIB_PAGE_SIZE = 10;                  // books a page, unless the user picks another size
+const LIB_PAGE_SIZES = [10, 20, 50, 100];
+const LIB_SIZE_KEY = 'bookapp_library_page_size';
 const LIB_ICONS = { epub: '📗', pdf: '📕', mobi: '📘', azw3: '📘', azw: '📘', fb2: '📙', cbz: '🖼️', cbr: '🖼️',
   djvu: '📜', docx: '📄', rtf: '📄', txt: '📃' };
 const LIB_FORMATS = Object.keys(LIB_ICONS);
@@ -91,9 +93,10 @@ function renderLibraryBooks() {
   }
   const count = document.getElementById('lib-count');
   if (count) count.textContent = books.length === 1 ? '1 βιβλίο' : `${books.length} βιβλία`;
-  const pages = Math.max(1, Math.ceil(shown.length / LIB_PAGE_SIZE));
+  const size = libraryPageSize();
+  const pages = Math.max(1, Math.ceil(shown.length / size));
   libBooksState.page = Math.min(Math.max(libBooksState.page, 0), pages - 1);
-  const pageBooks = shown.slice(libBooksState.page * LIB_PAGE_SIZE, (libBooksState.page + 1) * LIB_PAGE_SIZE);
+  const pageBooks = shown.slice(libBooksState.page * size, (libBooksState.page + 1) * size);
   if (!books.length) {
     list.innerHTML = '<p class="lib-empty">Η Βιβλιοθήκη είναι άδεια. Ρίξτε εδώ πάνω βιβλία για να τα κρατήσετε.</p>';
   } else if (!shown.length) {
@@ -117,18 +120,19 @@ function _libBookHtml(b, d) {
     ? `<div class="lib-book-series">📚 <span translate="no">${escHtml(b.series_name)}</span>${_libNumber(b.series_number)}</div>` : '';
   const h = b.series_hint;
   const hint = h && h.name
-    ? `<div class="lib-book-hint">💡 <span>Προτεινόμενη σειρά:</span> «<span translate="no">${escHtml(h.name)}</span>»${_libNumber(h.number)}`
-      + `${h.series_id ? '' : ' <span>(νέα σειρά)</span>'}`
+    // the text in one span: the row's gap goes between it and the buttons, never inside «…»
+    ? `<div class="lib-book-hint"><span class="lib-hint-text">💡 <span>Προτεινόμενη σειρά:</span> «<span translate="no">${escHtml(h.name)}</span>»${_libNumber(h.number)}`
+      + `${h.series_id ? '' : ' <span>(νέα σειρά)</span>'}</span>`
       + ` <button type="button" class="btn-sm btn-outline" data-id="${id}" onclick="acceptLibraryHint(this.dataset.id)" title="Το βιβλίο μπαίνει σε αυτή τη σειρά">✓ Ναι</button>`
       + ` <button type="button" class="btn-sm btn-outline" data-id="${id}" onclick="dismissLibraryHint(this.dataset.id)" title="Η πρόταση ξεχνιέται">✕ Όχι</button></div>`
     : '';
   const author = b.author ? `<div class="lib-book-author" translate="no">${escHtml(b.author)}</div>` : '';
   const tr = b.translatable
-    ? `<button type="button" class="btn-sm btn-outline" data-id="${id}" onclick="sendLibraryBook(this.dataset.id, 'tr')" title="Ένα αντίγραφο ανεβαίνει στη Μετάφραση">🌐 Αποστολή για μετάφραση</button>`
-    : `<button type="button" class="btn-sm btn-outline" disabled title="Μεταφράζονται PDF, DOCX, EPUB, CBZ και CBR">🌐 Αποστολή για μετάφραση</button>`;
+    ? `<button type="button" class="btn-sm btn-outline" data-id="${id}" onclick="sendLibraryBook(this.dataset.id, 'tr')" title="Ένα αντίγραφο ανεβαίνει στη Μετάφραση"><span class="lib-wide">🌐 Αποστολή για μετάφραση</span><span class="lib-narrow">🌐 Μετάφραση</span></button>`
+    : `<button type="button" class="btn-sm btn-outline" disabled title="Μεταφράζονται PDF, DOCX, EPUB, CBZ και CBR"><span class="lib-wide">🌐 Αποστολή για μετάφραση</span><span class="lib-narrow">🌐 Μετάφραση</span></button>`;
   const ab = b.narratable
-    ? `<button type="button" class="btn-sm btn-outline" data-id="${id}" onclick="sendLibraryBook(this.dataset.id, 'ab')" title="Ένα αντίγραφο ανεβαίνει στο Audiobook">🎧 Δημιουργία audiobook</button>`
-    : `<button type="button" class="btn-sm btn-outline" disabled title="Audiobook γίνεται από PDF, DOCX και EPUB">🎧 Δημιουργία audiobook</button>`;
+    ? `<button type="button" class="btn-sm btn-outline" data-id="${id}" onclick="sendLibraryBook(this.dataset.id, 'ab')" title="Ένα αντίγραφο ανεβαίνει στο Audiobook"><span class="lib-wide">🎧 Δημιουργία audiobook</span><span class="lib-narrow">🎧 Audiobook</span></button>`
+    : `<button type="button" class="btn-sm btn-outline" disabled title="Audiobook γίνεται από PDF, DOCX και EPUB"><span class="lib-wide">🎧 Δημιουργία audiobook</span><span class="lib-narrow">🎧 Audiobook</span></button>`;
   return `<div class="lib-book" data-id="${id}">`
     + `<span class="lib-book-icon" aria-hidden="true">${LIB_ICONS[b.format] || '📄'}</span>`
     + '<div class="lib-book-info">'
@@ -172,20 +176,48 @@ function librarySeriesFilterChanged(value) {
   renderLibraryBooks();
 }
 
+// How many books a page: 10, or the size the user picked (kept in the browser)
+function libraryPageSize() {
+  try {
+    const n = Number(localStorage.getItem(LIB_SIZE_KEY));
+    return LIB_PAGE_SIZES.includes(n) ? n : LIB_PAGE_SIZE;
+  } catch (_) {
+    return LIB_PAGE_SIZE;
+  }
+}
+
+function libraryPageSizeChanged(value) {
+  const n = Number(value);
+  if (!LIB_PAGE_SIZES.includes(n)) return;
+  const firstShown = libBooksState.page * libraryPageSize();
+  try {
+    if (n === LIB_PAGE_SIZE) localStorage.removeItem(LIB_SIZE_KEY); else localStorage.setItem(LIB_SIZE_KEY, String(n));
+  } catch (_) {}
+  libBooksState.page = Math.floor(firstShown / n);  // the book at the top stays on the page shown
+  renderLibraryBooks();
+}
+
+// ‹ Προηγούμενη · Σελίδα 1 από 3 · Επόμενη › and the page size, when there are more books than the smallest page
 function _libPager(total, pages) {
   const pager = document.getElementById('lib-pager');
   if (!pager) return;
-  if (pages <= 1) {
+  if (pages <= 1 && total <= LIB_PAGE_SIZES[0]) {
     pager.hidden = true;
     pager.innerHTML = '';
     return;
   }
   const first = libBooksState.page === 0;
   const last = libBooksState.page >= pages - 1;
+  const size = libraryPageSize();
+  const sizes = `<select class="form-select-sm lib-page-size" onchange="libraryPageSizeChanged(this.value)" aria-label="Βιβλία ανά σελίδα">`
+    + LIB_PAGE_SIZES.map((n) => `<option value="${n}"${n === size ? ' selected' : ''}>${n} ανά σελίδα</option>`).join('')
+    + '</select>';
   pager.hidden = false;
-  pager.innerHTML = `<button type="button" class="history-tool-btn history-page-btn" onclick="goLibraryPage(-1)"${first ? ' disabled' : ''} aria-label="Προηγούμενη σελίδα">‹ Προηγούμενη</button>`
-    + `<span class="history-page-info" aria-live="polite">Σελίδα ${libBooksState.page + 1} από ${pages} · ${total} βιβλία</span>`
-    + `<button type="button" class="history-tool-btn history-page-btn" onclick="goLibraryPage(1)"${last ? ' disabled' : ''} aria-label="Επόμενη σελίδα">Επόμενη ›</button>`;
+  pager.innerHTML = (pages > 1
+    ? `<button type="button" class="history-tool-btn history-page-btn" onclick="goLibraryPage(-1)"${first ? ' disabled' : ''} aria-label="Προηγούμενη σελίδα">‹ Προηγούμενη</button>`
+      + `<span class="history-page-info" aria-live="polite">Σελίδα ${libBooksState.page + 1} από ${pages} · ${total} βιβλία</span>`
+      + `<button type="button" class="history-tool-btn history-page-btn" onclick="goLibraryPage(1)"${last ? ' disabled' : ''} aria-label="Επόμενη σελίδα">Επόμενη ›</button>`
+    : `<span class="history-page-info">${total} βιβλία</span>`) + sizes;
 }
 
 function goLibraryPage(step) {

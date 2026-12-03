@@ -448,6 +448,7 @@ class QueueAddRequest(BaseModel):
     is_comic: bool = False
     is_scanned: bool = False
     quota_behavior: str = "wait"
+    max_quality: bool = False  # 🏆 the 2nd AI pass for this book (a book with AI Polish only)
 
 
 class QueueAutoStartRequest(BaseModel):
@@ -463,6 +464,7 @@ class QueueStartRequest(BaseModel):
     ai_polish: Optional[bool] = None
     api_key: Optional[str] = None
     quota_behavior: Optional[str] = None
+    max_quality: Optional[bool] = None
 
 
 class UpdateTextRequest(BaseModel):
@@ -3538,7 +3540,8 @@ async def _execute_queue_item(q_item):
         quota_behavior=getattr(q_item, "quota_behavior", "wait") or "wait",
         final_refinement=None,  # queue items follow the global final_refinement_enabled setting
         refinement_report=None,
-        max_quality=False,      # the token-intensive revision pass is never applied implicitly to batches
+        # 🏆 the 2nd AI pass only when it was ticked for this book (never implicitly: it about doubles the requests)
+        max_quality=bool(getattr(q_item, "max_quality", False)) and bool(q_item.ai_polish) and not q_item.is_comic,
         revision_report=None,
         read_scanned_text=bool(q_item.is_scanned and not q_item.is_comic),  # a scanned book: its text is read first
         sample_range=None,
@@ -3586,6 +3589,7 @@ async def add_batch_queue_item(req: QueueAddRequest):
             is_comic=req.is_comic,
             is_scanned=req.is_scanned,
             quota_behavior=req.quota_behavior,
+            max_quality=req.max_quality,
         )
     except KeyError as e:
         raise HTTPException(404, str(e))
@@ -3643,6 +3647,7 @@ async def start_batch_queue(req: Optional[QueueStartRequest] = None):
                 ai_polish=req.ai_polish,
                 api_key=req.api_key,
                 quota_behavior=req.quota_behavior,
+                max_quality=req.max_quality,
             )
         except ValueError as e:
             raise HTTPException(400, str(e))

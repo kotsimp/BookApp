@@ -1955,6 +1955,7 @@ function onMaxQualityToggle() {
     '⚠️ <strong>Επιπλέον κατανάλωση Gemini API:</strong> το πρωτότυπο και η μετάφραση αποστέλλονται ξανά για αναθεώρηση. ' +
     'Η κατανάλωση tokens είναι περίπου <strong>1,5 φορά</strong> αυτή της AI μετάφρασης.' + estTxt +
     ' Μετράει στο ημερήσιο όριο των κλειδιών σας. Χρησιμοποιούνται μόνο πλήρη μοντέλα Gemini· αν δεν είναι διαθέσιμα, κρατιέται η μετάφραση του 1ου περάσματος.' +
+    '<br><span>📄 Δεν εφαρμόζεται όταν ένα EPUB μεταφράζεται σε EPUB ή ένα DOCX σε DOCX (κρατιέται η μορφοποίησή τους): για το 2ο πέρασμα διαλέξτε άλλη μορφή εξόδου, π.χ. PDF.</span>' +
     (hasKey ? '' : ' <br>❗ Δεν έχει οριστεί Gemini API Key — απαιτείται.');
   warn.style.display = '';
 }
@@ -5298,7 +5299,9 @@ function _readCurrentTranslationSettings() {
   if (!hasKey && quotaBehavior === 'wait') {
     quotaBehavior = 'fallback';
   }
-  return { srcLang, tgtLang, chosenFmt, chosenLayout, aiPolish, apiKey, readingDirection, quotaBehavior };
+  // 🏆 the 2nd AI pass (Advanced Mode, with AI Polish): kept per book in the queue too
+  const maxQuality = aiPolish && isMaxQualityRequested();
+  return { srcLang, tgtLang, chosenFmt, chosenLayout, aiPolish, apiKey, readingDirection, quotaBehavior, maxQuality };
 }
 
 function syncPrimaryStartButtonWithQueue(q) {
@@ -5407,6 +5410,7 @@ async function enqueueMultipleFiles(files) {
           is_comic: isComic,
           is_scanned: isScanned,
           quota_behavior: cfg.quotaBehavior || 'wait',
+          max_quality: !isComic && cfg.maxQuality,
         }),
       });
       if (promoteRes.ok) {
@@ -5524,6 +5528,7 @@ async function enqueueMultipleFiles(files) {
           is_comic: isComic,
           is_scanned: isScanned,
           quota_behavior: cfg.quotaBehavior || 'wait',
+          max_quality: !isComic && cfg.maxQuality,
         }),
       });
       if (!addRes.ok) {
@@ -5606,6 +5611,11 @@ function restoreQueueForm(item) {
     const radio = document.querySelector(`input[name="${name}"][value="${value}"]`);
     if (radio) radio.checked = true;
   }
+  const mq = document.getElementById('tr-max-quality');  // as the book was queued (older queues: off)
+  if (mq) {
+    mq.checked = Boolean(item.max_quality) && Boolean(item.ai_polish) && !item.is_comic;
+    if (typeof onMaxQualityToggle === 'function') onMaxQualityToggle();
+  }
 }
 
 function adoptQueueSettings(q) {
@@ -5620,7 +5630,8 @@ function adoptQueueSettings(q) {
 }
 
 function watchTranslationSettings() {
-  const controls = '#tr-format-selector button, .lang-swap-btn, [data-layout], #tr-ai-polish, input[name="tr-reading-dir"], input[name="tr-quota-behavior"]';
+  // a change here is applied to every queued book when the queue starts (🏆 Μέγιστη ποιότητα too)
+  const controls = '#tr-format-selector button, .lang-swap-btn, [data-layout], #tr-ai-polish, #tr-max-quality, input[name="tr-reading-dir"], input[name="tr-quota-behavior"]';
   // what changes the number of Gemini requests (the estimate waits a moment, until the click has taken effect)
   const estimated = '#tr-format-selector button, [data-layout], #tr-ai-polish, #tr-max-quality, .mode-toggle-btn';
   for (const type of ['click', 'change']) {
@@ -5808,6 +5819,7 @@ function renderBatchQueue(q) {
               <div class="queue-item-name" translate="no" title="${escHtml(it.file_name)}">${escHtml(it.file_name)}</div>
               <div class="queue-item-meta">
                 <span>${modeTag}${aiTag}</span>
+                ${_queueMaxQualityTag(it)}
                 <span>→ ${fmtLabel}</span>
                 <span>${escHtml(it.current_step || '')}</span>
               </div>
@@ -5825,6 +5837,17 @@ function renderBatchQueue(q) {
       </div>
     `;
   }).join('');
+}
+
+// 🏆 on a queued book's line: the 2nd pass, or why it will not run (a format kept as it is: EPUB→EPUB, DOCX→DOCX)
+function _queueMaxQualityTag(it) {
+  if (!it.max_quality || !it.ai_polish || it.is_comic) return '';
+  const src = String(it.file_type || '').toLowerCase();
+  const out = String(it.output_format || '').toLowerCase();
+  if ((src === 'epub' && out === 'epub') || (src === 'docx' && (out === 'docx' || out === 'doc'))) {
+    return `<span title="Η αναθεώρηση δεν εφαρμόζεται όταν διατηρείται η αρχική μορφοποίηση (DOCX→DOCX / EPUB→EPUB)">🏆 όχι σε ${escHtml(src.toUpperCase())}→${escHtml(out.toUpperCase())}</span>`;
+  }
+  return '<span title="Μέγιστη ποιότητα: αναθεώρηση της μετάφρασης με το πρωτότυπο">🏆 2ο πέρασμα AI</span>';
 }
 
 async function retryQueueItem(jobId) {
@@ -5859,6 +5882,7 @@ async function startBatchQueue({ keepItemSettings = false } = {}) {
         ai_polish: cfg.aiPolish,
         api_key: cfg.apiKey || null,
         quota_behavior: cfg.quotaBehavior,
+        max_quality: cfg.maxQuality,
       }),
     });
     if (!res.ok) {

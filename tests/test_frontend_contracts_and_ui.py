@@ -2107,6 +2107,55 @@ process.stdout.write('OK');
         self.assertEqual(res.stdout.strip(), "OK", res.stdout + res.stderr)
         print("   Session History: hide / show and pages of 10: OK")
 
+    def test_25_the_tab_bar_on_a_phone(self):
+        """User's report (an iPhone, the Library open): the tab bar's icons sat in uneven rows, the second one starting
+        with an empty gap. Glossary's inline margin-left:auto, which puts the tools on the right of a wide screen,
+        pushed the wrapped tools into the middle of a phone's row. A phone now has the four tabs in a row, the tools in
+        the same four columns under them and 🔑 with its badge in a row of its own (checked in Chrome at 390, 370 and
+        320 px, light theme, a 6/6 keys badge; a wide screen as before)."""
+        print("-> 25. Testing the tab bar on a phone...")
+        html = Path("frontend/index.html").read_text(encoding="utf-8")
+        glossary = re.search(r'<button[^>]*id="btn-glossary"[^>]*>', html).group(0)
+        self.assertNotIn("margin-left", glossary, "no inline margin a phone's layout cannot undo")
+        self.assertIn("tab-tools-start", glossary)
+        nav = html[html.index('<nav class="tab-nav"'):html.index("</nav>", html.index('<nav class="tab-nav"'))]
+        self.assertEqual(nav.count('class="tab-btn'), 9, "four tabs, five tools")
+        css = Path("frontend/style.css").read_text(encoding="utf-8")
+        self.assertIn(".tab-btn.tab-tools-start { margin-left: auto; }", css, "a wide screen as before")
+        phone = css[css.index("@media (max-width: 640px) {"):]
+        phone = phone[:phone.index("\n}\n")]
+        self.assertIn(".tab-nav .tab-btn, .tab-nav .tab-btn.tab-btn-tool { flex: 1 1 calc(25% - 6px); min-width: 0;", phone)
+        self.assertIn(".tab-nav .tab-btn.tab-tools-start { margin-left: 0; }", phone)
+        self.assertIn(".tab-nav #btn-settings { order: 1; flex-basis: 100%; }", phone, "🔑 and its badge: a row of their own")
+        print("   The tab bar on a phone: OK")
+
+    def test_26_the_footer_in_each_language(self):
+        """The footer says who made BookApp, with the help of AI tools, in the interface's language: the name links to
+        its own Wikipedia page (Greek: Γεώργιος Κοτσιμπός, the Greek page; English: the English one), in a new tab."""
+        print("-> 26. Testing the footer...")
+        html = Path("frontend/index.html").read_text(encoding="utf-8")
+        footer = html[html.index('<footer class="app-footer">'):html.index("</footer>")]
+        import html as _html
+        text = lambda m: _html.unescape(m.group(1)).replace(" ", " ")  # noqa: E731  (&nbsp;: "AI tools" on one line)
+        el = text(re.search(r'<span class="ui-lang" lang="el" translate="no">(.*?)</span>', footer))
+        en = text(re.search(r'<span class="ui-lang" lang="en" translate="no">(.*?)</span>', footer))
+        from urllib.parse import unquote
+        link = lambda part: re.search(r'<a [^>]*href="([^"]+)"[^>]*>([^<]+)</a>', part)  # noqa: E731
+        self.assertEqual((unquote(link(el).group(1)), link(el).group(2)),
+                         ("https://el.wikipedia.org/wiki/Γιώργος_Κοτσιμπός", "Γεώργιος Κοτσιμπός"))
+        self.assertEqual((link(en).group(1), link(en).group(2)),
+                         ("https://en.wikipedia.org/wiki/George_Kotsimpos", "George Kotsimpos"))
+        for part in (el, en):
+            a = re.search(r"<a [^>]*>", part).group(0)
+            self.assertIn('target="_blank"', a, "a new browser tab")
+            self.assertIn('rel="noopener noreferrer"', a)
+        self.assertTrue(el.startswith("Δημιουργία: ") and el.endswith(", με τη βοήθεια εργαλείων AI"), el)
+        self.assertTrue(en.startswith("Created by ") and en.endswith(" with the help of AI tools"), en)
+        css = Path("frontend/style.css").read_text(encoding="utf-8")
+        self.assertIn('html[lang="en"] .ui-lang[lang="el"]', css)
+        self.assertIn('html:not([lang="en"]) .ui-lang[lang="en"] { display: none; }', css, "one line at a time")
+        print("   The footer: OK")
+
 
 if __name__ == "__main__":
     unittest.main()

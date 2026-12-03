@@ -292,6 +292,7 @@ body::after {
   font-size: 0.85rem;
 }
 .tab-btn.tab-btn-icon-only .tab-label { display: none; }
+.tab-btn.tab-tools-start { margin-left: auto; }  /* the tools on the right of the tabs (a wide screen) */
 
 .tab-btn:hover {
   color: var(--text-primary);
@@ -956,6 +957,11 @@ select option:disabled {
   .card { padding: 20px; }
   .hero { padding: 40px 0 24px; }
   .tab-btn span.tab-label { display: none; }
+  /* a phone: the four tabs in a row, the tools in the same four columns under them, 🔑 with its badge in a row of
+     its own (the badge's text varies: "🟢 6/6 κλειδιά", "⏳ 3:12:40", "❌ Μη έγκυρο κλειδί") */
+  .tab-nav .tab-btn, .tab-nav .tab-btn.tab-btn-tool { flex: 1 1 calc(25% - 6px); min-width: 0; padding: 10px 4px; }
+  .tab-nav .tab-btn.tab-tools-start { margin-left: 0; }
+  .tab-nav #btn-settings { order: 1; flex-basis: 100%; }
   .voice-grid { grid-template-columns: repeat(2, 1fr); }
   .toast-container { right: 16px; bottom: 16px; left: 16px; }
   .toast { max-width: 100%; }
@@ -1233,7 +1239,9 @@ select option:disabled {
 
 /* ---- Help: guide & FAQ (one block per interface language) ---- */
 html[lang="en"] .help-lang[lang="el"],
-html:not([lang="en"]) .help-lang[lang="en"] { display: none; }
+html:not([lang="en"]) .help-lang[lang="en"],
+html[lang="en"] .ui-lang[lang="el"],
+html:not([lang="en"]) .ui-lang[lang="en"] { display: none; }
 .help-body { font-size: 0.9rem; line-height: 1.55; color: var(--text-secondary); }
 .help-body h3 { font-size: 1rem; color: var(--text-primary); margin: 20px 0 8px; }
 .help-body h4 { font-size: 0.92rem; color: var(--text-primary); margin: 14px 0 4px; }
@@ -1952,10 +1960,14 @@ html:not([lang="en"]) .help-lang[lang="en"] { display: none; }
   opacity: 1;
 }
 
-.app-footer strong {
+.app-footer strong,
+.app-footer-name {
   color: var(--text-secondary);
   font-weight: 600;
 }
+.app-footer-name { text-decoration: none; border-bottom: 1px dotted currentColor; user-select: text; white-space: nowrap; }
+.app-footer-name:hover,
+.app-footer-name:focus-visible { color: var(--violet-light); border-bottom-style: solid; }
 
 /* ── Book Insights ─────────────────────────────────────── */
 .ins-basic-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
@@ -2233,13 +2245,29 @@ body.auth-on:not(.auth-admin) .auth-admin-only { display: none !important; }
 .lib-edit-series .form-select-sm { min-width: 0; max-width: 100%; }
 .lib-edit-series .form-input { flex: 1 1 160px; min-width: 0; }
 .lib-edit-series .form-input[hidden] { display: none; }
+.lib-hint-text { min-width: 0; }
+.lib-edit .btn-primary { width: auto; }  /* 💾 next to Άκυρο, not the full-width Start button */
+.lib-narrow { display: none; }            /* a phone's short label of a button (🌐 Μετάφραση, 🎧 Audiobook) */
 @media (max-width: 480px) {
   .lib-edit-grid { grid-template-columns: minmax(0, 1fr); }
+  /* a phone: the icon beside the title and author only, the suggestion and the buttons across the whole card, the
+     buttons with their short labels filling each row (Λήψη | Μετάφραση, Audiobook | Στοιχεία, Διαγραφή) */
+  .lib-book { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 0 10px; padding: 10px 12px; }
+  .lib-book-info { display: contents; }
+  .lib-book-icon { grid-column: 1; grid-row: 1 / span 2; font-size: 1.35rem; }
+  .lib-book-info > * { grid-column: 2; }
+  .lib-book-info > .lib-book-hint, .lib-book-info > .lib-book-actions { grid-column: 1 / -1; }
+  .lib-book-actions .btn-sm { flex: 1 1 auto; justify-content: center; }
+  .lib-wide { display: none; }
+  .lib-narrow { display: inline; }
 }
 .history-page-info { text-align: center; }
-/* a phone: "Page 1 of 3 · 27 jobs" on a line of its own, the two buttons side by side under it */
+.lib-page-size { flex: 0 0 auto; max-width: 100%; }
+/* a phone: "Page 1 of 3 · 27 jobs" on a line of its own, the two buttons side by side under it (the Library's
+   page size on a line of its own after them) */
 @media (max-width: 480px) {
   .history-page-info { order: -1; flex-basis: 100%; }
+  .lib-page-size { order: 1; }
 }
 .glossary-suggestions { border: 1px solid rgba(245, 158, 11, 0.4); border-radius: var(--radius-md); padding: 8px 12px; margin-bottom: 14px; }
 .glossary-suggestions summary { cursor: pointer; font-weight: 600; color: var(--text-primary); }

@@ -53,6 +53,9 @@ class QueueItem:
     # The AI engine picked when it was queued: 'gemini', or a paid one ('anthropic', 'openai'). It runs on a paid
     # engine only when that engine is still picked as it starts (ai_engines.gemini_only), never by surprise.
     engine: str = "gemini"
+    # 🏆 Μέγιστη ποιότητα: the 2nd AI pass, only when it was ticked for this book (as it was queued, or as the queue
+    # was started with the form's settings); a book (not a comic) with AI Polish. Older saved queues: off.
+    max_quality: bool = False
 
 
 _queue_items: List[QueueItem] = []
@@ -274,6 +277,7 @@ def get_queue_state() -> Dict[str, Any]:
             "is_scanned": item.is_scanned,
             "status": item.status,
             "quota_behavior": getattr(item, "quota_behavior", "wait") or "wait",
+            "max_quality": bool(getattr(item, "max_quality", False)),
             "progress": progress,
             "current_step": current_step,
             "has_output": has_output,
@@ -333,6 +337,11 @@ def get_queue_state() -> Dict[str, Any]:
     }
 
 
+def _max_quality_for(requested: Any, ai_polish: Any, is_comic: bool) -> bool:
+    """The 2nd AI pass revises a book's AI translation: never a comic's, never without AI Polish."""
+    return bool(requested) and bool(ai_polish) and not is_comic
+
+
 def _picked_engine() -> str:
     """The AI engine the user adding a document has picked: 'gemini' or a paid one."""
     from backend import ai_engines
@@ -351,6 +360,7 @@ def add_to_queue(
     is_comic: bool = False,
     is_scanned: bool = False,
     quota_behavior: str = "wait",
+    max_quality: bool = False,
 ) -> QueueItem:
     """Adds an uploaded job to the batch queue (or updates/re-queues it if already present)."""
     global _queue_auto_start
@@ -397,6 +407,7 @@ def add_to_queue(
             layout_clean = "literature" if job.file_type == "epub" else "standard"
         if fmt_clean in ("cbz", "cbr"):
             fmt_clean = "pdf"
+    max_quality = _max_quality_for(max_quality, ai_polish, effective_comic)
 
     for existing in _queue_items:
         if existing.job_id == job_id:
@@ -415,6 +426,7 @@ def add_to_queue(
             existing.quota_behavior = quota_behavior or "wait"
             existing.queued_by = current_user_id() or existing.queued_by
             existing.engine = _picked_engine()
+            existing.max_quality = max_quality
             existing.error = None
             if is_mixed_queue():
                 _queue_auto_start = False
@@ -446,6 +458,7 @@ def add_to_queue(
         quota_behavior=quota_behavior or "wait",
         queued_by=current_user_id(),
         engine=_picked_engine(),
+        max_quality=max_quality,
     )
     _queue_items.append(item)
     if is_mixed_queue():
@@ -763,9 +776,10 @@ def apply_settings_to_queued_items(
     ai_polish: Optional[bool] = None,
     api_key: Optional[str] = None,
     quota_behavior: Optional[str] = None,
+    max_quality: Optional[bool] = None,
 ) -> int:
     """Applies the user's latest Translation Settings to all currently 'queued' items
-    while strictly preserving per-item Comic vs Book safety rules.
+    while strictly preserving per-item Comic vs Book safety rules (🏆 Μέγιστη ποιότητα: books with AI Polish only).
     """
     src_norm = source_lang.strip().lower() if source_lang else None
     tgt_norm = target_lang.strip().lower() if target_lang else None
@@ -828,6 +842,8 @@ def apply_settings_to_queued_items(
             item.output_format = fmt_clean
             if ai_polish is not None:
                 item.ai_polish = bool(ai_polish)
+        wanted = item.max_quality if max_quality is None else max_quality
+        item.max_quality = _max_quality_for(wanted, item.ai_polish, item.is_comic)
         updated += 1
     if updated:
         save_queue()

@@ -824,8 +824,9 @@ const last = (part) => calls.filter((c) => c.url.includes(part)).pop();
   assert.ok(html.includes('<div class="lib-book-title" translate="no">Βιβλίο 1</div><div class="lib-book-author" translate="no">Μάρκου</div>'));
   const row = (i) => html.split('class="lib-book" data-id=')[i];
   assert.ok(!row(1).includes('disabled'), 'an EPUB: every button');
-  assert.ok(row(2).includes('disabled title="Μεταφράζονται PDF, DOCX, EPUB, CBZ και CBR">🌐 Αποστολή για μετάφραση'), 'a MOBI is not translated');
-  assert.ok(row(2).includes('disabled title="Audiobook γίνεται από PDF, DOCX και EPUB">🎧 Δημιουργία audiobook'));
+  assert.ok(row(2).includes('disabled title="Μεταφράζονται PDF, DOCX, EPUB, CBZ και CBR"><span class="lib-wide">🌐 Αποστολή για μετάφραση</span><span class="lib-narrow">🌐 Μετάφραση</span>'), 'a MOBI is not translated');
+  assert.ok(row(2).includes('disabled title="Audiobook γίνεται από PDF, DOCX και EPUB"><span class="lib-wide">🎧 Δημιουργία audiobook</span><span class="lib-narrow">🎧 Audiobook</span>'),
+    'a long label, and a short one for a phone');
   assert.ok(row(3).includes("onclick=\"sendLibraryBook(this.dataset.id, 'tr')\""), 'a comic is translated...');
   assert.ok(row(3).includes('disabled title="Audiobook γίνεται'), '...not narrated');
   assert.ok(row(3).includes('<span>από μετάφραση</span>'));
@@ -922,7 +923,8 @@ const last = (part) => calls.filter((c) => c.url.includes(part)).pop();
   assert.ok(srow(5).includes('<span translate="no">Ο Φάρος</span> #2,5</div>'), 'a decimal comma');
   assert.ok(srow(2).includes('💡 <span>Προτεινόμενη σειρά:</span> «<span translate="no">Disc &lt;world&gt;</span>» #7 <span>(νέα σειρά)</span>'), srow(2));
   assert.ok(srow(2).includes('onclick="acceptLibraryHint(this.dataset.id)"') && srow(2).includes('onclick="dismissLibraryHint(this.dataset.id)"'));
-  assert.ok(srow(4).includes('«<span translate="no">Ο Φάρος</span>» #2 <button') && !srow(4).includes('(νέα σειρά)'), srow(4));
+  assert.ok(srow(4).includes('«<span translate="no">Ο Φάρος</span>» #2</span> <button') && !srow(4).includes('(νέα σειρά)'), srow(4));
+  assert.ok(srow(2).includes('<div class="lib-book-hint"><span class="lib-hint-text">💡 '), 'the text in one span, apart from the buttons');
   assert.ok(!srow(3).includes('lib-book-hint') && !srow(2).includes('lib-book-series'));
   const sf = getEl('lib-series-filter');
   assert.strictEqual(sf.hidden, false);
@@ -1058,6 +1060,39 @@ const last = (part) => calls.filter((c) => c.url.includes(part)).pop();
   responses['/library/books?scope'] = summary([book(1), book(2, { format: 'mobi', translatable: false, narratable: false })]);
   await ctx.refreshLibraryBooks();
 
+  // the page size: 10, or 20, 50, 100 as the user picks (kept in the browser), the book at the top kept in view
+  responses['/library/books?scope'] = summary(Array.from({ length: 23 }, (_, i) => book(i + 1)));
+  await ctx.refreshLibraryBooks();
+  ctx.goLibraryPage(1);
+  assert.deepStrictEqual([ids().length, ids()[0]], [10, book(11).id], 'pages of 10');
+  const sizes = getEl('lib-pager').innerHTML;
+  assert.ok(sizes.includes('<select class="form-select-sm lib-page-size" onchange="libraryPageSizeChanged(this.value)" aria-label="Βιβλία ανά σελίδα">'), sizes);
+  assert.deepStrictEqual([...sizes.matchAll(/<option value="(\d+)"( selected)?>(\d+) ανά σελίδα<\/option>/g)].map((m) => [m[1], Boolean(m[2])]),
+    [['10', true], ['20', false], ['50', false], ['100', false]]);
+  ctx.libraryPageSizeChanged('20');
+  assert.strictEqual(store.bookapp_library_page_size, '20');
+  assert.deepStrictEqual([ids().length, ids()[0]], [20, book(1).id], 'book 11 still on the page shown');
+  assert.ok(getEl('lib-pager').innerHTML.includes('Σελίδα 1 από 2 · 23 βιβλία'));
+  ctx.libraryPageSizeChanged('50');
+  assert.strictEqual(ids().length, 23);
+  const one = getEl('lib-pager').innerHTML;
+  assert.strictEqual(getEl('lib-pager').hidden, false, 'one page: the size can still be changed back');
+  assert.ok(one.includes('<span class="history-page-info">23 βιβλία</span>') && !one.includes('goLibraryPage'), one);
+  ctx.libraryPageSizeChanged('7');
+  assert.strictEqual(store.bookapp_library_page_size, '50', 'only the sizes offered');
+  ctx.libraryPageSizeChanged('10');
+  assert.ok(!('bookapp_library_page_size' in store), 'back to the default');
+  responses['/library/books?scope'] = summary(Array.from({ length: 10 }, (_, i) => book(i + 1)));
+  await ctx.refreshLibraryBooks();
+  assert.strictEqual(getEl('lib-pager').hidden, true, '10 books or fewer: nothing to page');
+  store.bookapp_library_page_size = '100';
+  responses['/library/books?scope'] = summary(Array.from({ length: 11 }, (_, i) => book(i + 1)));
+  await ctx.refreshLibraryBooks();
+  assert.deepStrictEqual([ids().length, getEl('lib-pager').hidden], [11, false], 'the size kept, its choice shown');
+  delete store.bookapp_library_page_size;
+  responses['/library/books?scope'] = summary([book(1), book(2, { format: 'mobi', translatable: false, narratable: false })]);
+  await ctx.refreshLibraryBooks();
+
   // delete, the limit, a translation
   const asked = [];
   ctx.window.confirm = (m) => { asked.push(m); return false; };
@@ -1149,7 +1184,9 @@ const last = (part) => calls.filter((c) => c.url.includes(part)).pop();
     '➕ Νέα σειρά…', 'Όνομα νέας σειράς', 'Αριθμός στη σειρά', 'Γράψτε το όνομα της νέας σειράς.', 'Γράψτε έναν τίτλο.',
     'Γράψτε τον αριθμό του βιβλίου στη σειρά (από 0 έως 9999, π.χ. 3 ή 2,5).', '📚 Και στη σειρά «Ο Φάρος».', 'Η σειρά δεν αποθηκεύτηκε',
     'Τίτλος, συγγραφέας και σειρά, όπως τα δείχνουν οι εφαρμογές e-reader', '💾 Αποθήκευση', 'Άκυρο',
-    '📚 Ένα βιβλίο σειράς που στέλνεται για μετάφραση ή audiobook μπαίνει και η νέα εργασία στη σειρά του']) english(s);
+    '📚 Ένα βιβλίο σειράς που στέλνεται για μετάφραση ή audiobook μπαίνει και η νέα εργασία στη σειρά του',
+    '20 ανά σελίδα', 'Βιβλία ανά σελίδα', '🔎 Τίτλος ή συγγραφέας', '🌐 Μετάφραση']) english(s);
+  assert.strictEqual(i18n.I18N.text('50 ανά σελίδα', 'en'), '50 per page');
   assert.strictEqual(i18n.I18N.text('🌐 Αποστολή για μετάφραση', 'en'), '🌐 Send to translation');
   assert.strictEqual(i18n.I18N.text('🎧 Δημιουργία audiobook', 'en'), '🎧 Generate Audiobook', 'as the Audiobook tab’s own button');
   process.stdout.write('OK');

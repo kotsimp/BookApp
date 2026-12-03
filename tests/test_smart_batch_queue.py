@@ -11,6 +11,10 @@ tests/test_smart_batch_queue.py - Comprehensive Suite #29 covering:
    - GET /api/queue/download-all (valid ZIP containing all translated outputs)
    - DELETE /api/queue/{job_id}
    - DELETE /api/queue
+3. 🏆 Μέγιστη ποιότητα per book: kept as a book is queued (never for a comic or without AI Polish), changed by the
+   form's settings as the queue starts, kept across a restart (an older saved queue: off), applied as the book runs;
+   on the page, sent as queued and as the queue starts, the form refilled from the queued book, the tick dropping
+   the queued books' own settings, the 🏆 tag on the book's line.
 """
 try:
     import _sandbox_guard  # noqa: F401  (never run against the real jobs, keys or port 8000)
@@ -24,11 +28,14 @@ import io
 import json
 import time
 import zipfile
+import shutil
+import subprocess
 import threading
 import urllib.error
 import urllib.request
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import docx
 
@@ -503,6 +510,187 @@ class TestSmartBatchQueueAndVisionJson(unittest.TestCase):
 
         asyncio.run(_run_scenarios())
         print("   Isolated Cancel + Pause/Resume + Error->Retry Recovery: OK")
+
+    def test_5_maximum_quality_kept_per_book(self):
+        """🏆 Μέγιστη ποιότητα in the queue: per book, only when ticked, a book with AI Polish, kept across a restart."""
+        print("-> 5. Testing Maximum quality kept per book in the queue...")
+        from backend import main
+        orig_items = list(queue_manager._queue_items)
+        orig_paused, orig_auto = queue_manager._queue_paused, queue_manager._queue_auto_start
+        state_file = queue_manager._state_file()
+        saved_state = state_file.read_text(encoding="utf-8") if state_file.is_file() else None
+        jids = []
+        try:
+            queue_manager._queue_items.clear()
+            queue_manager._queue_paused = True
+            queue_manager._queue_auto_start = False
+            book = create_job("", "MaxQ Book.docx", "docx").job_id
+            plain = create_job("", "MaxQ Plain.docx", "docx").job_id
+            comic = create_job("", "MaxQ Comic.cbz", "cbz").job_id
+            jids += [book, plain, comic]
+            a = queue_manager.add_to_queue(book, ai_polish=True, max_quality=True, layout_mode="literature")
+            b = queue_manager.add_to_queue(plain, ai_polish=False, max_quality=True)
+            c = queue_manager.add_to_queue(comic, ai_polish=True, max_quality=True, is_comic=True)
+            self.assertEqual((a.max_quality, b.max_quality, c.max_quality), (True, False, False),
+                             "only a book with AI Polish")
+            self.assertFalse(queue_manager.add_to_queue(create_job("", "MaxQ Default.docx", "docx").job_id,
+                                                        ai_polish=True).max_quality, "never without being ticked")
+            jids.append(queue_manager._queue_items[-1].job_id)
+            shown = {it["job_id"]: it["max_quality"] for it in queue_manager.get_queue_state()["items"]}
+            self.assertEqual((shown[book], shown[plain], shown[comic]), (True, False, False))
+            # the form's settings as the queue starts
+            queue_manager.apply_settings_to_queued_items(max_quality=False)
+            self.assertFalse(a.max_quality)
+            queue_manager.apply_settings_to_queued_items(max_quality=True)
+            self.assertEqual((a.max_quality, b.max_quality, c.max_quality), (True, False, False))
+            queue_manager.apply_settings_to_queued_items(ai_polish=False)
+            self.assertFalse(a.max_quality, "AI Polish off: no 2nd pass")
+            queue_manager.apply_settings_to_queued_items(ai_polish=True)
+            self.assertFalse(a.max_quality, "not ticked again by itself")
+            with mock.patch.object(queue_manager, "start_queue", return_value={"started": True}):
+                asyncio.run(main.start_batch_queue(main.QueueStartRequest(ai_polish=True, max_quality=True)))
+            self.assertEqual((a.max_quality, b.max_quality, c.max_quality), (True, True, False),
+                             "▶️ with the box ticked: every queued book with AI Polish")
+            queue_manager.apply_settings_to_queued_items(ai_polish=True)
+            self.assertTrue(a.max_quality, "a start without it keeps each book's own")
+            # a restart: kept; a queue saved by an older version: off
+            queue_manager.save_queue()
+            data = json.loads(state_file.read_text(encoding="utf-8"))
+            entry = next(e for e in data["items"] if e["job_id"] == plain)
+            entry.pop("max_quality")
+            state_file.write_text(json.dumps(data), encoding="utf-8")
+            queue_manager._queue_items.clear()
+            queue_manager.restore_queue()
+            back = {it.job_id: it.max_quality for it in queue_manager._queue_items}
+            self.assertEqual((back[book], back[plain], back[comic]), (True, False, False))
+            # as the book runs
+            ran = []
+
+            async def fake_run(job_id, *args, **kwargs):
+                from backend.job_manager import get_job
+                ran.append((job_id, get_job(job_id).max_quality))
+
+            with mock.patch.object(main, "_run_translation", fake_run):
+                for item in list(queue_manager._queue_items):
+                    if item.job_id in (book, plain, comic):
+                        asyncio.run(main._execute_queue_item(item))
+            self.assertEqual(dict(ran), {book: True, plain: False, comic: False})
+            self.assertEqual(main.QueueAddRequest(job_id="x").max_quality, False)
+            self.assertIsNone(main.QueueStartRequest().max_quality, "a start without it changes nothing")
+        finally:
+            queue_manager.clear_queue()
+            queue_manager._queue_items.extend(orig_items)
+            queue_manager._queue_paused, queue_manager._queue_auto_start = orig_paused, orig_auto
+            if saved_state is None:
+                state_file.unlink(missing_ok=True)
+            else:
+                state_file.write_text(saved_state, encoding="utf-8")
+            for jid in jids:
+                _jobs.pop(jid, None)
+                db_delete_job(jid)
+        print("   Maximum quality per book: OK")
+
+    def test_6_maximum_quality_on_the_page(self):
+        """The page sends 🏆 Μέγιστη ποιότητα with a queued book and with ▶️, refills it from the queue, shows it."""
+        print("-> 6. Testing Maximum quality for the queue on the page...")
+        node_bin = shutil.which("node")
+        if not node_bin:
+            self.skipTest("Node.js not available in PATH")
+        app = Path("frontend/app.js").read_text(encoding="utf-8")
+        self.assertEqual(app.count("max_quality: !isComic && cfg.maxQuality,"), 2, "both ways into the queue")
+        harness = r"""
+const fs = require('fs'); const vm = require('vm'); const assert = require('assert');
+const els = new Map();
+function makeEl(id) {
+  const cls = new Set();
+  return { id, value: '', textContent: '', innerHTML: '', checked: false, disabled: false, title: '', dataset: {},
+    style: { display: '' }, setAttribute() {}, getAttribute() {}, removeAttribute() {},
+    classList: { add: (c) => cls.add(c), remove: (c) => cls.delete(c), contains: (c) => cls.has(c), toggle() {} },
+    closest: () => null, addEventListener() {}, querySelector: () => null, querySelectorAll: () => [] };
+}
+const getEl = (id) => { if (!els.has(id)) els.set(id, makeEl(id)); return els.get(id); };
+const calls = [];
+const listeners = [];
+const ctx = vm.createContext({ console, setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {},
+  EventSource: class { close() {} }, FormData: class { append() {} },
+  localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+  fetch: async (url, opts = {}) => { calls.push({ url, opts }); return { ok: true, status: 200, json: async () => ({ items: [] }) }; },
+  window: { location: { origin: 'http://127.0.0.1:8000', protocol: 'http:', href: '' }, addEventListener() {} },
+  document: { documentElement: makeEl('html'), getElementById: getEl, querySelector: () => null,
+    querySelectorAll: () => [], addEventListener: (t, fn) => listeners.push([t, fn]), createElement: makeEl, body: { appendChild() {} } } });
+vm.runInContext(fs.readFileSync('frontend/app.js', 'utf8'), ctx);
+ctx.toast = () => {};
+vm.runInContext("currentAppMode = 'advanced'", ctx);
+const item = (name, extra) => Object.assign({ job_id: name, file_name: name, file_type: 'epub', status: 'queued', is_comic: false,
+  is_scanned: false, layout_mode: 'literature', output_format: 'epub', source_lang: 'english', target_lang: 'greek',
+  ai_polish: true, reading_direction: 'ltr', quota_behavior: 'wait', progress: 0, current_step: '' }, extra);
+const lastBody = () => { const c = calls.filter((x) => x.url.includes('/queue/start')).pop(); return c.opts.body === undefined ? undefined : JSON.parse(c.opts.body); };
+
+(async () => {
+  getEl('tr-ai-polish').checked = true;
+  getEl('tr-max-quality').checked = true;
+  assert.strictEqual(ctx._readCurrentTranslationSettings().maxQuality, true);
+  getEl('tr-ai-polish').checked = false;
+  assert.strictEqual(ctx._readCurrentTranslationSettings().maxQuality, false, 'without AI Polish: never');
+  getEl('tr-ai-polish').checked = true;
+  vm.runInContext("currentAppMode = 'basic'", ctx);
+  assert.strictEqual(ctx._readCurrentTranslationSettings().maxQuality, false, 'Basic Mode: never');
+  vm.runInContext("currentAppMode = 'advanced'", ctx);
+  await ctx.startBatchQueue();
+  assert.strictEqual(lastBody().max_quality, true, '▶️ sends it with the form');
+  getEl('tr-max-quality').checked = false;
+  await ctx.startBatchQueue();
+  assert.strictEqual(lastBody().max_quality, false);
+  // a queue found on page load: the form as its first book was queued, and kept until the form changes
+  vm.runInContext('_queueSeen = false', ctx);  // a new page: the first queue it sees
+  ctx.adoptQueueSettings({ items: [item('HP4.epub', { max_quality: true }), item('HP3.epub', { max_quality: false })] });
+  assert.strictEqual(getEl('tr-max-quality').checked, true, 'refilled from the queued book');
+  await ctx.startBatchQueue();
+  assert.strictEqual(lastBody(), undefined, 'each book keeps its own');
+  ctx.restoreQueueForm(item('Old.epub', {}));
+  assert.strictEqual(getEl('tr-max-quality').checked, false, 'an older queue: off');
+  ctx.restoreQueueForm(item('NoPolish.epub', { max_quality: true, ai_polish: false }));
+  assert.strictEqual(getEl('tr-max-quality').checked, false);
+  // ticking the box: the next ▶️ applies the form to every queued book
+  ctx.watchTranslationSettings();
+  vm.runInContext('_keepQueuedSettings = true', ctx);
+  const tick = { target: { closest: (sel) => (sel.split(',').map((x) => x.trim()).includes('#tr-max-quality') ? {} : null) } };
+  listeners.filter(([t]) => t === 'change').forEach(([, fn]) => fn(tick));
+  assert.strictEqual(vm.runInContext('_keepQueuedSettings', ctx), false, 'the tick counts as a change of the settings');
+  getEl('tr-ai-polish').checked = true;
+  getEl('tr-max-quality').checked = true;
+  await ctx.startBatchQueue();
+  assert.strictEqual(lastBody().max_quality, true);
+  // the book's line
+  ctx.renderBatchQueue({ items: [item('HP4.epub', { max_quality: true, output_format: 'pdf' }), item('HP3.epub', { max_quality: false }),
+    item('Comic.cbz', { max_quality: true, is_comic: true, layout_mode: 'comic' }), item('HP5.epub', { max_quality: true }),
+    item('Notes.docx', { max_quality: true, file_type: 'docx', output_format: 'docx' }), item('Notes2.docx', { max_quality: true, file_type: 'docx', output_format: 'epub' })],
+    is_running: false, paused: true, done_count: 0, queued_count: 6, total_count: 6, max_items: 20, is_mixed: true, auto_start: false });
+  const lines = getEl('tr-queue-list').innerHTML.split('class="queue-item ');
+  assert.ok(lines[1].includes('🏆 2ο πέρασμα AI') && lines[6].includes('🏆 2ο πέρασμα AI'), 'shown on its book');
+  assert.ok(!lines[2].includes('🏆') && !lines[3].includes('🏆'), 'not on the others, never on a comic');
+  assert.ok(lines[4].includes('>🏆 όχι σε EPUB→EPUB</span>') && lines[5].includes('>🏆 όχι σε DOCX→DOCX</span>'),
+    'a format kept as it is: the 2nd pass does not run, and the line says so');
+  ctx.onMaxQualityToggle();
+  assert.ok(getEl('tr-max-quality-warning').innerHTML.includes('Δεν εφαρμόζεται όταν ένα EPUB μεταφράζεται σε EPUB ή ένα DOCX σε DOCX'),
+    'said before the start too');
+  // in English
+  const i18n = vm.createContext({ console, MutationObserver: class { observe() {} }, CustomEvent: class {},
+    localStorage: { getItem: () => null, setItem() {} }, navigator: { language: 'el-GR' },
+    document: { documentElement: {}, addEventListener() {}, querySelectorAll: () => [], dispatchEvent() {} },
+    window: { alert() {}, confirm() { return true; }, prompt() {} }, NodeFilter: {} });
+  vm.runInContext(fs.readFileSync('frontend/i18n.js', 'utf8') + ';globalThis.I18N = I18N;', i18n);
+  assert.strictEqual(i18n.I18N.text('🏆 2ο πέρασμα AI', 'en'), '🏆 2nd AI pass');
+  assert.strictEqual(i18n.I18N.text('🏆 όχι σε EPUB→EPUB', 'en'), '🏆 not for EPUB→EPUB');
+  for (const t of ['Η αναθεώρηση δεν εφαρμόζεται όταν διατηρείται η αρχική μορφοποίηση (DOCX→DOCX / EPUB→EPUB)',
+    '📄 Δεν εφαρμόζεται όταν ένα EPUB μεταφράζεται σε EPUB ή ένα DOCX σε DOCX (κρατιέται η μορφοποίησή τους): για το 2ο πέρασμα διαλέξτε άλλη μορφή εξόδου, π.χ. PDF.',
+    'Μέγιστη ποιότητα: αναθεώρηση της μετάφρασης με το πρωτότυπο']) assert.notStrictEqual(i18n.I18N.text(t, 'en'), t, t);
+  process.stdout.write('OK');
+})().catch((e) => { process.stdout.write(String(e && e.stack || e)); });
+"""
+        res = subprocess.run([node_bin, "-e", harness], capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(res.stdout.strip(), "OK", res.stdout + res.stderr)
+        print("   Maximum quality on the page: OK")
 
 
 if __name__ == "__main__":

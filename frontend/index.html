@@ -9,8 +9,8 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <link rel="stylesheet" href="style.css?v=2.46.0" />
-  <script src="i18n.js?v=1.39.0"></script>
+  <link rel="stylesheet" href="style.css?v=2.47.0" />
+  <script src="i18n.js?v=1.40.0"></script>
   <script src="theme.js?v=1.0.0"></script>
   <!-- App icon: SVG for Chrome/Firefox/Edge, PNG/ICO for Safari, apple-touch-icon for the iPhone/iPad home screen -->
   <link rel="icon" href="favicon.ico" sizes="48x48" />
@@ -89,7 +89,7 @@
       <span class="tab-icon">🏛️</span>
       <span class="tab-label">Βιβλιοθήκη</span>
     </button>
-    <button class="tab-btn tab-btn-tool" id="btn-glossary" onclick="openGlossaryModal()" title="Γλωσσάρι (Glossary)" style="margin-left:auto">
+    <button class="tab-btn tab-btn-tool tab-tools-start" id="btn-glossary" onclick="openGlossaryModal()" title="Γλωσσάρι (Glossary)">
       <span class="tab-icon">📚</span>
       <span class="tab-label">Glossary (Γλωσσάρι)</span>
     </button>
@@ -1409,7 +1409,7 @@
         Τα βιβλία <span class="lib-count" id="lib-count"></span>
       </div>
       <div class="lib-filters">
-        <input type="search" id="lib-filter" class="form-input" placeholder="Αναζήτηση τίτλου ή συγγραφέα" aria-label="Αναζήτηση τίτλου ή συγγραφέα" oninput="libraryFilterChanged(this.value)" />
+        <input type="search" id="lib-filter" class="form-input" placeholder="🔎 Τίτλος ή συγγραφέας" aria-label="Αναζήτηση τίτλου ή συγγραφέα" oninput="libraryFilterChanged(this.value)" />
         <select id="lib-series-filter" class="form-select-sm" onchange="librarySeriesFilterChanged(this.value)" aria-label="Σειρά" hidden></select>
       </div>
       <!-- ✏️ a book's details: title, author, series and number (library_books.js) -->
@@ -1465,8 +1465,10 @@
   </section>
 
   <!-- ── App Footer ── -->
+  <!-- one line per interface language (each name links to its own Wikipedia page, in a new tab) -->
   <footer class="app-footer">
-    Created by <strong>George Kotsimpos</strong>
+    <span class="ui-lang" lang="el" translate="no">Δημιουργία: <a class="app-footer-name" id="footer-name-el" href="https://el.wikipedia.org/wiki/%CE%93%CE%B9%CF%8E%CF%81%CE%B3%CE%BF%CF%82_%CE%9A%CE%BF%CF%84%CF%83%CE%B9%CE%BC%CF%80%CF%8C%CF%82" target="_blank" rel="noopener noreferrer">Γεώργιος Κοτσιμπός</a>, με τη βοήθεια εργαλείων&nbsp;AI</span>
+    <span class="ui-lang" lang="en" translate="no">Created by <a class="app-footer-name" id="footer-name-en" href="https://en.wikipedia.org/wiki/George_Kotsimpos" target="_blank" rel="noopener noreferrer">George Kotsimpos</a> with the help of AI&nbsp;tools</span>
   </footer>
 
 </div>
@@ -2128,7 +2130,7 @@
           <li><strong>📚 Γλωσσάρι</strong>: σταθερή μετάφραση για ονόματα και όρους σε όλο το βιβλίο.</li>
           <li><strong>🕑 Ιστορικό εργασιών</strong>: κατεβάζετε ξανά ή συνεχίζετε παλαιότερες εργασίες. Οι πιο πρόσφατες πρώτες, 10 ανά σελίδα: <strong>‹ Προηγούμενη</strong> και <strong>Επόμενη ›</strong> κάτω από τη λίστα. Με <strong>🙈 Απόκρυψη ιστορικού</strong> η λίστα κρύβεται και με <strong>👁️ Εμφάνιση ιστορικού</strong> ξαναφαίνεται· η επιλογή σας μένει σε αυτόν τον browser.</li>
           <li><strong>📲 Συσκευές</strong>: κατάλογος για εφαρμογές e-reader (OPDS) και συγχρονισμός της θέσης ανάγνωσης με το KOReader και το Readest.</li>
-          <li><strong>🏛️ Βιβλιοθήκη</strong>: τα δικά σας βιβλία όπως είναι, σε οποιαδήποτε γλώσσα και μορφή (EPUB, PDF, MOBI, AZW3, FB2, CBZ, CBR, DJVU, DOCX, RTF, TXT), για λήψη και για το e-reader (φάκελος «Βιβλιοθήκη» στον κατάλογο). Με <strong>🌐 Αποστολή για μετάφραση</strong> και <strong>🎧 Δημιουργία audiobook</strong> ένα αντίγραφο ανεβαίνει σε εκείνη την καρτέλα, με τους ελέγχους της. Μια μετάφραση μπαίνει μόνο όταν πατήσετε <strong>🏛️ Στη Βιβλιοθήκη</strong>. Με τη Βιβλιοθήκη ανοιχτή, ένα κλικ σε βιβλίο του Ιστορικού ρωτά τι θα μπει: <strong>📄 Το πρωτότυπο</strong> ή <strong>🌐 Η μετάφραση</strong>. Στην καρτέλα Μετάφραση, το <strong>🏛️ Στη Βιβλιοθήκη</strong> δίπλα στο αρχείο βάζει το πρωτότυπο, πριν ή χωρίς μετάφραση. Τα βιβλία της μπαίνουν στις ίδιες <strong>📚 Σειρές</strong>: μόνα τους όταν είναι βέβαιο (από εργασία της σειράς, το ίδιο αρχείο με βιβλίο της, ή EPUB που γράφει μια σειρά σας), αλλιώς ως <strong>💡 πρόταση</strong> με ✓ Ναι / ✕ Όχι· αλλάζουν στο <strong>✏️ Στοιχεία</strong>. Με λογαριασμούς κάθε χρήστης βλέπει μόνο τα δικά του, με όριο χώρου που ορίζει ο διαχειριστής· ο διαχειριστής τα βλέπει όλα και δεν έχει όριο.</li>
+          <li><strong>🏛️ Βιβλιοθήκη</strong>: τα δικά σας βιβλία όπως είναι, σε οποιαδήποτε γλώσσα και μορφή (EPUB, PDF, MOBI, AZW3, FB2, CBZ, CBR, DJVU, DOCX, RTF, TXT), για λήψη και για το e-reader (φάκελος «Βιβλιοθήκη» στον κατάλογο). Με <strong>🌐 Αποστολή για μετάφραση</strong> και <strong>🎧 Δημιουργία audiobook</strong> ένα αντίγραφο ανεβαίνει σε εκείνη την καρτέλα, με τους ελέγχους της. Μια μετάφραση μπαίνει μόνο όταν πατήσετε <strong>🏛️ Στη Βιβλιοθήκη</strong>. Με τη Βιβλιοθήκη ανοιχτή, ένα κλικ σε βιβλίο του Ιστορικού ρωτά τι θα μπει: <strong>📄 Το πρωτότυπο</strong> ή <strong>🌐 Η μετάφραση</strong>. Στην καρτέλα Μετάφραση, το <strong>🏛️ Στη Βιβλιοθήκη</strong> δίπλα στο αρχείο βάζει το πρωτότυπο, πριν ή χωρίς μετάφραση. Η λίστα δείχνει 10 βιβλία ανά σελίδα (ή 20, 50, 100, όπως διαλέξετε κάτω από τη λίστα). Τα βιβλία της μπαίνουν στις ίδιες <strong>📚 Σειρές</strong>: μόνα τους όταν είναι βέβαιο (από εργασία της σειράς, το ίδιο αρχείο με βιβλίο της, ή EPUB που γράφει μια σειρά σας), αλλιώς ως <strong>💡 πρόταση</strong> με ✓ Ναι / ✕ Όχι· αλλάζουν στο <strong>✏️ Στοιχεία</strong>. Με λογαριασμούς κάθε χρήστης βλέπει μόνο τα δικά του, με όριο χώρου που ορίζει ο διαχειριστής· ο διαχειριστής τα βλέπει όλα και δεν έχει όριο.</li>
           <li><strong>📚 Σειρές</strong> (στο Ιστορικό ή κάτω από το αρχείο): τα βιβλία μιας σειράς γράφουν τα ονόματα ίδια, όπως τα έγραψαν τα προηγούμενα βιβλία και όπως τα διορθώσατε.</li>
           <li><strong>💡 Προτάσεις στο Γλωσσάρι</strong>: μετά από κάθε μετάφραση προτείνονται τα ονόματα που χρησιμοποίησε, και όσα γράψατε αλλιώς στον Έλεγχο &amp; Διόρθωση. Μπαίνουν στο Γλωσσάρι μόνο αν τα δεχτείτε· το «Απόρριψη όλων» τα απορρίπτει όλα μαζί. Όσα η μετάφραση έγραψε σε ελληνικά που μοιάζουν λάθος (π.χ. «Περνερσότητα») παίρνουν 🤔, με τον λόγο και μια καλύτερη μορφή που μπαίνει με ένα κλικ, και μένουν έξω από την «Αποδοχή όλων».</li>
           <li><strong>👥 Σελίδα «Πρόσωπα»</strong>: στην αρχή του EPUB, από τα 👥 Πρόσωπα &amp; όροι του Book Insights, όπως τα γνωρίζει ο αναγνώστης όταν πρωτοεμφανίζονται.</li>
@@ -2146,7 +2148,7 @@
           </details>
           <details>
             <summary>Θα χαθεί η μετάφραση αν κλείσω τη σελίδα ή γίνει επανεκκίνηση του διακομιστή;</summary>
-            <p>Όχι. Η εργασία τρέχει στον διακομιστή και η πρόοδος αποθηκεύεται συνεχώς. Μετά από επανεκκίνηση εμφανίζεται η ειδοποίηση <strong>📌 Ημιτελής εργασία σε checkpoint</strong>: πατήστε <strong>▶️ Συνέχιση ΤΩΡΑ</strong> και η εργασία συνεχίζει από εκεί που σταμάτησε.</p>
+            <p>Όχι. Η εργασία τρέχει στον διακομιστή και η πρόοδος αποθηκεύεται συνεχώς. Μετά από επανεκκίνηση εμφανίζεται η ειδοποίηση <strong>📌 Ημιτελής εργασία σε checkpoint</strong>: πατήστε <strong>▶️ Συνέχιση ΤΩΡΑ</strong> και η εργασία συνεχίζει από εκεί που σταμάτησε. Μια <strong>ουρά</strong> επιστρέφει σε παύση, κάθε βιβλίο με τις δικές του ρυθμίσεις (και την 🏆 Μέγιστη ποιότητα): πατήστε <strong>▶️ Συνέχιση ουράς</strong>, χωρίς να αλλάξετε ρυθμίσεις, και το βιβλίο που είχε μείνει στη μέση συνεχίζει από το checkpoint του. Το ίδιο ισχύει μετά από ενημέρωση (<code>git pull</code> και <code>docker compose up -d --build</code>).</p>
           </details>
           <details>
             <summary>Πόσο ακριβής είναι ο χρόνος που απομένει;</summary>
@@ -2155,6 +2157,7 @@
           <details>
             <summary>Τι κάνει η «Μέγιστη ποιότητα»;</summary>
             <p>Ένα 2ο πέρασμα AI συγκρίνει κάθε σελίδα της μετάφρασης με το πρωτότυπο και διορθώνει λάθη νοήματος, παραλείψεις και λεξιλόγιο, όπως ένας δεύτερος επιμελητής. Είναι αργό και χρησιμοποιεί περισσότερο από το ημερήσιο όριο. Αν δεν ολοκληρωθεί, κρατιέται η μετάφραση του 1ου περάσματος.</p>
+            <p>Δεν γίνεται όταν ένα EPUB μεταφράζεται σε EPUB ή ένα DOCX σε DOCX (κρατιέται η μορφοποίησή τους): για το 2ο πέρασμα διαλέξτε άλλη μορφή, π.χ. PDF. Στην ουρά κρατιέται για κάθε βιβλίο όπως μπήκε (ή όπως είναι το κουτάκι όταν πατάτε ▶️), και η γραμμή του βιβλίου γράφει <strong>🏆 2ο πέρασμα AI</strong> ή <strong>🏆 όχι σε EPUB→EPUB</strong>.</p>
           </details>
           <details>
             <summary>Μπορώ να δοκιμάσω πρώτα λίγες σελίδες;</summary>
@@ -2356,7 +2359,7 @@
           <li><strong>📚 Glossary</strong>: a fixed translation for names and terms across the whole book.</li>
           <li><strong>🕑 Session History</strong>: download again or continue earlier jobs. The newest first, 10 to a page: <strong>‹ Previous</strong> and <strong>Next ›</strong> under the list. <strong>🙈 Hide session history</strong> folds the list away and <strong>👁️ Show session history</strong> brings it back; your choice stays in this browser.</li>
           <li><strong>📲 Devices</strong>: a catalogue for e-reader apps (OPDS) and reading-position sync with KOReader and Readest.</li>
-          <li><strong>🏛️ Library</strong>: your own books as they are, in any language and format (EPUB, PDF, MOBI, AZW3, FB2, CBZ, CBR, DJVU, DOCX, RTF, TXT), to download and for your e-reader (the «Library» folder of the catalogue). <strong>🌐 Send to translation</strong> and <strong>🎧 Create audiobook</strong> upload a copy to that tab, with its checks. A translation goes in only when you press <strong>🏛️ To the Library</strong>. With the Library open, a click on a book in Session History asks what goes in: <strong>📄 The original</strong> or <strong>🌐 The translation</strong>. In the Translation tab, <strong>🏛️ To the Library</strong> next to the file puts the original in, before or without translating it. Its books go into the same <strong>📚 Series</strong>: by themselves when certain (from a job of the series, the very file of one of its books, or an EPUB naming one of your series), else as a <strong>💡 suggestion</strong> with ✓ Yes / ✕ No; change them in <strong>✏️ Details</strong>. With accounts each user sees only their own, with a storage limit an administrator sets; an administrator sees them all and has no limit.</li>
+          <li><strong>🏛️ Library</strong>: your own books as they are, in any language and format (EPUB, PDF, MOBI, AZW3, FB2, CBZ, CBR, DJVU, DOCX, RTF, TXT), to download and for your e-reader (the «Library» folder of the catalogue). <strong>🌐 Send to translation</strong> and <strong>🎧 Create audiobook</strong> upload a copy to that tab, with its checks. A translation goes in only when you press <strong>🏛️ To the Library</strong>. With the Library open, a click on a book in Session History asks what goes in: <strong>📄 The original</strong> or <strong>🌐 The translation</strong>. In the Translation tab, <strong>🏛️ To the Library</strong> next to the file puts the original in, before or without translating it. The list shows 10 books a page (or 20, 50, 100, as you choose under the list). Its books go into the same <strong>📚 Series</strong>: by themselves when certain (from a job of the series, the very file of one of its books, or an EPUB naming one of your series), else as a <strong>💡 suggestion</strong> with ✓ Yes / ✕ No; change them in <strong>✏️ Details</strong>. With accounts each user sees only their own, with a storage limit an administrator sets; an administrator sees them all and has no limit.</li>
           <li><strong>📚 Series</strong> (in Session History or under the file): the books of a series write the names the same way, as the earlier books wrote them and as you corrected them.</li>
           <li><strong>💡 Glossary suggestions</strong>: after each translation, the names it used are suggested, and those you wrote another way in Review &amp; Edit. They go into the Glossary only if you accept them; “Dismiss all” dismisses them all at once. Those whose Greek looks wrong (no real Greek word, misspelt or wrongly accented) get 🤔, with the reason and a better form you can add with one click, and are left out of “Accept all”.</li>
           <li><strong>👥 «Characters» page</strong>: at the start of the EPUB, from 👥 Characters &amp; terms in Book Insights, as the reader first meets them.</li>
@@ -2374,7 +2377,7 @@
           </details>
           <details>
             <summary>Is the translation lost if I close the page or the server restarts?</summary>
-            <p>No. The job runs on the server and its progress is saved all the time. After a restart the <strong>📌 Unfinished job at a checkpoint</strong> notice appears: press <strong>▶️ Resume NOW</strong> and it continues from where it stopped.</p>
+            <p>No. The job runs on the server and its progress is saved all the time. After a restart the <strong>📌 Unfinished job at a checkpoint</strong> notice appears: press <strong>▶️ Resume NOW</strong> and it continues from where it stopped. A <strong>queue</strong> comes back paused, each book with its own settings (🏆 Maximum quality too): press <strong>▶️ Resume Batch Queue</strong> without changing the settings, and the book that was halfway goes on from its checkpoint. The same after an update (<code>git pull</code> and <code>docker compose up -d --build</code>).</p>
           </details>
           <details>
             <summary>How accurate is the time left?</summary>
@@ -2383,6 +2386,7 @@
           <details>
             <summary>What does “Maximum quality” do?</summary>
             <p>A second AI pass compares every page of the translation with the original and corrects errors of meaning, omissions and vocabulary, like a second editor. It is slow and uses more of the daily limit. If it does not complete, the first-pass translation is kept.</p>
+            <p>It does not run when an EPUB is translated into EPUB or a DOCX into DOCX (their formatting is kept): for the 2nd pass choose another format, e.g. PDF. In the queue it is kept for each book as it was queued (or as the box is when you press ▶️), and the book's line says <strong>🏆 2nd AI pass</strong> or <strong>🏆 not for EPUB→EPUB</strong>.</p>
           </details>
           <details>
             <summary>Can I try a few pages first?</summary>
@@ -2552,12 +2556,12 @@
   <button type="button" class="btn-sm btn-outline" onclick="hideFileReady()" aria-label="Κλείσιμο">✖</button>
 </div>
 
-<script src="app.js?v=2.42.0"></script>
+<script src="app.js?v=2.43.0"></script>
 <script src="languages.js?v=1.3.0"></script>
 <script src="insights.js?v=2.22.0"></script>
 <script src="library.js?v=1.4.0"></script>
 <script src="insights_series.js?v=1.0.1"></script>
-<script src="library_books.js?v=1.3.0"></script>
+<script src="library_books.js?v=1.4.0"></script>
 <script src="pairing.js?v=2.9.1"></script>
 <script src="auth.js?v=1.1.4"></script>
 <script src="ai_engine.js?v=1.2.0"></script>
