@@ -3022,6 +3022,71 @@ function syncAudiobookLangWithSource() {
 }
 
 // ── History ────────────────────────────────────────────────
+// Shown by default; 🙈 hides it (the choice is kept in this browser). Its jobs come in pages of 10, the newest first.
+const HISTORY_PAGE_SIZE = 10;
+const HISTORY_HIDDEN_KEY = 'bookapp_history_hidden';
+let _historyHidden = (() => {
+  try {
+    return typeof localStorage !== 'undefined' && localStorage.getItem(HISTORY_HIDDEN_KEY) === '1';
+  } catch (_) {
+    return false;
+  }
+})();
+let _historyPage = 0;   // the page shown: 0 = the newest jobs
+let _historyJobs = [];  // every job of the last refresh, for the other pages
+
+function applyHistoryVisibility() {
+  const section = document.getElementById('history-section');
+  if (section && section.classList) {
+    if (_historyHidden) section.classList.add('history-collapsed'); else section.classList.remove('history-collapsed');
+  }
+  const btn = document.getElementById('history-toggle-btn');
+  if (btn) {
+    btn.textContent = _historyHidden ? '👁️ Εμφάνιση ιστορικού' : '🙈 Απόκρυψη ιστορικού';
+    if (typeof btn.setAttribute === 'function') btn.setAttribute('aria-expanded', _historyHidden ? 'false' : 'true');
+  }
+}
+
+function toggleHistory() {
+  _historyHidden = !_historyHidden;
+  try {
+    if (_historyHidden) localStorage.setItem(HISTORY_HIDDEN_KEY, '1'); else localStorage.removeItem(HISTORY_HIDDEN_KEY);
+  } catch (_) {}
+  applyHistoryVisibility();
+}
+
+// Whose jobs are shown changed (an administrator's filter): back to the newest
+function resetHistoryPage() {
+  _historyPage = 0;
+}
+
+function goHistoryPage(step) {
+  _historyPage += Number(step) || 0;
+  renderHistory(_historyJobs);
+  const grid = document.getElementById('history-grid');
+  // on a phone the list's top may be above the screen after "next": the new page starts in view
+  if (grid && typeof grid.getBoundingClientRect === 'function' && grid.getBoundingClientRect().top < 0
+      && typeof grid.scrollIntoView === 'function') {
+    grid.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+}
+
+function renderHistoryPager(total, pages) {
+  const pager = document.getElementById('history-pager');
+  if (!pager) return;
+  if (pages <= 1) {
+    pager.hidden = true;
+    pager.innerHTML = '';
+    return;
+  }
+  const first = _historyPage === 0;
+  const last = _historyPage >= pages - 1;
+  pager.hidden = false;
+  pager.innerHTML = `<button type="button" class="history-tool-btn history-page-btn" onclick="goHistoryPage(-1)"${first ? ' disabled' : ''} aria-label="Προηγούμενη σελίδα">‹ Προηγούμενη</button>`
+    + `<span class="history-page-info" aria-live="polite">Σελίδα ${_historyPage + 1} από ${pages} · ${total} εργασίες</span>`
+    + `<button type="button" class="history-tool-btn history-page-btn" onclick="goHistoryPage(1)"${last ? ' disabled' : ''} aria-label="Επόμενη σελίδα">Επόμενη ›</button>`;
+}
+
 function historyScope() {
   // User accounts (auth.js): an administrator chooses whose jobs to see; everyone else always sees their own
   return (typeof authState !== 'undefined' && authState.historyScope) ? authState.historyScope : 'mine';
@@ -3043,15 +3108,24 @@ async function refreshHistory() {
 function renderHistory(jobs) {
   const grid = document.getElementById('history-grid');
   const clearBtn = document.getElementById('clear-history-btn');
+  applyHistoryVisibility();
 
   // No filtering by file name here: "Bookkeeping.pdf" or "test_results.docx" are ordinary documents.
   const displayJobs = (jobs || []).filter(j => j.file_name || j.job_id);
+  _historyJobs = displayJobs;
 
   if (!displayJobs || displayJobs.length === 0) {
     grid.innerHTML = '<p style="color:var(--text-muted); font-size:0.9rem;">No jobs yet. Upload a document to get started.</p>';
     if (clearBtn) clearBtn.style.display = 'none';
+    _historyPage = 0;
+    renderHistoryPager(0, 0);
     return;
   }
+  // the page shown stays when the list is refreshed; fewer jobs (one deleted): the last page there is
+  const pages = Math.ceil(displayJobs.length / HISTORY_PAGE_SIZE);
+  _historyPage = Math.min(Math.max(_historyPage, 0), pages - 1);
+  const pageJobs = displayJobs.slice(_historyPage * HISTORY_PAGE_SIZE, (_historyPage + 1) * HISTORY_PAGE_SIZE);
+  renderHistoryPager(displayJobs.length, pages);
 
   if (clearBtn) clearBtn.style.display = 'inline-flex';
 
@@ -3064,7 +3138,7 @@ function renderHistory(jobs) {
   const shelfTag = (j) => (j.series ? ` · 📚 <span translate="no">${escHtml(j.series.name)}</span> #${Number(j.series.position) || 1}` : '')
     + (j.reading && j.reading.percentage != null ? ` · 📍 ${Math.round(Number(j.reading.percentage) * 100)}%` : '');
 
-  grid.innerHTML = displayJobs.map(j => `
+  grid.innerHTML = pageJobs.map(j => `
     <div class="history-item" data-job-id="${escHtml(j.job_id)}" data-mode="${escHtml(j.mode || '')}" data-file-name="${escHtml(j.file_name || '')}" onclick="openHistoryJob(this.dataset.jobId, this.dataset.mode, this.dataset.fileName)">
       <span class="history-icon">${modeIcon[j.mode] || '📄'}</span>
       <div class="history-info">
@@ -5912,6 +5986,7 @@ async function init() {
   setupSyncScroll();
   initQuotaBehaviorSelectors();
   applyAppMode(currentAppMode);
+  applyHistoryVisibility();  // 🙈 a history hidden before stays hidden from the start
 
   // Gemini keys live only on the server: load the masked state, migrate any legacy browser-stored keys once
   try {

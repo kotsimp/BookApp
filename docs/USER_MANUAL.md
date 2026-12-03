@@ -958,6 +958,8 @@ Generating the same text twice reuses the saved result (no extra API usage). Pre
 ## 6. Session History & Task Management
 
 The **Session History** panel at the bottom of the page tracks all jobs (with user accounts: your own jobs; administrators can choose whose jobs to see):
+* **Pages of 10:** the newest jobs first, 10 to a page. Under the list, **‹ Προηγούμενη** and **Επόμενη ›** go through the pages, with *Σελίδα 1 από 3 · 27 εργασίες* between them (on a phone, above them). The page you are on stays when the list refreshes during work; after you delete jobs it shows the last page still there. An administrator who chooses whose jobs to see starts again from the newest.
+* **🙈 Απόκρυψη ιστορικού / 👁️ Εμφάνιση ιστορικού:** the history is shown by default; **🙈 Απόκρυψη ιστορικού** hides the list, its pages and **🗑️ Clear All** (the title and the 🔎, 📚 and 💾 buttons stay), and **👁️ Εμφάνιση ιστορικού** shows it again. The choice is kept in this browser, also after a reload.
 * **Reload & Full Settings Restoration:** Clicking any history entry restores the document, output format, layout style, language direction, and page metrics.
 * **It opens in the tab you are on:** on the Translation tab a book opens there, also a translation you later made into an audiobook (showing its translation); on the Audiobook tab it opens there, with its audiobook if it has one, else ready to narrate. A book that was only narrated opens in the Translation tab ready to translate. On the Book Insights tab it becomes the document for the insights.
 * **Interrupted Job Resumption:** If an AI translation was paused, clicking **Start Translation** continues from the saved checkpoint (`.direct_ai_checkpoint.json`).

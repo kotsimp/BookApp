@@ -1973,6 +1973,140 @@ const narrated = (extra) => ({ job_id: 'J1', file_name: 'Blindsight.pdf', file_t
         self.assertRegex(css, r"\.queue-counter \{[^}]*max-width: 100%;")
         print("   The queue counter on a phone: OK")
 
+    def test_24_session_history_hide_show_and_pages(self):
+        """User's request: Session History shown by default with a button to hide it and one to show it again (the
+        choice kept in the browser), and its jobs in pages of 10, the newest first."""
+        print("-> 24. Testing Session History: hide / show and pages of 10...")
+        node_bin = shutil.which("node")
+        if not node_bin:
+            self.skipTest("Node.js not available in PATH")
+        html = Path("frontend/index.html").read_text(encoding="utf-8")
+        section = html[html.index('id="history-section"'):html.index("<!-- ── App Footer ── -->")]
+        self.assertIn('id="history-toggle-btn" onclick="toggleHistory()" aria-controls="history-grid" '
+                      'aria-expanded="true">🙈 Απόκρυψη ιστορικού</button>', section, "shown at first: the button hides it")
+        self.assertIn('<nav class="history-pager" id="history-pager"', section)
+        css = Path("frontend/style.css").read_text(encoding="utf-8")
+        for rule in ("#history-section.history-collapsed #history-grid", "#history-section.history-collapsed #history-pager",
+                     "#history-section.history-collapsed #clear-history-btn { display: none !important; }"):
+            self.assertIn(rule, css)
+        self.assertIn("resetHistoryPage()", Path("frontend/auth.js").read_text(encoding="utf-8"),
+                      "an administrator's filter starts again from the newest")
+        harness = r"""
+const fs = require('fs'); const vm = require('vm'); const assert = require('assert');
+function makeEl(id) {
+  const cls = new Set();
+  return { id, value: '', textContent: '', innerHTML: '', checked: false, disabled: false, title: '', href: '', dataset: {},
+    style: { display: '' }, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k]; },
+    removeAttribute() {}, appendChild() {}, click() {}, remove() {}, children: [], scrollIntoView() {},
+    getBoundingClientRect: () => ({ top: 10 }), append() {}, replaceChildren() {},
+    classList: { add: (c) => cls.add(c), remove: (c) => cls.delete(c), contains: (c) => cls.has(c), toggle() {} },
+    closest: () => null, addEventListener() {}, querySelector: () => null, querySelectorAll: () => [] };
+}
+function page(store) {
+  const els = new Map();
+  const getEl = (id) => { if (!els.has(id)) els.set(id, makeEl(id)); return els.get(id); };
+  const ctx = vm.createContext({ console, setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {},
+    EventSource: class { close() {} }, FormData: class { append() {} }, Notification: undefined, URLSearchParams,
+    Audio: class { play() { return Promise.resolve(); } }, navigator: {},
+    localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); },
+      removeItem: (k) => { delete store[k]; } },
+    fetch: async () => ({ ok: true, status: 200, json: async () => ({}) }),
+    window: { location: { origin: 'http://127.0.0.1:8000', protocol: 'http:', href: '' }, addEventListener() {} },
+    document: { documentElement: makeEl('html'), getElementById: getEl, querySelector: () => null, hidden: false,
+      querySelectorAll: () => [], addEventListener() {}, createElement: makeEl, createTextNode: (data) => ({ data }),
+      body: { appendChild() {} } } });
+  vm.runInContext(fs.readFileSync('frontend/app.js', 'utf8'), ctx);
+  ctx.toast = () => {};
+  return { ctx, getEl };
+}
+const store = {};
+const { ctx, getEl } = page(store);
+const jobs = (n) => Array.from({ length: n }, (_, i) => ({ job_id: `job-${i + 1}`, file_name: `Book ${i + 1}.pdf`,
+  status: 'done', mode: 'translate', progress: 100 }));
+const ids = () => [...getEl('history-grid').innerHTML.matchAll(/class="history-item" data-job-id="(job-\d+)"/g)].map((m) => m[1]);
+const range = (a, b) => Array.from({ length: b - a + 1 }, (_, i) => `job-${a + i}`);
+const pager = () => getEl('history-pager');
+
+// shown by default, with the button that hides it
+ctx.renderHistory(jobs(25));
+assert.ok(!getEl('history-section').classList.contains('history-collapsed'));
+assert.strictEqual(getEl('history-toggle-btn').textContent, '🙈 Απόκρυψη ιστορικού');
+assert.strictEqual(getEl('history-toggle-btn').attrs['aria-expanded'], 'true');
+// pages of 10, the newest first
+assert.deepStrictEqual(ids(), range(1, 10));
+assert.strictEqual(pager().hidden, false);
+assert.ok(pager().innerHTML.includes('Σελίδα 1 από 3 · 25 εργασίες'), pager().innerHTML);
+assert.ok(pager().innerHTML.includes('onclick="goHistoryPage(-1)" disabled'), 'no page before the first');
+assert.ok(!pager().innerHTML.includes('onclick="goHistoryPage(1)" disabled'));
+ctx.goHistoryPage(1);
+assert.deepStrictEqual(ids(), range(11, 20));
+assert.ok(pager().innerHTML.includes('Σελίδα 2 από 3 · 25 εργασίες'));
+assert.ok(!pager().innerHTML.includes('disabled'), 'both ways open in the middle');
+ctx.goHistoryPage(1);
+assert.deepStrictEqual(ids(), range(21, 25));
+assert.ok(pager().innerHTML.includes('onclick="goHistoryPage(1)" disabled'), 'no page after the last');
+ctx.goHistoryPage(1);
+assert.deepStrictEqual(ids(), range(21, 25), 'never past the last page');
+// a refresh keeps the page; fewer jobs: the last page there is
+ctx.renderHistory(jobs(25));
+assert.deepStrictEqual(ids(), range(21, 25));
+ctx.renderHistory(jobs(12));
+assert.deepStrictEqual(ids(), range(11, 12));
+assert.ok(pager().innerHTML.includes('Σελίδα 2 από 2 · 12 εργασίες'));
+ctx.goHistoryPage(-1);
+assert.deepStrictEqual(ids(), range(1, 10));
+ctx.goHistoryPage(-1);
+assert.deepStrictEqual(ids(), range(1, 10), 'never before the first page');
+// ten jobs or fewer: one page, no page buttons
+ctx.renderHistory(jobs(10));
+assert.deepStrictEqual(ids(), range(1, 10));
+assert.strictEqual(pager().hidden, true);
+assert.strictEqual(pager().innerHTML, '');
+ctx.renderHistory([]);
+assert.ok(getEl('history-grid').innerHTML.includes('No jobs yet'));
+assert.strictEqual(pager().hidden, true);
+// another administrator's filter: from the newest again
+ctx.renderHistory(jobs(25));
+ctx.goHistoryPage(1);
+ctx.resetHistoryPage();
+ctx.renderHistory(jobs(25));
+assert.deepStrictEqual(ids(), range(1, 10));
+// hidden: the list, its pages and Clear All go, the button shows it again; kept in this browser
+ctx.toggleHistory();
+assert.ok(getEl('history-section').classList.contains('history-collapsed'));
+assert.strictEqual(getEl('history-toggle-btn').textContent, '👁️ Εμφάνιση ιστορικού');
+assert.strictEqual(getEl('history-toggle-btn').attrs['aria-expanded'], 'false');
+assert.strictEqual(store.bookapp_history_hidden, '1');
+ctx.renderHistory(jobs(25));
+assert.ok(getEl('history-section').classList.contains('history-collapsed'), 'a refresh does not show it again');
+const again = page({ bookapp_history_hidden: '1' });
+again.ctx.applyHistoryVisibility();
+assert.ok(again.getEl('history-section').classList.contains('history-collapsed'), 'still hidden after a reload');
+assert.strictEqual(again.getEl('history-toggle-btn').textContent, '👁️ Εμφάνιση ιστορικού');
+ctx.toggleHistory();
+assert.ok(!getEl('history-section').classList.contains('history-collapsed'));
+assert.strictEqual(getEl('history-toggle-btn').textContent, '🙈 Απόκρυψη ιστορικού');
+assert.ok(!('bookapp_history_hidden' in store), 'shown again: the default');
+// in English
+const i18n = vm.createContext({ console, MutationObserver: class { observe() {} }, CustomEvent: class {},
+  localStorage: { getItem: () => null, setItem() {} }, navigator: { language: 'el-GR' },
+  document: { documentElement: {}, addEventListener() {}, querySelectorAll: () => [], dispatchEvent() {} },
+  window: { alert() {}, confirm() { return true; }, prompt() {} }, NodeFilter: {} });
+vm.runInContext(fs.readFileSync('frontend/i18n.js', 'utf8') + ';globalThis.I18N = I18N;', i18n);
+const en = (t) => i18n.I18N.text(t, 'en');
+assert.strictEqual(en('🙈 Απόκρυψη ιστορικού'), '🙈 Hide session history');
+assert.strictEqual(en('👁️ Εμφάνιση ιστορικού'), '👁️ Show session history');
+assert.strictEqual(en('Σελίδα 2 από 3 · 25 εργασίες'), 'Page 2 of 3 · 25 jobs');
+assert.strictEqual(en('‹ Προηγούμενη'), '‹ Previous');
+assert.strictEqual(en('Επόμενη ›'), 'Next ›');
+assert.strictEqual(en('Επόμενη σελίδα'), 'Next page');
+assert.strictEqual(en('Σελίδες ιστορικού'), 'Session History pages');
+process.stdout.write('OK');
+"""
+        res = subprocess.run([node_bin, "-e", harness], capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(res.stdout.strip(), "OK", res.stdout + res.stderr)
+        print("   Session History: hide / show and pages of 10: OK")
+
 
 if __name__ == "__main__":
     unittest.main()

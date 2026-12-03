@@ -113,6 +113,7 @@ async function loadHistoryOwnerFilter() {
 
 function onHistoryOwnerFilterChange(value) {
   authState.historyScope = value || 'mine';
+  if (typeof resetHistoryPage === 'function') resetHistoryPage();  // other jobs: from their newest
   refreshHistory();
 }
 

@@ -2178,6 +2178,19 @@ body.auth-on:not(.auth-admin) .auth-admin-only { display: none !important; }
 .history-tools { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .history-tool-btn { background: var(--bg-input); color: var(--text-secondary); border: 1px solid var(--border); border-radius: 6px; padding: 5px 12px; font-size: 0.8rem; font-weight: 600; cursor: pointer; transition: all 0.2s ease; }
 .history-tool-btn:hover { color: var(--text-primary); border-color: var(--violet); }
+.history-tool-btn:disabled { opacity: 0.45; cursor: not-allowed; border-color: var(--border); color: var(--text-secondary); }
+/* 🙈 the list hidden: its title and tools stay, with the button that shows it again */
+#history-section.history-collapsed #history-grid,
+#history-section.history-collapsed #history-pager,
+#history-section.history-collapsed #clear-history-btn { display: none !important; }
+/* pages of 10 jobs */
+.history-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 14px; margin-top: 14px; font-size: 0.85rem; color: var(--text-secondary); }
+.history-pager[hidden] { display: none; }
+.history-page-info { text-align: center; }
+/* a phone: "Page 1 of 3 · 27 jobs" on a line of its own, the two buttons side by side under it */
+@media (max-width: 480px) {
+  .history-page-info { order: -1; flex-basis: 100%; }
+}
 .glossary-suggestions { border: 1px solid rgba(245, 158, 11, 0.4); border-radius: var(--radius-md); padding: 8px 12px; margin-bottom: 14px; }
 .glossary-suggestions summary { cursor: pointer; font-weight: 600; color: var(--text-primary); }
 .glossary-suggestions-help { font-size: 0.8rem; color: var(--text-muted); margin: 6px 0; }

@@ -610,6 +610,14 @@ const I18N_PAIRS = [
 
   // ── Session history, footer ──
   ['🕑 Ιστορικό εργασιών', '🕑 Session History'],
+  ['🙈 Απόκρυψη ιστορικού', '🙈 Hide session history'],
+  ['👁️ Εμφάνιση ιστορικού', '👁️ Show session history'],
+  ['Σελίδες ιστορικού', 'Session History pages'],
+  ['‹ Προηγούμενη', '‹ Previous'],
+  ['Επόμενη ›', 'Next ›'],
+  ['Προηγούμενη σελίδα', 'Previous page'],
+  ['Επόμενη σελίδα', 'Next page'],
+  ['Σελίδα {#p} από {#t} · {#n} εργασίες', 'Page {#p} of {#t} · {#n} jobs'],
   ['Ποιανού τις εργασίες βλέπετε', 'Whose jobs you see'],
   ['Οι εργασίες μου', 'My jobs'],
   ['Όλοι οι χρήστες', 'All users'],
