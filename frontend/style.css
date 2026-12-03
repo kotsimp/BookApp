@@ -2217,6 +2217,25 @@ body.auth-on:not(.auth-admin) .auth-admin-only { display: none !important; }
 .lib-from-history-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
 .lib-from-history-tr { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
 .lib-from-history-tr[hidden] { display: none; }
+/* 📚 the Library's series */
+.lib-filters { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 12px; }
+.lib-filters #lib-filter { flex: 1 1 220px; min-width: 0; margin-bottom: 0; }
+.lib-filters .form-select-sm { flex: 0 1 240px; min-width: 0; max-width: 100%; }
+.lib-filters .form-select-sm[hidden] { display: none; }
+.lib-book-series { font-size: 0.82rem; font-weight: 600; color: var(--violet-light); margin-top: 2px; overflow-wrap: anywhere; }
+.lib-book-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; padding: 6px 10px; border-radius: var(--radius-sm); background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.4); font-size: 0.82rem; color: var(--text-secondary); overflow-wrap: anywhere; }
+.lib-carry { display: flex; align-items: flex-start; gap: 8px; margin-top: 12px; font-size: 0.84rem; color: var(--text-secondary); }
+.lib-edit { margin-bottom: 12px; padding: 12px 14px; border: 1px solid rgba(124, 58, 237, 0.45); border-radius: var(--radius-md); background: rgba(124, 58, 237, 0.08); font-size: 0.86rem; }
+.lib-edit[hidden] { display: none; }
+.lib-edit-grid { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 8px 12px; align-items: center; margin-top: 10px; }
+.lib-edit-grid .form-label { margin: 0; }
+.lib-edit-series { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+.lib-edit-series .form-select-sm { min-width: 0; max-width: 100%; }
+.lib-edit-series .form-input { flex: 1 1 160px; min-width: 0; }
+.lib-edit-series .form-input[hidden] { display: none; }
+@media (max-width: 480px) {
+  .lib-edit-grid { grid-template-columns: minmax(0, 1fr); }
+}
 .history-page-info { text-align: center; }
 /* a phone: "Page 1 of 3 · 27 jobs" on a line of its own, the two buttons side by side under it */
 @media (max-width: 480px) {

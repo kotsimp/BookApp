@@ -192,9 +192,11 @@ def build_backup(task: Dict[str, Any], owner: str, jobs: List[Any], include_audi
         "reading": reading_sync.export_for(owner, ids),
         "glossary": _glossary_terms(),
     }
-    if shelf:
-        manifest["library"] = [{k: b.get(k) for k in ("id", "title", "author", "language", "format", "file_name",
-                                                      "source", "added_at")} for b, _ in shelf]
+    if shelf:  # a book's series goes by its name (another server's series have other ids)
+        named = {x["id"]: x["name"] for o in {b.get("owner") or "" for b, _ in shelf} for x in series.list_series(o)}
+        manifest["library"] = [{**{k: b.get(k) for k in ("id", "title", "author", "language", "format", "file_name",
+                                                         "source", "added_at", "series_number")},
+                                "series_name": named.get(b.get("series_id"))} for b, _ in shelf]
     target = BACKUP_DIR / f"{task['id']}.zip"
     part = target.with_suffix(".zip.part")
     task["file"] = str(part)
@@ -304,7 +306,9 @@ def _restore_library(z: zipfile.ZipFile, manifest: Dict[str, Any], owner: str, a
                 shutil.copyfileobj(src, out, 1024 * 1024)
             library_books.add_file(owner, tmp, file_name, limit_bytes=limit, title=title,
                                    author=_text(raw.get("author"), 200), language=_text(raw.get("language"), 20),
-                                   source=_text(raw.get("source"), 20), move=True)
+                                   source=_text(raw.get("source"), 20), move=True,
+                                   series_name=_text(raw.get("series_name"), 80) or None,
+                                   number=raw.get("series_number"))
             added += 1
         except library_books.LibraryError:
             left.append(title)

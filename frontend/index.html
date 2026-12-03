@@ -9,8 +9,8 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <link rel="stylesheet" href="style.css?v=2.45.0" />
-  <script src="i18n.js?v=1.38.0"></script>
+  <link rel="stylesheet" href="style.css?v=2.46.0" />
+  <script src="i18n.js?v=1.39.0"></script>
   <script src="theme.js?v=1.0.0"></script>
   <!-- App icon: SVG for Chrome/Firefox/Edge, PNG/ICO for Safari, apple-touch-icon for the iPhone/iPad home screen -->
   <link rel="icon" href="favicon.ico" sizes="48x48" />
@@ -1387,6 +1387,10 @@
         <span id="lib-usage-text"></span>
         <div class="lib-usage-track" id="lib-usage-track" hidden><div class="lib-usage-bar" id="lib-usage-bar"></div></div>
       </div>
+      <label class="result-extras-toggle lib-carry">
+        <input type="checkbox" id="lib-carry-series" checked onchange="setLibraryCarrySeries(this.checked)" />
+        <span>📚 Ένα βιβλίο σειράς που στέλνεται για μετάφραση ή audiobook μπαίνει και η νέα εργασία στη σειρά του</span>
+      </label>
       <div class="lib-admin" id="lib-admin" hidden>
         <label class="sample-field">Όριο χώρου ανά χρήστη
           <input type="number" id="lib-quota-mb" class="sample-input lib-quota-input" min="1" inputmode="numeric" aria-label="Όριο χώρου ανά χρήστη σε MB" /> MB
@@ -1404,7 +1408,30 @@
         <span class="card-title-icon">📖</span>
         Τα βιβλία <span class="lib-count" id="lib-count"></span>
       </div>
-      <input type="search" id="lib-filter" class="form-input" placeholder="Αναζήτηση τίτλου ή συγγραφέα" aria-label="Αναζήτηση τίτλου ή συγγραφέα" oninput="libraryFilterChanged(this.value)" />
+      <div class="lib-filters">
+        <input type="search" id="lib-filter" class="form-input" placeholder="Αναζήτηση τίτλου ή συγγραφέα" aria-label="Αναζήτηση τίτλου ή συγγραφέα" oninput="libraryFilterChanged(this.value)" />
+        <select id="lib-series-filter" class="form-select-sm" onchange="librarySeriesFilterChanged(this.value)" aria-label="Σειρά" hidden></select>
+      </div>
+      <!-- ✏️ a book's details: title, author, series and number (library_books.js) -->
+      <div class="lib-edit" id="lib-edit" hidden>
+        <div class="lib-from-history-title"><span>✏️ Στοιχεία:</span> <span id="lib-edit-name" translate="no"></span></div>
+        <div class="lib-edit-grid">
+          <label class="form-label" for="lib-edit-title">Τίτλος</label>
+          <input type="text" id="lib-edit-title" class="form-input" maxlength="300" />
+          <label class="form-label" for="lib-edit-author">Συγγραφέας</label>
+          <input type="text" id="lib-edit-author" class="form-input" maxlength="200" />
+          <label class="form-label" for="lib-edit-series">Σειρά</label>
+          <div class="lib-edit-series">
+            <select id="lib-edit-series" class="form-select-sm" onchange="libraryEditSeriesChanged()"></select>
+            <input type="text" id="lib-edit-series-new" class="form-input" maxlength="80" placeholder="Όνομα νέας σειράς" aria-label="Όνομα νέας σειράς" hidden />
+            <label class="sample-field"># <input type="text" id="lib-edit-number" class="sample-input" inputmode="decimal" maxlength="7" aria-label="Αριθμός στη σειρά" /></label>
+          </div>
+        </div>
+        <div class="lib-from-history-actions">
+          <button type="button" class="btn-sm btn-primary" onclick="saveLibraryEdit()">💾 Αποθήκευση</button>
+          <button type="button" class="btn-sm btn-outline" onclick="closeLibraryEdit()">Άκυρο</button>
+        </div>
+      </div>
       <div id="lib-list" class="lib-list"></div>
       <nav class="history-pager" id="lib-pager" aria-label="Σελίδες βιβλιοθήκης" hidden></nav>
     </div>
@@ -2101,7 +2128,7 @@
           <li><strong>📚 Γλωσσάρι</strong>: σταθερή μετάφραση για ονόματα και όρους σε όλο το βιβλίο.</li>
           <li><strong>🕑 Ιστορικό εργασιών</strong>: κατεβάζετε ξανά ή συνεχίζετε παλαιότερες εργασίες. Οι πιο πρόσφατες πρώτες, 10 ανά σελίδα: <strong>‹ Προηγούμενη</strong> και <strong>Επόμενη ›</strong> κάτω από τη λίστα. Με <strong>🙈 Απόκρυψη ιστορικού</strong> η λίστα κρύβεται και με <strong>👁️ Εμφάνιση ιστορικού</strong> ξαναφαίνεται· η επιλογή σας μένει σε αυτόν τον browser.</li>
           <li><strong>📲 Συσκευές</strong>: κατάλογος για εφαρμογές e-reader (OPDS) και συγχρονισμός της θέσης ανάγνωσης με το KOReader και το Readest.</li>
-          <li><strong>🏛️ Βιβλιοθήκη</strong>: τα δικά σας βιβλία όπως είναι, σε οποιαδήποτε γλώσσα και μορφή (EPUB, PDF, MOBI, AZW3, FB2, CBZ, CBR, DJVU, DOCX, RTF, TXT), για λήψη και για το e-reader (φάκελος «Βιβλιοθήκη» στον κατάλογο). Με <strong>🌐 Αποστολή για μετάφραση</strong> και <strong>🎧 Δημιουργία audiobook</strong> ένα αντίγραφο ανεβαίνει σε εκείνη την καρτέλα, με τους ελέγχους της. Μια μετάφραση μπαίνει μόνο όταν πατήσετε <strong>🏛️ Στη Βιβλιοθήκη</strong>. Με τη Βιβλιοθήκη ανοιχτή, ένα κλικ σε βιβλίο του Ιστορικού ρωτά τι θα μπει: <strong>📄 Το πρωτότυπο</strong> ή <strong>🌐 Η μετάφραση</strong>. Στην καρτέλα Μετάφραση, το <strong>🏛️ Στη Βιβλιοθήκη</strong> δίπλα στο αρχείο βάζει το πρωτότυπο, πριν ή χωρίς μετάφραση. Με λογαριασμούς κάθε χρήστης βλέπει μόνο τα δικά του, με όριο χώρου που ορίζει ο διαχειριστής· ο διαχειριστής τα βλέπει όλα και δεν έχει όριο.</li>
+          <li><strong>🏛️ Βιβλιοθήκη</strong>: τα δικά σας βιβλία όπως είναι, σε οποιαδήποτε γλώσσα και μορφή (EPUB, PDF, MOBI, AZW3, FB2, CBZ, CBR, DJVU, DOCX, RTF, TXT), για λήψη και για το e-reader (φάκελος «Βιβλιοθήκη» στον κατάλογο). Με <strong>🌐 Αποστολή για μετάφραση</strong> και <strong>🎧 Δημιουργία audiobook</strong> ένα αντίγραφο ανεβαίνει σε εκείνη την καρτέλα, με τους ελέγχους της. Μια μετάφραση μπαίνει μόνο όταν πατήσετε <strong>🏛️ Στη Βιβλιοθήκη</strong>. Με τη Βιβλιοθήκη ανοιχτή, ένα κλικ σε βιβλίο του Ιστορικού ρωτά τι θα μπει: <strong>📄 Το πρωτότυπο</strong> ή <strong>🌐 Η μετάφραση</strong>. Στην καρτέλα Μετάφραση, το <strong>🏛️ Στη Βιβλιοθήκη</strong> δίπλα στο αρχείο βάζει το πρωτότυπο, πριν ή χωρίς μετάφραση. Τα βιβλία της μπαίνουν στις ίδιες <strong>📚 Σειρές</strong>: μόνα τους όταν είναι βέβαιο (από εργασία της σειράς, το ίδιο αρχείο με βιβλίο της, ή EPUB που γράφει μια σειρά σας), αλλιώς ως <strong>💡 πρόταση</strong> με ✓ Ναι / ✕ Όχι· αλλάζουν στο <strong>✏️ Στοιχεία</strong>. Με λογαριασμούς κάθε χρήστης βλέπει μόνο τα δικά του, με όριο χώρου που ορίζει ο διαχειριστής· ο διαχειριστής τα βλέπει όλα και δεν έχει όριο.</li>
           <li><strong>📚 Σειρές</strong> (στο Ιστορικό ή κάτω από το αρχείο): τα βιβλία μιας σειράς γράφουν τα ονόματα ίδια, όπως τα έγραψαν τα προηγούμενα βιβλία και όπως τα διορθώσατε.</li>
           <li><strong>💡 Προτάσεις στο Γλωσσάρι</strong>: μετά από κάθε μετάφραση προτείνονται τα ονόματα που χρησιμοποίησε, και όσα γράψατε αλλιώς στον Έλεγχο &amp; Διόρθωση. Μπαίνουν στο Γλωσσάρι μόνο αν τα δεχτείτε· το «Απόρριψη όλων» τα απορρίπτει όλα μαζί. Όσα η μετάφραση έγραψε σε ελληνικά που μοιάζουν λάθος (π.χ. «Περνερσότητα») παίρνουν 🤔, με τον λόγο και μια καλύτερη μορφή που μπαίνει με ένα κλικ, και μένουν έξω από την «Αποδοχή όλων».</li>
           <li><strong>👥 Σελίδα «Πρόσωπα»</strong>: στην αρχή του EPUB, από τα 👥 Πρόσωπα &amp; όροι του Book Insights, όπως τα γνωρίζει ο αναγνώστης όταν πρωτοεμφανίζονται.</li>
@@ -2197,6 +2224,10 @@
           <details>
             <summary>Μπορώ να διαβάζω τα βιβλία σε e-reader ή tablet;</summary>
             <p>Ναι: στο <strong>📲 Συσκευές</strong> πατήστε <strong>🔗 Νέος σύνδεσμος</strong> και προσθέστε τον ως κατάλογο OPDS σε εφαρμογή όπως το KOReader ή το Moon+ Reader. Βλέπετε τα τελειωμένα βιβλία σας και τα κατεβάζετε ως EPUB, PDF ή δίγλωσσο EPUB (τα κόμικ ως CBZ, EPUB ή PDF). Το EPUB και το CBZ ενός κόμικ φτιάχνονται όταν ανοίγει ο κατάλογος, με την ευκρίνεια των σαρώσεών του (περίπου 1,2 MB τη σελίδα): αν μια λήψη μένει στο «Downloading…», ανοίξτε ξανά τον κατάλογο, περιμένετε ένα λεπτό και κατεβάστε το πάλι. Στο Readest τα άλλα σχήματα (PDF, CBZ, δίγλωσσο EPUB) είναι στο ▾ δίπλα στο κουμπί λήψης. Ο σύνδεσμος είναι μυστικός· ένας νέος σταματά τον παλιό.</p>
+          </details>
+          <details>
+            <summary>Πώς μπαίνει ένα βιβλίο της Βιβλιοθήκης σε σειρά;</summary>
+            <p>Η <strong>🏛️ Βιβλιοθήκη</strong> χρησιμοποιεί τις σειρές του <strong>📚 Σειρές</strong>. Ένα βιβλίο μπαίνει μόνο του όταν είναι βέβαιο: όταν έρχεται από εργασία που είναι σε σειρά (από το Ιστορικό ή την καρτέλα Μετάφραση), όταν είναι ακριβώς το αρχείο που ανεβάσατε για βιβλίο μιας σειράς, ή όταν ένα EPUB ή FB2 γράφει το όνομα μιας σειράς σας (με τον αριθμό του). Όταν είναι μόνο πιθανό, βλέπετε <strong>💡 Προτεινόμενη σειρά</strong> με <strong>✓ Ναι</strong> / <strong>✕ Όχι</strong>: για σειρά που γράφει το αρχείο αλλά δεν έχετε ακόμη (το ✓ τη φτιάχνει), ή για όνομα αρχείου σχεδόν ίδιο με βιβλίο μιας σειράς (ποτέ με άλλον αριθμό). Το <strong>✏️ Στοιχεία</strong> αλλάζει σειρά και αριθμό (π.χ. 3 ή 2,5). Με τον διακόπτη <strong>📚</strong> της κάρτας, το 🌐 / 🎧 βάζει και τη νέα εργασία στη σειρά του βιβλίου. Στον κατάλογο e-reader κάθε σειρά έχει φάκελο μέσα στη «Βιβλιοθήκη».</p>
           </details>
           <details>
             <summary>Πού πηγαίνουν τα αρχεία μου;</summary>
@@ -2325,7 +2356,7 @@
           <li><strong>📚 Glossary</strong>: a fixed translation for names and terms across the whole book.</li>
           <li><strong>🕑 Session History</strong>: download again or continue earlier jobs. The newest first, 10 to a page: <strong>‹ Previous</strong> and <strong>Next ›</strong> under the list. <strong>🙈 Hide session history</strong> folds the list away and <strong>👁️ Show session history</strong> brings it back; your choice stays in this browser.</li>
           <li><strong>📲 Devices</strong>: a catalogue for e-reader apps (OPDS) and reading-position sync with KOReader and Readest.</li>
-          <li><strong>🏛️ Library</strong>: your own books as they are, in any language and format (EPUB, PDF, MOBI, AZW3, FB2, CBZ, CBR, DJVU, DOCX, RTF, TXT), to download and for your e-reader (the «Library» folder of the catalogue). <strong>🌐 Send to translation</strong> and <strong>🎧 Create audiobook</strong> upload a copy to that tab, with its checks. A translation goes in only when you press <strong>🏛️ To the Library</strong>. With the Library open, a click on a book in Session History asks what goes in: <strong>📄 The original</strong> or <strong>🌐 The translation</strong>. In the Translation tab, <strong>🏛️ To the Library</strong> next to the file puts the original in, before or without translating it. With accounts each user sees only their own, with a storage limit an administrator sets; an administrator sees them all and has no limit.</li>
+          <li><strong>🏛️ Library</strong>: your own books as they are, in any language and format (EPUB, PDF, MOBI, AZW3, FB2, CBZ, CBR, DJVU, DOCX, RTF, TXT), to download and for your e-reader (the «Library» folder of the catalogue). <strong>🌐 Send to translation</strong> and <strong>🎧 Create audiobook</strong> upload a copy to that tab, with its checks. A translation goes in only when you press <strong>🏛️ To the Library</strong>. With the Library open, a click on a book in Session History asks what goes in: <strong>📄 The original</strong> or <strong>🌐 The translation</strong>. In the Translation tab, <strong>🏛️ To the Library</strong> next to the file puts the original in, before or without translating it. Its books go into the same <strong>📚 Series</strong>: by themselves when certain (from a job of the series, the very file of one of its books, or an EPUB naming one of your series), else as a <strong>💡 suggestion</strong> with ✓ Yes / ✕ No; change them in <strong>✏️ Details</strong>. With accounts each user sees only their own, with a storage limit an administrator sets; an administrator sees them all and has no limit.</li>
           <li><strong>📚 Series</strong> (in Session History or under the file): the books of a series write the names the same way, as the earlier books wrote them and as you corrected them.</li>
           <li><strong>💡 Glossary suggestions</strong>: after each translation, the names it used are suggested, and those you wrote another way in Review &amp; Edit. They go into the Glossary only if you accept them; “Dismiss all” dismisses them all at once. Those whose Greek looks wrong (no real Greek word, misspelt or wrongly accented) get 🤔, with the reason and a better form you can add with one click, and are left out of “Accept all”.</li>
           <li><strong>👥 «Characters» page</strong>: at the start of the EPUB, from 👥 Characters &amp; terms in Book Insights, as the reader first meets them.</li>
@@ -2421,6 +2452,10 @@
           <details>
             <summary>Can I read the books on an e-reader or tablet?</summary>
             <p>Yes: in <strong>📲 Devices</strong> press <strong>🔗 New link</strong> and add it as an OPDS catalogue in an app such as KOReader or Moon+ Reader. You see your finished books and download them as EPUB, PDF or bilingual EPUB (comics as CBZ, EPUB or PDF). A comic's EPUB and CBZ are made when the catalogue opens, as sharp as its scans (about 1.2 MB a page): if a download stays on “Downloading…”, open the catalogue again, wait a minute and download it again. In Readest the other formats (PDF, CBZ, bilingual EPUB) are under the ▾ next to the download button. The link is secret; a new one stops the old.</p>
+          </details>
+          <details>
+            <summary>How does a Library book go into a series?</summary>
+            <p>The <strong>🏛️ Library</strong> uses the series of <strong>📚 Series</strong>. A book goes in by itself only when it is certain: when it comes from a job that is in a series (from Session History or the Translation tab), when it is exactly the file you uploaded for a book of a series, or when an EPUB or FB2 names one of your series (with its number). When it is only likely, you see <strong>💡 Suggested series</strong> with <strong>✓ Yes</strong> / <strong>✕ No</strong>: for a series the file names that you do not have yet (✓ makes it), or for a file name much like a series book's (never with another number). <strong>✏️ Details</strong> changes the series and the number (e.g. 3 or 2.5). With the card's <strong>📚</strong> switch, 🌐 / 🎧 put the new job in the book's series too. In the e-reader catalogue each series has a folder inside «Library».</p>
           </details>
           <details>
             <summary>Where do my files go?</summary>
@@ -2522,7 +2557,7 @@
 <script src="insights.js?v=2.22.0"></script>
 <script src="library.js?v=1.4.0"></script>
 <script src="insights_series.js?v=1.0.1"></script>
-<script src="library_books.js?v=1.2.0"></script>
+<script src="library_books.js?v=1.3.0"></script>
 <script src="pairing.js?v=2.9.1"></script>
 <script src="auth.js?v=1.1.4"></script>
 <script src="ai_engine.js?v=1.2.0"></script>

@@ -246,14 +246,14 @@ def _library_books(own) -> list:
         return []
 
 
-def _library_entry(book: dict, base: str) -> str:
+def _library_entry(book: dict, base: str, prefix: str = "") -> str:
     from backend import library_books
     fmt = book.get("format") or ""
     media = library_books.FORMATS.get(fmt, "application/octet-stream")
     size = f"{(book.get('size') or 0) / 2**20:.1f} MB"
     parts = [
         "<entry>",
-        f"<title>{escape(book.get('title') or 'Book')}</title>",
+        f"<title>{escape(prefix + (book.get('title') or 'Book'))}</title>",
         f"<id>urn:bookapp:library:{book['id']}</id>",
         f"<updated>{_iso(book.get('added_at') or 0)}</updated>",
         f"<author><name>{escape(book.get('author') or 'BookApp')}</name></author>",
@@ -267,11 +267,54 @@ def _library_entry(book: dict, base: str) -> str:
     return "".join(parts)
 
 
+def _library_series(token: str, books: list) -> list:
+    """[(series id, name, [its Library books by number])] of the catalogue's user (📚 Σειρές: the same names)."""
+    from backend import series
+    by_series = {}
+    for b in books:
+        if b.get("series_id"):
+            by_series.setdefault(b["series_id"], []).append(b)
+    found = []
+    for x in series.list_series(_token_owner(token)):
+        if x["id"] in by_series:
+            ordered = sorted(by_series[x["id"]], key=lambda b: (b.get("series_number") is None,
+                                                                 float(b.get("series_number") or 0),
+                                                                 (b.get("title") or "").casefold()))
+            found.append((x["id"], x["name"], ordered))
+    return found
+
+
+def _number(value) -> str:
+    return "" if value is None else (f"{int(value)}" if float(value) == int(float(value)) else f"{value}")
+
+
 def _library_feed(token: str, own) -> str:
     books = _library_books(own)
-    body = "".join(_library_entry(b, f"/opds/{token}/") for b in books)
-    return _sub_feed(token, "library", "Βιβλιοθήκη · Library", body,
-                     _iso(max((float(b.get("added_at") or 0) for b in books), default=0)))
+    base = f"/opds/{token}/"
+    feed_id = hashlib.sha256(token.encode("utf-8")).hexdigest()[:24]
+    updated = _iso(max((float(b.get("added_at") or 0) for b in books), default=0))
+    folders = []
+    try:  # a folder for each series the Library's books are in, above every book (as on the first page)
+        for sid, name, ordered in _library_series(token, books):
+            folders.append(_folder(feed_id, f"library:series:{sid}", name, f"{len(ordered)}",
+                                   f"{base}library/series/{sid}/", FEED_TYPE, updated))
+    except Exception as e:
+        logger.warning(f"E-reader catalogue: the Library's series left out: {e}")
+    body = "".join(folders) + "".join(_library_entry(b, base) for b in books)
+    return _sub_feed(token, "library", "Βιβλιοθήκη · Library", body, updated)
+
+
+def _library_series_feed(token: str, own, series_id: str):
+    found = next(((name, ordered) for sid, name, ordered in _library_series(token, _library_books(own))
+                  if sid == series_id), None)
+    if found is None:
+        return None
+    name, ordered = found
+    body = "".join(_library_entry(b, f"/opds/{token}/", prefix=(f"{_number(b.get('series_number'))}. "
+                                                                 if b.get("series_number") is not None else ""))
+                   for b in ordered)
+    return _sub_feed(token, f"library/series/{series_id}", name, body,
+                     _iso(max((float(b.get("added_at") or 0) for b in ordered), default=0)))
 
 
 def _feed(token: str, own) -> str:
@@ -477,6 +520,16 @@ async def opds_recent(token: str):
 @router.api_route("/opds/{token}/library/", methods=_GET_HEAD)
 async def opds_library(token: str):
     return await _catalogue_page(token, lambda own: _library_feed(token, own))
+
+
+@router.api_route("/opds/{token}/library/series/{series_id}", methods=_GET_HEAD)
+@router.api_route("/opds/{token}/library/series/{series_id}/", methods=_GET_HEAD)
+async def opds_library_series(token: str, series_id: str):
+    """A series' books of the Library, in their order (before the book route: "series" is no book id)."""
+    from backend.series import valid_id
+    if not valid_id(series_id):
+        raise HTTPException(404, "Not found.")
+    return await _catalogue_page(token, lambda own: _library_series_feed(token, own, series_id))
 
 
 @router.api_route("/opds/{token}/library/{book_id}/{filename}", methods=_GET_HEAD)

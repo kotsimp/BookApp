@@ -11,7 +11,10 @@ const LIB_ICONS = { epub: '📗', pdf: '📕', mobi: '📘', azw3: '📘', azw: 
 const LIB_FORMATS = Object.keys(LIB_ICONS);
 const LIB_MAX_BYTES = 250 * 1024 * 1024;
 // historyJob: a book of Session History clicked while the Library is open (GET /library/jobs/<id>)
-const libBooksState = { data: null, page: 0, scope: 'all', filter: '', uploading: false, historyJob: null };
+// seriesFilter: '' every book, '-' those in no series, else a series id (its books by number)
+const libBooksState = { data: null, page: 0, scope: 'all', filter: '', uploading: false, historyJob: null,
+  seriesFilter: '', editing: null };
+const LIB_CARRY_KEY = 'bookapp_library_carry_series';
 
 function _libSize(bytes) {
   const b = Number(bytes) || 0;
@@ -74,9 +77,18 @@ function renderLibraryBooks() {
   if (quota && d.quota_mb != null && document.activeElement !== quota) quota.value = String(d.quota_mb);
   const scope = document.getElementById('lib-scope');
   if (scope) scope.value = libBooksState.scope;
+  const carry = document.getElementById('lib-carry-series');
+  if (carry) carry.checked = libraryCarriesSeries();
   const books = Array.isArray(d.books) ? d.books : [];
+  _libSeriesFilter(books);
   const words = libBooksState.filter.toLocaleLowerCase('el-GR').split(/\s+/).filter(Boolean);
-  const shown = words.length ? books.filter((b) => _libMatches(b, words)) : books;
+  let shown = words.length ? books.filter((b) => _libMatches(b, words)) : books;
+  const sf = libBooksState.seriesFilter;
+  if (sf === '-') shown = shown.filter((b) => !b.series_id);
+  else if (sf) {  // one series: its books by their number
+    shown = shown.filter((b) => b.series_id === sf).sort((a, b) => (a.series_number ?? 1e9) - (b.series_number ?? 1e9)
+      || String(a.title || '').localeCompare(String(b.title || ''), 'el'));
+  }
   const count = document.getElementById('lib-count');
   if (count) count.textContent = books.length === 1 ? '1 βιβλίο' : `${books.length} βιβλία`;
   const pages = Math.max(1, Math.ceil(shown.length / LIB_PAGE_SIZE));
@@ -101,6 +113,15 @@ function _libBookHtml(b, d) {
   const when = b.added_at ? new Date(Number(b.added_at) * 1000).toLocaleDateString('el-GR') : '';
   const meta = [fmt, _libSize(b.size), b.language ? escHtml(String(b.language)) : '', when].filter(Boolean).join(' · ')
     + (b.source === 'translation' ? ' · <span>από μετάφραση</span>' : '') + owner;
+  const shelf = b.series_id && b.series_name
+    ? `<div class="lib-book-series">📚 <span translate="no">${escHtml(b.series_name)}</span>${_libNumber(b.series_number)}</div>` : '';
+  const h = b.series_hint;
+  const hint = h && h.name
+    ? `<div class="lib-book-hint">💡 <span>Προτεινόμενη σειρά:</span> «<span translate="no">${escHtml(h.name)}</span>»${_libNumber(h.number)}`
+      + `${h.series_id ? '' : ' <span>(νέα σειρά)</span>'}`
+      + ` <button type="button" class="btn-sm btn-outline" data-id="${id}" onclick="acceptLibraryHint(this.dataset.id)" title="Το βιβλίο μπαίνει σε αυτή τη σειρά">✓ Ναι</button>`
+      + ` <button type="button" class="btn-sm btn-outline" data-id="${id}" onclick="dismissLibraryHint(this.dataset.id)" title="Η πρόταση ξεχνιέται">✕ Όχι</button></div>`
+    : '';
   const author = b.author ? `<div class="lib-book-author" translate="no">${escHtml(b.author)}</div>` : '';
   const tr = b.translatable
     ? `<button type="button" class="btn-sm btn-outline" data-id="${id}" onclick="sendLibraryBook(this.dataset.id, 'tr')" title="Ένα αντίγραφο ανεβαίνει στη Μετάφραση">🌐 Αποστολή για μετάφραση</button>`
@@ -112,13 +133,43 @@ function _libBookHtml(b, d) {
     + `<span class="lib-book-icon" aria-hidden="true">${LIB_ICONS[b.format] || '📄'}</span>`
     + '<div class="lib-book-info">'
     + `<div class="lib-book-title" translate="no">${escHtml(b.title || b.file_name || '')}</div>${author}`
-    + `<div class="lib-book-meta">${meta}</div>`
+    + `${shelf}<div class="lib-book-meta">${meta}</div>${hint}`
     + '<div class="lib-book-actions">'
     + `<button type="button" class="btn-sm btn-outline" data-id="${id}" onclick="downloadLibraryBook(this.dataset.id)">⬇️ Λήψη</button>`
     + tr + ab
-    + `<button type="button" class="btn-sm btn-outline" data-id="${id}" onclick="editLibraryBook(this.dataset.id)" title="Τίτλος και συγγραφέας, όπως τα δείχνουν οι εφαρμογές e-reader">✏️ Στοιχεία</button>`
+    + `<button type="button" class="btn-sm btn-outline" data-id="${id}" onclick="editLibraryBook(this.dataset.id)" title="Τίτλος, συγγραφέας και σειρά, όπως τα δείχνουν οι εφαρμογές e-reader">✏️ Στοιχεία</button>`
     + `<button type="button" class="btn-sm btn-outline lib-delete" data-id="${id}" onclick="deleteLibraryBook(this.dataset.id)">🗑️ Διαγραφή</button>`
     + '</div></div></div>';
+}
+
+// " #3", " #2.5", '' for none
+function _libNumber(n) {
+  return n == null || n === '' ? '' : ` #${String(n).replace('.', ',')}`;
+}
+
+// The series list above the books: every series their books are in (shown only when there is one)
+function _libSeriesFilter(books) {
+  const select = document.getElementById('lib-series-filter');
+  if (!select) return;
+  const named = new Map();  // id -> label (an administrator sees two users' series of one name with their owner)
+  books.forEach((b) => { if (b.series_id && b.series_name) named.set(b.series_id, [b.series_name, b.owner_name || '']); });
+  const counts = {};
+  named.forEach(([name]) => { counts[name] = (counts[name] || 0) + 1; });
+  named.forEach((v, sid) => named.set(sid, counts[v[0]] > 1 && v[1] ? `${v[0]} · ${v[1]}` : v[0]));
+  if (libBooksState.seriesFilter && libBooksState.seriesFilter !== '-' && !named.has(libBooksState.seriesFilter)) {
+    libBooksState.seriesFilter = '';
+  }
+  const options = [...named.entries()].sort((a, b) => a[1].localeCompare(b[1], 'el'))
+    .map(([sid, name]) => `<option value="${escHtml(sid)}" translate="no">📚 ${escHtml(name)}</option>`).join('');
+  select.innerHTML = '<option value="">Όλα τα βιβλία</option><option value="-">Χωρίς σειρά</option>' + options;
+  select.value = libBooksState.seriesFilter;
+  select.hidden = named.size === 0;
+}
+
+function librarySeriesFilterChanged(value) {
+  libBooksState.seriesFilter = String(value || '');
+  libBooksState.page = 0;
+  renderLibraryBooks();
 }
 
 function _libPager(total, pages) {
@@ -225,18 +276,105 @@ function downloadLibraryBook(id) {
   saveFile(`${API}/library/books/${encodeURIComponent(id)}/file`, book.file_name || 'book');
 }
 
-async function editLibraryBook(id) {
+// ✏️ The details: title, author, series (one of the book owner's 📚 Σειρές, or a new one) and number
+function editLibraryBook(id) {
   const book = _libBook(id);
-  if (!book) return;
-  const title = window.prompt('Τίτλος του βιβλίου:', book.title || '');
-  if (title === null) return;
-  const author = window.prompt('Συγγραφέας (κενό: κανένας):', book.author || '');
-  if (author === null) return;
+  const box = document.getElementById('lib-edit');
+  if (!book || !box) return;
+  libBooksState.editing = id;
+  document.getElementById('lib-edit-name').textContent = book.file_name || book.title || '';
+  document.getElementById('lib-edit-title').value = book.title || '';
+  document.getElementById('lib-edit-author').value = book.author || '';
+  const shelves = ((libBooksState.data && libBooksState.data.series) || {})[book.owner || ''] || [];
+  const select = document.getElementById('lib-edit-series');
+  select.innerHTML = '<option value="">— Καμία σειρά —</option>'
+    + shelves.map((x) => `<option value="${escHtml(x.id)}" translate="no">${escHtml(x.name)}</option>`).join('')
+    + '<option value="__new">➕ Νέα σειρά…</option>';
+  select.value = book.series_id && shelves.some((x) => x.id === book.series_id) ? book.series_id : '';
+  document.getElementById('lib-edit-series-new').value = '';
+  // a text field: "2,5" and "2.5" both (a number field empties a decimal comma in some browsers, silently)
+  document.getElementById('lib-edit-number').value = book.series_number == null ? '' : String(book.series_number).replace('.', ',');
+  libraryEditSeriesChanged();
+  box.hidden = false;
+  if (typeof box.scrollIntoView === 'function') box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+}
+
+function libraryEditSeriesChanged() {
+  const value = document.getElementById('lib-edit-series')?.value || '';
+  const name = document.getElementById('lib-edit-series-new');
+  if (name) name.hidden = value !== '__new';
+  const number = document.getElementById('lib-edit-number');
+  if (number) number.disabled = value === '';
+}
+
+function closeLibraryEdit() {
+  libBooksState.editing = null;
+  const box = document.getElementById('lib-edit');
+  if (box) box.hidden = true;
+}
+
+async function saveLibraryEdit() {
+  const id = libBooksState.editing;
+  if (!id) return;
+  const title = document.getElementById('lib-edit-title').value.trim();
+  if (!title) {
+    toast('Γράψτε έναν τίτλο.', 'error');
+    return;
+  }
+  const body = { title, author: document.getElementById('lib-edit-author').value.trim() };
+  const chosen = document.getElementById('lib-edit-series').value;
+  const raw = String(document.getElementById('lib-edit-number').value || '').trim().replace(',', '.');
+  const number = raw === '' ? null : Number(raw);
+  if (chosen === '__new') {
+    const name = document.getElementById('lib-edit-series-new').value.trim();
+    if (!name) {
+      toast('Γράψτε το όνομα της νέας σειράς.', 'error');
+      return;
+    }
+    body.series_name = name;
+  } else {
+    body.series_id = chosen || null;
+  }
+  if (chosen && number !== null && !(number >= 0 && number <= 9999)) {
+    toast('Γράψτε τον αριθμό του βιβλίου στη σειρά (από 0 έως 9999, π.χ. 3 ή 2,5).', 'error');
+    return;
+  }
+  body.series_number = chosen ? number : null;
   try {
     const res = await fetch(`${API}/library/books/${encodeURIComponent(id)}`, {
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ title, author }),
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error(await parseApiError(res, 'Η αλλαγή απέτυχε'));
+  } catch (err) {
+    toast(`❌ ${err.message}`, 'error');
+    return;
+  }
+  closeLibraryEdit();
+  await refreshLibraryBooks();
+}
+
+// 💡 A suggested series: ✓ puts the book in it (a new one is made by name), ✕ forgets the suggestion
+async function acceptLibraryHint(id) {
+  const book = _libBook(id);
+  const h = book && book.series_hint;
+  if (!h) return;
+  const body = h.series_id ? { series_id: h.series_id } : { series_name: h.name };
+  body.series_number = h.number ?? null;
+  await _libPut(id, body);
+}
+
+async function dismissLibraryHint(id) {
+  await _libPut(id, { dismiss_hint: true });
+}
+
+async function _libPut(id, body) {
+  try {
+    const res = await fetch(`${API}/library/books/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
     });
     if (!res.ok) throw new Error(await parseApiError(res, 'Η αλλαγή απέτυχε'));
   } catch (err) {
@@ -244,6 +382,21 @@ async function editLibraryBook(id) {
     return;
   }
   await refreshLibraryBooks();
+}
+
+// 🌐 / 🎧 carry the book's series to the new job (switched off in the Library card)
+function libraryCarriesSeries() {
+  try {
+    return localStorage.getItem(LIB_CARRY_KEY) !== '0';
+  } catch (_) {
+    return true;
+  }
+}
+
+function setLibraryCarrySeries(on) {
+  try {
+    if (on) localStorage.removeItem(LIB_CARRY_KEY); else localStorage.setItem(LIB_CARRY_KEY, '0');
+  } catch (_) {}
 }
 
 async function deleteLibraryBook(id) {
@@ -281,6 +434,22 @@ async function sendLibraryBook(id, prefix) {
   }
   switchTab(prefix === 'ab' ? 'audiobook' : 'translate');
   await processFile(file, prefix);
+  // the new job in the book's series (its own: an administrator's job never goes in another user's series)
+  const jobId = state[prefix] && state[prefix].file === file ? state[prefix].jobId : null;
+  if (!jobId || !book.series_id || !book.mine || !libraryCarriesSeries()) return;
+  try {
+    const number = Number(book.series_number);
+    const res = await fetch(`${API}/jobs/${encodeURIComponent(jobId)}/series`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ series_id: book.series_id, position: number >= 1 ? Math.round(number) : null }),
+    });
+    if (!res.ok) throw new Error(await parseApiError(res, 'Η σειρά δεν αποθηκεύτηκε'));
+    toast(`📚 Και στη σειρά «${book.series_name}».`, 'info');
+    if (prefix === 'tr' && typeof refreshBookSeries === 'function') refreshBookSeries();
+  } catch (err) {
+    toast(`❌ ${err.message}`, 'error');
+  }
 }
 
 async function saveLibraryQuota() {

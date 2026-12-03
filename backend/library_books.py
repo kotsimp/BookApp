@@ -8,7 +8,15 @@ Stored in data/library/ (kept by Docker's ./data volume; the cleanup of temp/ ne
   index.json            {"quota_mb": N, "books": {book id: record}}
   <book id>/<file name> the file itself
 A record: id, owner ("" with accounts off), title, author, language, format (its extension), file_name, size, sha256,
-source ("upload" | "translation"), job_id (a translation's job), added_at.
+source ("upload" | "translation"), job_id (a translation's job), added_at, and its series: series_id (one of the
+owner's series of 📚 Σειρές, backend/series.py: the same names everywhere; the membership is kept here, so the
+translations' series and everything built on them are untouched), series_number, series_hint (a suggestion the user
+accepts or dismisses: {"series_id" or None for a new series, "name", "number", "why"}).
+
+A book's series is found when it comes in (recognize_series): exactly from the job it came from or from a job whose
+uploaded file has the very same content (that job's series and place), or from the series its EPUB or FB2 names when
+the owner has one of that name; a series it names that does not exist yet, or a job of a series with a name much like
+the book's, is only suggested (never applied without the user).
 
 Per user: a user sees and deletes their own books; an administrator sees and deletes everyone's. A user's books count
 against the per-user storage limit (quota_mb, set by an administrator); administrators, and the one user of an app
@@ -165,6 +173,7 @@ def used_bytes(owner: str) -> int:
 # ---------------------------------------------------------------------------
 
 _META_BYTES = 512 * 1024
+MAX_SERIES_NUMBER = 9999
 
 
 def _tag(text: str, *names: str) -> str:
@@ -191,10 +200,38 @@ def _zip_text(path: Path, member: str) -> str:
             return f.read(_META_BYTES).decode("utf-8", "replace")
 
 
+def _attrs(tag: str) -> Dict[str, str]:
+    return {k.lower(): html.unescape(v) for k, v in re.findall(r'([\w:-]+)\s*=\s*"([^"]*)"', tag)}
+
+
+def _epub_series(text: str) -> Dict[str, str]:
+    """The series an OPF names: Calibre's <meta name="calibre:series" content=…> (and calibre:series_index), or EPUB
+    3's <meta property="belongs-to-collection" id=…>name</meta> with its group-position."""
+    found = {"series": "", "series_index": ""}
+    metas = [(_attrs(m.group(1)), m.group(2)) for m in
+             re.finditer(r"<(?:[\w-]+:)?meta\b([^>]*?)(?:/>|>(.*?)</(?:[\w-]+:)?meta>)", text, re.S | re.I)]
+    for attrs, _ in metas:
+        if attrs.get("name") == "calibre:series" and attrs.get("content"):
+            found["series"] = clean_text(attrs["content"], 80)
+        elif attrs.get("name") == "calibre:series_index" and attrs.get("content"):
+            found["series_index"] = attrs["content"].strip()
+    if not found["series"]:
+        for attrs, body in metas:
+            if attrs.get("property") == "belongs-to-collection" and (body or "").strip():
+                found["series"] = clean_text(html.unescape(re.sub(r"<[^>]+>", " ", body)), 80)
+                ref = "#" + attrs.get("id", "")
+                for a, b in metas:
+                    if a.get("refines") == ref and a.get("property") == "group-position":
+                        found["series_index"] = (b or "").strip()
+                break
+    return found
+
+
 def read_metadata(path: Path, fmt: str) -> Dict[str, str]:
-    """{"title", "author", "language"} the file states (EPUB, PDF, DOCX, FB2), empty where it states none. Only the
-    tags are looked for in its first bytes: the file is never parsed as XML (no entities expanded) nor run."""
-    found = {"title": "", "author": "", "language": ""}
+    """{"title", "author", "language", "series", "series_index"} the file states (EPUB, PDF, DOCX, FB2), empty where
+    it states none. Only the tags are looked for in its first bytes: the file is never parsed as XML (no entities
+    expanded) nor run."""
+    found = {"title": "", "author": "", "language": "", "series": "", "series_index": ""}
     try:
         if fmt == "epub":
             container = _zip_text(path, "META-INF/container.xml")
@@ -202,6 +239,7 @@ def read_metadata(path: Path, fmt: str) -> Dict[str, str]:
             text = _zip_text(path, html.unescape(opf.group(1))) if opf else ""
             found.update(title=_tag(text, "title"), author=_tag(text, "creator"),
                          language=_language_code(_tag(text, "language")))
+            found.update(_epub_series(text))
         elif fmt == "docx":
             text = _zip_text(path, "docProps/core.xml")
             found.update(title=_tag(text, "title"), author=_tag(text, "creator"),
@@ -213,6 +251,10 @@ def read_metadata(path: Path, fmt: str) -> Dict[str, str]:
             block = info.group(1) if info else text
             author = " ".join(x for x in (_tag(block, "first-name"), _tag(block, "last-name")) if x)
             found.update(title=_tag(block, "book-title"), author=author, language=_language_code(_tag(block, "lang")))
+            seq = re.search(r"<sequence\b([^>]*)/?>", block)
+            if seq:
+                attrs = _attrs(seq.group(1))
+                found.update(series=clean_text(attrs.get("name"), 80), series_index=(attrs.get("number") or "").strip())
         elif fmt == "pdf":
             import fitz  # PyMuPDF, already used by the parsers
             with fitz.open(str(path)) as doc:
@@ -221,6 +263,85 @@ def read_metadata(path: Path, fmt: str) -> Dict[str, str]:
     except Exception as e:  # a damaged or unusual file keeps its file name as its title
         logger.info(f"Library: no metadata read from {path.name}: {e}")
     return found
+
+
+def series_number(value: Any) -> Optional[float]:
+    """A book's number in its series ("3", "2.5", 3): None for none or nonsense."""
+    try:
+        number = float(str(value).replace(",", ".").strip())
+    except (TypeError, ValueError):
+        return None
+    if number != number or not 0 <= number <= MAX_SERIES_NUMBER:  # NaN, out of range
+        return None
+    return int(number) if number == int(number) else round(number, 2)
+
+
+# ---------------------------------------------------------------------------
+# Which series a book belongs to, as it comes in
+# ---------------------------------------------------------------------------
+
+def _name_words(name: str) -> List[str]:
+    stem = re.sub(r"\.[A-Za-z0-9]{2,5}$", "", name or "")
+    stem = re.sub(r"_translated_\w+$", "", stem)
+    return [w for w in re.split(r"[\W_]+", stem.casefold()) if w]
+
+
+def similar_names(a: str, b: str) -> bool:
+    """Two book names much alike: most of their words the same, and the same numbers ("Harry Potter 3" is never
+    "Harry Potter 4")."""
+    wa, wb = _name_words(a), _name_words(b)
+    if not wa or not wb:
+        return False
+    if [w for w in wa if w.isdigit()] != [w for w in wb if w.isdigit()]:
+        return False
+    sa, sb = set(wa), set(wb)
+    return len(sa & sb) / len(sa | sb) >= 0.75
+
+
+def _owner_jobs(owner: str) -> list:
+    from backend.job_manager import list_jobs
+    return [j for j in list_jobs() if (j.owner or "") == (owner or "")]
+
+
+def recognize_series(owner: str, path: Path, size: int, digest: str, meta: Dict[str, str], name: str,
+                     job_id: Optional[str] = None) -> Dict[str, Any]:
+    """{"series_id", "series_number", "series_hint"} for a book coming in (see the module's docstring). Never stops a
+    book from coming in: what cannot be read is no series."""
+    from backend import series
+    out: Dict[str, Any] = {"series_id": None, "series_number": None, "series_hint": None}
+    try:
+        if job_id:  # from a job: its series, exactly
+            found = series.find(job_id, owner)
+            if found and (found[0] or "") == (owner or ""):
+                return {**out, "series_id": found[1], "series_number": found[3] + 1}
+        jobs = _owner_jobs(owner)
+        for job in jobs:  # the very file a translation job was uploaded with
+            original = Path(job.file_path or "")
+            try:
+                if original.is_file() and original.stat().st_size == size and _sha256(original) == digest:
+                    found = series.find(job.job_id, owner)
+                    if found and (found[0] or "") == (owner or ""):
+                        return {**out, "series_id": found[1], "series_number": found[3] + 1}
+            except OSError:
+                continue
+        named = clean_text(meta.get("series"), 80)
+        number = series_number(meta.get("series_index"))
+        mine = series.list_series(owner)
+        if named:  # the series the file names
+            same = next((x for x in mine if x["name"].casefold() == named.casefold()), None)
+            if same:
+                return {**out, "series_id": same["id"], "series_number": number}
+            return {**out, "series_hint": {"series_id": None, "name": named, "number": number, "why": "metadata"}}
+        by_id = {j.job_id: j for j in jobs}
+        for x in mine:  # a job of a series with a name much like the book's: only a suggestion
+            for position, jid in enumerate(x["books"], 1):
+                job = by_id.get(jid)
+                if job and similar_names(job.file_name or "", name):
+                    return {**out, "series_hint": {"series_id": x["id"], "name": x["name"], "number": position,
+                                                   "why": "name"}}
+    except Exception as e:
+        logger.info(f"Library: no series recognized for {name}: {e}")
+    return out
 
 
 def _mb(size: int) -> str:
@@ -268,11 +389,13 @@ def get_book(book_id: str) -> Optional[Dict[str, Any]]:
 
 def add_file(owner: str, src: Path, file_name: str, *, limit_bytes: Optional[int] = None, title: str = "",
              author: str = "", language: str = "", source: str = "upload", job_id: Optional[str] = None,
-             move: bool = False) -> Dict[str, Any]:
+             move: bool = False, series_from: Optional[str] = None,
+             series_name: Optional[str] = None, number: Any = None) -> Dict[str, Any]:
     """Puts a file in the owner's Library: refused when its format is not one the Library keeps, when the owner has
     the same file already (409), or when it would take the owner past `limit_bytes` (413; None: no limit). `move`:
     the file is moved (an upload's temporary file), else copied. Title, author and language: as given, else as the
-    file states them, else from its name."""
+    file states them, else from its name. Its series: recognized (recognize_series; `series_from`: the job it
+    came from), or `series_name` (a backup's: found or made by name) with `number`."""
     src = Path(src)
     name = safe_file_name(file_name)
     fmt = extension(name)
@@ -286,6 +409,15 @@ def add_file(owner: str, src: Path, file_name: str, *, limit_bytes: Optional[int
         raise LibraryError(f"Το «{name}» ({_mb(size)} MB) υπερβαίνει το όριο των 250 MB.", 413)
     digest = _sha256(src)
     meta = read_metadata(src, fmt)
+    if series_name:  # a backup's book: its series by name, made when missing
+        from backend import series
+        try:
+            shelf = {"series_id": series.create(owner, series_name)["id"], "series_number": series_number(number),
+                     "series_hint": None}
+        except series.SeriesError:
+            shelf = {"series_id": None, "series_number": None, "series_hint": None}
+    else:
+        shelf = recognize_series(owner, src, size, digest, meta, name, job_id=series_from or job_id)
     book_id = secrets.token_hex(6)
     target_dir = STORE_DIR / book_id
     with _lock:
@@ -317,6 +449,7 @@ def add_file(owner: str, src: Path, file_name: str, *, limit_bytes: Optional[int
                 "source": "translation" if source == "translation" else "upload",
                 "job_id": job_id if source == "translation" else None,
                 "added_at": time.time(),
+                **shelf,
             }
             data["books"][book_id] = record
             _save(data)
@@ -343,6 +476,53 @@ def update_book(book_id: str, title: Any = None, author: Any = None) -> Dict[str
         return dict(book)
 
 
+def set_series(book_id: str, series_id: Optional[str], number: Any = None) -> Dict[str, Any]:
+    """The book in one of its owner's series (series_id None: in none), at `number`; a suggestion is then done."""
+    from backend import series
+    with _lock:
+        data = _load()
+        book = data["books"].get(book_id) if valid_id(book_id) else None
+        if not book:
+            raise LibraryError("Το βιβλίο δεν βρέθηκε.", 404)
+        if series_id:
+            try:
+                series.get(book.get("owner") or "", series_id)
+            except series.SeriesError:
+                raise LibraryError("Η σειρά δεν βρέθηκε.", 404)
+        book["series_id"] = series_id or None
+        book["series_number"] = series_number(number) if series_id else None
+        book["series_hint"] = None
+        _save(data)
+        return dict(book)
+
+
+def dismiss_hint(book_id: str) -> Dict[str, Any]:
+    with _lock:
+        data = _load()
+        book = data["books"].get(book_id) if valid_id(book_id) else None
+        if not book:
+            raise LibraryError("Το βιβλίο δεν βρέθηκε.", 404)
+        book["series_hint"] = None
+        _save(data)
+        return dict(book)
+
+
+def forget_series(series_id: str) -> int:
+    """A deleted series: its books stay, in no series (and no suggestion points at it); how many were in it."""
+    with _lock:
+        data = _load()
+        count = 0
+        for book in data["books"].values():
+            if book.get("series_id") == series_id:
+                book["series_id"], book["series_number"] = None, None
+                count += 1
+            hint = book.get("series_hint")
+            if isinstance(hint, dict) and hint.get("series_id") == series_id:
+                book["series_hint"] = None
+        _save(data)
+    return count
+
+
 def delete_book(book_id: str) -> Dict[str, Any]:
     with _lock:
         data = _load()
@@ -358,6 +538,7 @@ def public(book: Dict[str, Any]) -> Dict[str, Any]:
     """What the page gets of a book (not its file's path nor its hash)."""
     fmt = book.get("format") or ""
     return {k: book.get(k) for k in ("id", "owner", "title", "author", "language", "format", "file_name", "size",
-                                     "source", "job_id", "added_at")} | {
+                                     "source", "job_id", "added_at", "series_id", "series_number",
+                                     "series_hint")} | {
         "translatable": fmt in TRANSLATABLE, "narratable": fmt in NARRATABLE,
         "media_type": FORMATS.get(fmt, "application/octet-stream")}

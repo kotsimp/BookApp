@@ -183,6 +183,11 @@ def delete(owner: str, series_id: str) -> None:
         _save(data)
     import shutil
     shutil.rmtree(insights_dir(series_id), ignore_errors=True)
+    try:  # 🏛️ the Library's books of it stay, in no series
+        from backend import library_books
+        library_books.forget_series(series_id)
+    except Exception as e:
+        logger.warning(f"Library books of a deleted series not updated: {e}")
 
 
 def place(owner: str, job_id: str, series_id: Optional[str], position: Optional[int] = None) -> Optional[Dict]:

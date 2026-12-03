@@ -3,7 +3,8 @@ backend/api/library_books.py - 🏛️ Βιβλιοθήκη: the endpoints of ea
 APIRouter included by backend.main. The e-reader catalogue's Library folder is in backend/api/connections.py.
 
 A user sees, downloads, edits and deletes their own books; an administrator every user's (`?scope=mine` for their own
-only). Without accounts the one user is like an administrator: everything, no storage limit.
+only). Without accounts the one user is like an administrator: everything, no storage limit. A book's series is one of
+its owner's 📚 Σειρές (an administrator editing another user's book chooses, or makes, that user's series).
 """
 
 import asyncio
@@ -25,6 +26,10 @@ router = APIRouter()
 class BookUpdateRequest(BaseModel):
     title: Optional[str] = None
     author: Optional[str] = None
+    series_id: Optional[str] = None      # one of the book owner's series; "" or null (when sent): in none
+    series_name: Optional[str] = None    # a new series of that name for the book's owner (or theirs of that name)
+    series_number: Optional[float] = None
+    dismiss_hint: bool = False           # the suggested series is not the book's
 
 
 class FromJobRequest(BaseModel):
@@ -92,6 +97,12 @@ def _owner_names(books) -> Dict[str, str]:
     return names
 
 
+def _series_of(owners) -> Dict[str, list]:
+    """{owner: [{id, name}]}: the series a book of each owner may be put in (📚 Σειρές: the same names)."""
+    from backend import series
+    return {o: [{"id": x["id"], "name": x["name"]} for x in series.list_series(o)] for o in owners}
+
+
 def _summary(scope: str = "all") -> Dict[str, Any]:
     owner = _owner()
     admin = _is_admin()
@@ -101,9 +112,23 @@ def _summary(scope: str = "all") -> Dict[str, Any]:
         books = lb.list_books(_visible)
     names = _owner_names(books)
     limit = _limit_bytes()
+    shelves = _series_of({b.get("owner") or "" for b in books} | {owner or ""})
+    series_names = {(o, x["id"]): x["name"] for o, xs in shelves.items() for x in xs}
+
+    def row(b):
+        pub = lb.public(b) | {"owner_name": names.get(b.get("owner") or "", ""),
+                              "mine": (b.get("owner") or "") == (owner or "")}
+        name = series_names.get((b.get("owner") or "", b.get("series_id")))
+        if not name:  # a series deleted meanwhile: no series
+            pub.update(series_id=None, series_number=None)
+        pub["series_name"] = name or None
+        hint = b.get("series_hint")
+        if isinstance(hint, dict) and hint.get("series_id") and (b.get("owner") or "", hint["series_id"]) not in series_names:
+            pub["series_hint"] = None
+        return pub
     return {
-        "books": [lb.public(b) | {"owner_name": names.get(b.get("owner") or "", ""),
-                                  "mine": (b.get("owner") or "") == (owner or "")} for b in books],
+        "books": [row(b) for b in books],
+        "series": shelves,
         "used_bytes": lb.used_bytes(owner),
         "quota_bytes": limit,
         "admin": admin,
@@ -214,8 +239,9 @@ async def library_from_job(req: FromJobRequest):
         path, name = _original(job)
         if not path.is_file():
             raise HTTPException(404, "Το πρωτότυπο αρχείο δεν βρέθηκε.")
-        try:  # its title, author and language as the file states them, as an upload's
-            book = await asyncio.to_thread(lb.add_file, _owner(), path, name, limit_bytes=_limit_bytes())
+        try:  # its title, author and language as the file states them, as an upload's; its job's series
+            book = await asyncio.to_thread(lb.add_file, _owner(), path, name, limit_bytes=_limit_bytes(),
+                                           series_from=job.job_id)
         except lb.LibraryError as e:
             raise _error(e)
         return {"book": lb.public(book)}
@@ -259,12 +285,30 @@ async def library_file(book_id: str):
 
 @router.put("/api/library/books/{book_id}")
 async def library_update(book_id: str, req: BookUpdateRequest):
-    """A book's title and author (as the e-reader catalogue shows them)."""
-    _book(book_id)
+    """A book's title and author (as the e-reader catalogue shows them), its series and number (one of its owner's
+    series, or a new one by name for its owner), or its suggested series dismissed."""
+    from backend import series
+    book = _book(book_id)
+    sent = req.model_fields_set
     try:
-        return {"book": lb.public(await asyncio.to_thread(lb.update_book, book_id, req.title, req.author))}
+        if "title" in sent or "author" in sent:
+            book = await asyncio.to_thread(lb.update_book, book_id, req.title if "title" in sent else None,
+                                           req.author if "author" in sent else None)
+        if req.series_name and req.series_name.strip():
+            try:
+                made = await asyncio.to_thread(series.create, book.get("owner") or "", req.series_name)
+            except series.SeriesError as e:
+                raise HTTPException(e.status, str(e))
+            book = await asyncio.to_thread(lb.set_series, book_id, made["id"], req.series_number)
+        elif "series_id" in sent:
+            book = await asyncio.to_thread(lb.set_series, book_id, req.series_id or None, req.series_number)
+        elif "series_number" in sent and book.get("series_id"):
+            book = await asyncio.to_thread(lb.set_series, book_id, book["series_id"], req.series_number)
+        if req.dismiss_hint:
+            book = await asyncio.to_thread(lb.dismiss_hint, book_id)
     except lb.LibraryError as e:
         raise _error(e)
+    return {"book": lb.public(book)}
 
 
 @router.delete("/api/library/books/{book_id}")

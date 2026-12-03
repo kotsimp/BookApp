@@ -17,6 +17,14 @@ frontend/library_books.js), the e-reader catalogue's Library and the backup's.
 5. The page (Node): the list and its pages, search, the buttons each format allows, owners for an administrator,
    uploads one by one with their messages, 🌐 / 🎧 sending a copy to the tab's own upload, edit, delete, the limit,
    a translation put in, and the English of the texts.
+6. The Library's series (📚 Σειρές: the same names): what EPUB (Calibre, EPUB 3) and FB2 files say of their series;
+   a book recognized as it comes in (from a job: its series exactly; the very file of a job in a series; a series
+   of the owner's the file names) or only suggested (a series the file names that does not exist yet; a name much
+   like a book's of a series, never with other numbers); never another user's series; set, cleared, numbered,
+   suggestions taken or dismissed; a deleted series leaves its books in none; on the server (the owner's series
+   only, an administrator's edit makes the series the book owner's), in the e-reader catalogue's Library (a folder
+   per series, its books by number), in a backup (by name), and on the page (the tag, the suggestion, the series
+   list, the details form, 🌐 / 🎧 carrying the series to the new job).
 """
 try:
     import _sandbox_guard  # noqa: F401  (never run against the real jobs, keys or port 8000)
@@ -30,6 +38,7 @@ import http.client
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import tempfile
@@ -46,7 +55,7 @@ from backend import library_books as lb
 import test_auth as ta
 
 
-def epub_bytes(title="Ο Φάρος", author="Ελένη Μάρκου", lang="el", extra="", body=""):
+def epub_bytes(title="Ο Φάρος", author="Ελένη Μάρκου", lang="el", extra="", body="", meta=""):
     buf = io.BytesIO()
     with zipfile.ZipFile(buf, "w") as z:
         z.writestr("mimetype", "application/epub+zip")
@@ -54,10 +63,16 @@ def epub_bytes(title="Ο Φάρος", author="Ελένη Μάρκου", lang="el
                    'full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>')
         z.writestr("OEBPS/content.opf", f'<?xml version="1.0"?>{extra}<package><metadata '
                    f'xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>{title}</dc:title>'
-                   f'<dc:creator opf:role="aut">{author}</dc:creator><dc:language>{lang}</dc:language></metadata>'
+                   f'<dc:creator opf:role="aut">{author}</dc:creator><dc:language>{lang}</dc:language>{meta}</metadata>'
                    '</package>')
         z.writestr("OEBPS/ch1.xhtml", f"<html><body><p>{body or uuid.uuid4().hex}</p></body></html>")
     return buf.getvalue()
+
+
+def calibre(name, index=""):
+    """Calibre's series tags, as an EPUB 2 it wrote has them."""
+    return (f'<meta name="calibre:series" content="{name}"/>'
+            + (f'<meta name="calibre:series_index" content="{index}"/>' if index != "" else ""))
 
 
 def docx_bytes(title, author):
@@ -198,6 +213,127 @@ class StoreTests(_Store):
         self.assertTrue((self.dir / "library" / "index.json.corrupt").is_file(), "...its content kept aside")
 
 
+class SeriesStoreTests(_Store):
+    """6. The Library's series, in the store."""
+
+    def setUp(self):
+        super().setUp()
+        from backend import series
+        self.series = series
+        self.sstore = mock.patch.object(series, "STORE", self.dir / "series.json")
+        self.sstore.start()
+        self.jobs = []
+        self.jobs_patch = mock.patch.object(lb, "_owner_jobs", lambda owner: [j for j in self.jobs
+                                                                             if (j.owner or "") == (owner or "")])
+        self.jobs_patch.start()
+
+    def tearDown(self):
+        self.jobs_patch.stop()
+        self.sstore.stop()
+        super().tearDown()
+
+    def job(self, owner, job_id, file_name, data=None):
+        from types import SimpleNamespace
+        path = self.file(file_name, data) if data is not None else self.dir / "gone" / file_name
+        self.jobs.append(SimpleNamespace(job_id=job_id, owner=owner, file_name=file_name, file_path=str(path)))
+        return path
+
+    def test_what_the_files_say_of_their_series(self):
+        meta = lambda name, data: lb.read_metadata(self.file(name, data), name.rsplit(".", 1)[1])  # noqa: E731
+        m = meta("a.epub", epub_bytes(meta=calibre("Discworld &amp; more", "7")))
+        self.assertEqual((m["series"], m["series_index"]), ("Discworld & more", "7"), "Calibre's tags")
+        epub3 = ('<meta property="belongs-to-collection" id="c01">Ο Φάρος</meta>'
+                 '<meta refines="#c01" property="collection-type">series</meta>'
+                 '<meta refines="#c01" property="group-position">2.5</meta>')
+        m = meta("b.epub", epub_bytes(meta=epub3))
+        self.assertEqual((m["series"], m["series_index"]), ("Ο Φάρος", "2.5"), "EPUB 3's collection")
+        m = meta("c.epub", epub_bytes(meta=calibre("Πρώτη") + epub3))
+        self.assertEqual((m["series"], m["series_index"]), ("Πρώτη", ""), "Calibre's first, no number")
+        fb2 = ('<?xml version="1.0" encoding="utf-8"?><FictionBook><description><title-info><book-title>Мир</book-title>'
+               '<sequence name="Война и мир" number="3"/></title-info></description><body><p>Т.</p></body></FictionBook>')
+        m = meta("w.fb2", fb2.encode("utf-8"))
+        self.assertEqual((m["series"], m["series_index"]), ("Война и мир", "3"), "FB2's sequence")
+        m = meta("d.epub", epub_bytes())
+        self.assertEqual((m["series"], m["series_index"]), ("", ""), "none")
+        for value, number in (("3", 3), ("2,5", 2.5), (" 4.0 ", 4), (2.333, 2.33), ("0", 0), ("x", None), ("", None),
+                              (None, None), (-1, None), (lb.MAX_SERIES_NUMBER + 1, None), ("nan", None)):
+            self.assertEqual(lb.series_number(value), number, value)
+        self.assertTrue(lb.similar_names("Harry Potter 3.epub", "harry_potter_3_translated_greek.epub"))
+        self.assertFalse(lb.similar_names("Harry Potter 3.epub", "Harry Potter 4.epub"), "never other numbers")
+        self.assertFalse(lb.similar_names("Dune.epub", "Dune Messiah.epub"), "half the words: no")
+        self.assertFalse(lb.similar_names("", "x.epub"))
+
+    def test_recognized_as_it_comes_in(self):
+        sid = self.series.create("u1", "Harry Potter")["id"]
+        first = epub_bytes(title="HP1")
+        self.job("u1", "job-1", "Harry Potter 1.epub", first)
+        self.job("u1", "job-2", "Harry Potter 2.epub")
+        for jid in ("job-1", "job-2"):
+            self.series.place("u1", jid, sid)
+        # from a job: its series and place, exactly
+        b = lb.add_file("u1", self.file("t.txt", b"translated"), "t.txt", source="translation", job_id="job-2")
+        self.assertEqual((b["series_id"], b["series_number"], b["series_hint"]), (sid, 2, None))
+        b = lb.add_file("u1", self.file("o.epub", epub_bytes()), "o.epub", series_from="job-1")
+        self.assertEqual((b["series_id"], b["series_number"]), (sid, 1), "a job's original: the job's series")
+        # the very file a job of a series was uploaded with
+        b = lb.add_file("u1", self.file("renamed.epub", first), "renamed.epub")
+        self.assertEqual((b["series_id"], b["series_number"], b["series_hint"]), (sid, 1, None))
+        # a series of the owner's the file names (any case), with its number
+        b = lb.add_file("u1", self.file("x.epub", epub_bytes(meta=calibre("harry potter", "4"))), "x.epub")
+        self.assertEqual((b["series_id"], b["series_number"], b["series_hint"]), (sid, 4, None))
+        # only suggested: a series the file names that is not there yet
+        b = lb.add_file("u1", self.file("d.epub", epub_bytes(meta=calibre("Discworld", "7"))), "d.epub")
+        self.assertEqual((b["series_id"], b["series_hint"]),
+                         (None, {"series_id": None, "name": "Discworld", "number": 7, "why": "metadata"}))
+        # only suggested: a name much like a book's of a series (its place there)
+        b = lb.add_file("u1", self.file("p.epub", epub_bytes()), "Harry_Potter_2.epub")
+        self.assertEqual((b["series_id"], b["series_hint"]),
+                         (None, {"series_id": sid, "name": "Harry Potter", "number": 2, "why": "name"}))
+        b = lb.add_file("u1", self.file("q.epub", epub_bytes()), "Harry Potter 5.epub")
+        self.assertEqual((b["series_id"], b["series_hint"]), (None, None), "another number: nothing")
+        # never another user's series
+        b = lb.add_file("u2", self.file("same.epub", first), "same.epub")
+        self.assertEqual((b["series_id"], b["series_hint"]), (None, None), "the same file as u1's job")
+        b = lb.add_file("u2", self.file("t2.txt", b"translated 2"), "t2.txt", source="translation", job_id="job-2")
+        self.assertIsNone(b["series_id"], "another user's job")
+        b = lb.add_file("u2", self.file("h.epub", epub_bytes()), "Harry Potter 2.epub")
+        self.assertIsNone(b["series_hint"])
+        # nothing readable is no series, never a refusal
+        with mock.patch.object(self.series, "list_series", side_effect=RuntimeError("broken")):
+            b = lb.add_file("u1", self.file("z.epub", epub_bytes(meta=calibre("Z"))), "z.epub")
+        self.assertEqual((b["series_id"], b["series_hint"]), (None, None))
+
+    def test_set_numbered_cleared_and_a_deleted_series(self):
+        sid = self.series.create("u1", "Ο Φάρος")["id"]
+        other = self.series.create("u2", "Ο Φάρος")["id"]
+        hinted = lb.add_file("u1", self.file("a.epub", epub_bytes(meta=calibre("Νέα"))), "a.epub")
+        self.assertTrue(hinted["series_hint"])
+        b = lb.set_series(hinted["id"], sid, "2,5")
+        self.assertEqual((b["series_id"], b["series_number"], b["series_hint"]), (sid, 2.5, None), "a suggestion done")
+        with self.assertRaises(lb.LibraryError) as ctx:
+            lb.set_series(hinted["id"], other)
+        self.assertEqual(ctx.exception.status, 404, "never another user's series")
+        b = lb.set_series(hinted["id"], None, 3)
+        self.assertEqual((b["series_id"], b["series_number"]), (None, None))
+        second = lb.add_file("u1", self.file("b.epub", epub_bytes(meta=calibre("Άλλη"))), "b.epub")
+        self.assertIsNone(lb.dismiss_hint(second["id"])["series_hint"])
+        with self.assertRaises(lb.LibraryError):
+            lb.dismiss_hint("0123456789ab")
+        # a deleted series: its books stay, in none, and no suggestion points at it
+        lb.set_series(hinted["id"], sid, 1)
+        third = lb.add_file("u1", self.file("c.epub", epub_bytes()), "c.epub")
+        with lb._lock:
+            data = lb._load()
+            data["books"][third["id"]]["series_hint"] = {"series_id": sid, "name": "Ο Φάρος", "number": 2, "why": "name"}
+            lb._save(data)
+        self.series.delete("u1", sid)
+        self.assertEqual((lb.get_book(hinted["id"])["series_id"], lb.get_book(hinted["id"])["series_number"]),
+                         (None, None))
+        self.assertIsNone(lb.get_book(third["id"])["series_hint"])
+        self.assertTrue(lb.get_book(hinted["id"]), "the book stays")
+        self.assertEqual(lb.forget_series(other), 0)
+
+
 # ---------------------------------------------------------------------------
 # 2-4. The server, the e-reader catalogue, the backup
 # ---------------------------------------------------------------------------
@@ -231,7 +367,9 @@ class ApiTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.dir = Path(self.tmp.name)
+        from backend import series
         self.patches = [mock.patch.object(lb, "STORE_DIR", self.dir / "library"),
+                        mock.patch.object(series, "STORE", self.dir / "series.json"),
                         mock.patch.dict(os.environ, {"BOOKAPP_AUTH": "1", "BOOKAPP_RATE_LIMIT": "0"})]
         for p in self.patches:
             p.start()
@@ -475,6 +613,127 @@ class ApiTests(unittest.TestCase):
         st, _, js, _ = raw_req("POST", "/api/backup", self.cookie["ben"], json_body={"include_audio": False})
         self.assertEqual(st, 404, "nothing to back up")
 
+    def test_the_series_of_the_library(self):
+        from backend import series
+        anna, ben = self.ids["anna"], self.ids["ben"]
+        sid = series.create(anna, "Ο Φάρος")["id"]
+        bens = series.create(ben, "Του Μπεν")["id"]
+        _, _, js, _ = self.upload("anna", "two.epub", epub_bytes(title="Δεύτερο", meta=calibre("ο φάρος", "2")))
+        two = js["book"]
+        self.assertEqual((two["series_id"], two["series_number"]), (sid, 2), "recognized by the name it states")
+        _, _, js, _ = self.upload("anna", "new.epub", epub_bytes(title="Νέο", meta=calibre("Discworld", "7")))
+        new = js["book"]
+        self.assertEqual(new["series_hint"]["name"], "Discworld")
+        listing = self.listing("anna")
+        rows = {b["title"]: b for b in listing["books"]}
+        self.assertEqual((rows["Δεύτερο"]["series_name"], rows["Νέο"]["series_name"]), ("Ο Φάρος", None))
+        self.assertEqual(listing["series"], {anna: [{"id": sid, "name": "Ο Φάρος"}]}, "the series a book may go in")
+        # the suggestion taken: the series made by name, for the book's owner
+        st, _, js, _ = raw_req("PUT", f"/api/library/books/{new['id']}", self.cookie["anna"],
+                               json_body={"series_name": "Discworld", "series_number": 7})
+        self.assertEqual(st, 200, js)
+        made = next(x for x in series.list_series(anna) if x["name"] == "Discworld")
+        self.assertEqual((js["book"]["series_id"], js["book"]["series_number"], js["book"]["series_hint"]),
+                         (made["id"], 7, None))
+        # the number alone keeps the series; the title alone keeps both
+        st, _, js, _ = raw_req("PUT", f"/api/library/books/{two['id']}", self.cookie["anna"], json_body={"series_number": 3})
+        self.assertEqual((js["book"]["series_id"], js["book"]["series_number"]), (sid, 3))
+        st, _, js, _ = raw_req("PUT", f"/api/library/books/{two['id']}", self.cookie["anna"], json_body={"title": "Τρίτο"})
+        self.assertEqual((js["book"]["title"], js["book"]["series_id"], js["book"]["series_number"]), ("Τρίτο", sid, 3))
+        # never another user's series; out of a series
+        st, _, js, _ = raw_req("PUT", f"/api/library/books/{two['id']}", self.cookie["anna"], json_body={"series_id": bens})
+        self.assertEqual(st, 404, js)
+        st, _, js, _ = raw_req("PUT", f"/api/library/books/{two['id']}", self.cookie["anna"], json_body={"series_id": None})
+        self.assertEqual((st, js["book"]["series_id"], js["book"]["series_number"]), (200, None, None))
+        self.assertEqual(raw_req("PUT", f"/api/library/books/{two['id']}", self.cookie["anna"],
+                                 json_body={"series_name": "  "})[0], 200, "no name: nothing made")
+        self.assertEqual(len(series.list_series(anna)), 2)
+        # a suggestion dismissed
+        _, _, js, _ = self.upload("anna", "hint.epub", epub_bytes(title="Πρόταση", meta=calibre("Άλλη")))
+        st, _, js, _ = raw_req("PUT", f"/api/library/books/{js['book']['id']}", self.cookie["anna"],
+                               json_body={"dismiss_hint": True})
+        self.assertEqual((st, js["book"]["series_hint"]), (200, None))
+        # an administrator's edit: the series is the book owner's, never theirs
+        st, _, js, _ = raw_req("PUT", f"/api/library/books/{two['id']}", self.cookie["boss"],
+                               json_body={"series_name": "Από τον διαχειριστή", "series_number": 1})
+        self.assertEqual(st, 200, js)
+        self.assertIn("Από τον διαχειριστή", [x["name"] for x in series.list_series(anna)])
+        self.assertEqual(series.list_series(self.ids["boss"]), [])
+        every = self.listing("boss")
+        self.assertIn(anna, every["series"], "an administrator gets each owner's series")
+        st, _, js, _ = raw_req("PUT", f"/api/library/books/{two['id']}", self.cookie["boss"], json_body={"series_id": bens})
+        self.assertEqual(st, 404, "not another user's series for anna's book")
+        # a series deleted: its books in none
+        series.delete(anna, made["id"])
+        row = next(b for b in self.listing("anna")["books"] if b["id"] == new["id"])
+        self.assertEqual((row["series_id"], row["series_name"]), (None, None))
+
+    def test_a_jobs_series_and_the_catalogue(self):
+        from backend import series
+        from backend.job_manager import update_job
+        anna = self.ids["anna"]
+        sid = series.create(anna, "Ο Φάρος")["id"]
+        job_id = self.translated_job("anna")
+        original = self.dir / "The Keeper.docx"
+        original.write_bytes(docx_bytes("Ο φύλακας", "Ελένη Μάρκου"))
+        update_job(job_id, file_path=str(original))
+        other = self.translated_job("anna")
+        series.place(anna, other, sid)
+        series.place(anna, job_id, sid)  # the second book
+        for body in ({"job_id": job_id, "kind": "original"}, {"job_id": job_id, "kind": "translation", "format": "txt"}):
+            st, _, js, _ = raw_req("POST", "/api/library/books/from-job", self.cookie["anna"], json_body=body)
+            self.assertEqual((st, js["book"]["series_id"], js["book"]["series_number"]), (200, sid, 2), body)
+        _, _, js, _ = self.upload("anna", "first.epub", epub_bytes(title="Το πρώτο", meta=calibre("Ο Φάρος", "1")))
+        self.upload("anna", "loose.epub", epub_bytes(title="Χωρίς σειρά"))
+        token_path = raw_req("POST", "/api/connections/opds", self.cookie["anna"])[2]["path"]
+        st, _, _, folder = raw_req("GET", f"{token_path}library/")
+        folder = folder.decode("utf-8")
+        self.assertEqual(st, 200)
+        self.assertIn(f'href="{token_path}library/series/{sid}/"', folder, "a folder for the series")
+        self.assertLess(folder.index(f"library/series/{sid}/"), folder.index("urn:bookapp:library:"), "above the books")
+        self.assertIn("Χωρίς σειρά", folder, "every book still listed")
+        st, h, _, shelf = raw_req("GET", f"{token_path}library/series/{sid}/")
+        shelf = shelf.decode("utf-8")
+        self.assertEqual(st, 200)
+        self.assertIn("kind=acquisition", h["content-type"])
+        titles = re.findall(r"<entry><title>([^<]+)</title>", shelf)
+        self.assertEqual(titles, ["1. Το πρώτο", "2. The Keeper (Ελληνικά)", "2. Ο φύλακας"],
+                         "by number, one number's books by title")
+        self.assertNotIn("Χωρίς σειρά", shelf)
+        self.assertEqual(raw_req("GET", f"{token_path}library/series/{sid}")[0], 200, "without the slash too")
+        self.assertEqual(raw_req("HEAD", f"{token_path}library/series/{sid}/")[0], 200)
+        self.assertEqual(raw_req("GET", f"{token_path}library/series/zzzz/")[0], 404)
+        self.assertEqual(raw_req("GET", f"{token_path}library/series/0123456789ab/")[0], 404, "no such series")
+        ben_path = raw_req("POST", "/api/connections/opds", self.cookie["ben"])[2]["path"]
+        self.assertEqual(raw_req("GET", f"{ben_path}library/series/{sid}/")[0], 404, "never another user's")
+        st, _, _, data = raw_req("GET", f"{token_path}library/{js['book']['id']}/first.epub")
+        self.assertEqual((st, data[:2]), (200, b"PK"), "a book's link as before")
+
+    def test_a_backup_keeps_the_series_by_name(self):
+        from backend import series
+        anna = self.ids["anna"]
+        sid = series.create(anna, "Ο Φάρος")["id"]
+        self.translated_job("anna")
+        _, _, js, _ = self.upload("anna", "kept.epub", epub_bytes(title="Στη σειρά", meta=calibre("Ο Φάρος", "2.5")))
+        book = js["book"]
+        self.assertEqual(book["series_id"], sid)
+        st, _, js, _ = raw_req("POST", "/api/backup", self.cookie["anna"], json_body={"include_audio": False})
+        task = self.wait(js["task_id"])
+        self.assertEqual(task["state"], "done", task)
+        _, _, _, zipped = raw_req("GET", f"/api/backup/{js['task_id']}/download", self.cookie["anna"])
+        with zipfile.ZipFile(io.BytesIO(zipped)) as z:
+            kept = json.loads(z.read("bookapp-backup.json"))["library"][0]
+        self.assertEqual((kept["series_name"], kept["series_number"]), ("Ο Φάρος", 2.5))
+        self.assertNotIn("series_id", kept, "ids are this server's own")
+        raw_req("DELETE", f"/api/library/books/{book['id']}", self.cookie["anna"])
+        series.delete(anna, sid)
+        st, _, js, _ = raw_req("POST", "/api/backup/restore", self.cookie["anna"], body=zipped,
+                               content_type="application/zip")
+        task = self.wait(js["task_id"])
+        self.assertEqual((task["state"], task["result"]["library"]), ("done", 1), task)
+        back = self.listing("anna")["books"][0]
+        self.assertEqual((back["series_name"], back["series_number"]), ("Ο Φάρος", 2.5), "the series made again by name")
+
     def wait(self, task_id):
         for _ in range(300):
             st, _, js, _ = raw_req("GET", f"/api/backup/{task_id}", self.cookie["anna"])
@@ -649,10 +908,157 @@ const last = (part) => calls.filter((c) => c.url.includes(part)).pop();
   ctx.downloadLibraryBook(book(1).id);
   assert.deepStrictEqual(sent.pop(), ['save', `http://127.0.0.1:8000/api/library/books/${book(1).id}/file`, 'book1.epub']);
 
-  // edit, delete, the limit, a translation
-  ctx.window.prompt = (q, d) => (q.startsWith('Τίτλος') ? 'Νέος' : 'Συγγραφέας Χ');
-  await ctx.editLibraryBook(book(1).id);
-  assert.deepStrictEqual(JSON.parse(last(`/library/books/${book(1).id}`).opts.body), { title: 'Νέος', author: 'Συγγραφέας Χ' });
+  // 📚 the series: the tag, the suggestions, the series list (its books by number)
+  const shelves = { u1: [{ id: 'aaaaaaaaaaaa', name: 'Ο Φάρος' }, { id: 'bbbbbbbbbbbb', name: 'Discworld' }] };
+  const inSeries = (n) => ({ series_id: 'aaaaaaaaaaaa', series_name: 'Ο Φάρος', series_number: n });
+  responses['/library/books?scope'] = summary([book(1, inSeries(3)),
+    book(2, { series_hint: { series_id: null, name: 'Disc <world>', number: 7, why: 'metadata' } }),
+    book(3, inSeries(1)), book(4, { series_hint: { series_id: 'aaaaaaaaaaaa', name: 'Ο Φάρος', number: 2, why: 'name' } }),
+    book(5, inSeries(2.5))], { series: shelves });
+  await ctx.refreshLibraryBooks();
+  const sh = getEl('lib-list').innerHTML;
+  const srow = (i) => sh.split('class="lib-book" data-id=')[i];
+  assert.ok(srow(1).includes('<div class="lib-book-series">📚 <span translate="no">Ο Φάρος</span> #3</div>'), srow(1));
+  assert.ok(srow(5).includes('<span translate="no">Ο Φάρος</span> #2,5</div>'), 'a decimal comma');
+  assert.ok(srow(2).includes('💡 <span>Προτεινόμενη σειρά:</span> «<span translate="no">Disc &lt;world&gt;</span>» #7 <span>(νέα σειρά)</span>'), srow(2));
+  assert.ok(srow(2).includes('onclick="acceptLibraryHint(this.dataset.id)"') && srow(2).includes('onclick="dismissLibraryHint(this.dataset.id)"'));
+  assert.ok(srow(4).includes('«<span translate="no">Ο Φάρος</span>» #2 <button') && !srow(4).includes('(νέα σειρά)'), srow(4));
+  assert.ok(!srow(3).includes('lib-book-hint') && !srow(2).includes('lib-book-series'));
+  const sf = getEl('lib-series-filter');
+  assert.strictEqual(sf.hidden, false);
+  assert.strictEqual(sf.innerHTML, '<option value="">Όλα τα βιβλία</option><option value="-">Χωρίς σειρά</option>'
+    + '<option value="aaaaaaaaaaaa" translate="no">📚 Ο Φάρος</option>', 'each series its books are in, once');
+  ctx.librarySeriesFilterChanged('aaaaaaaaaaaa');
+  assert.deepStrictEqual(ids(), [book(3).id, book(5).id, book(1).id], 'a series: its books by number');
+  ctx.libraryFilterChanged('βιβλίο 5');
+  assert.deepStrictEqual(ids(), [book(5).id], 'with the search too');
+  ctx.libraryFilterChanged('');
+  ctx.librarySeriesFilterChanged('-');
+  assert.deepStrictEqual(ids(), [book(2).id, book(4).id], 'the books in no series');
+  ctx.librarySeriesFilterChanged('');
+  assert.strictEqual(ids().length, 5);
+  await ctx.acceptLibraryHint(book(2).id);
+  assert.deepStrictEqual(JSON.parse(last(`/library/books/${book(2).id}`).opts.body), { series_name: 'Disc <world>', series_number: 7 },
+    'a new series: made by its name');
+  await ctx.acceptLibraryHint(book(4).id);
+  assert.deepStrictEqual(JSON.parse(last(`/library/books/${book(4).id}`).opts.body), { series_id: 'aaaaaaaaaaaa', series_number: 2 });
+  await ctx.dismissLibraryHint(book(2).id);
+  assert.deepStrictEqual(JSON.parse(last(`/library/books/${book(2).id}`).opts.body), { dismiss_hint: true });
+  // a series gone from the list: every book again
+  vm.runInContext("libBooksState.seriesFilter = 'cccccccccccc'", ctx);
+  responses['/library/books?scope'] = summary([book(1), book(2)]);
+  await ctx.refreshLibraryBooks();
+  assert.strictEqual(ids().length, 2);
+  assert.strictEqual(getEl('lib-series-filter').hidden, true, 'no series: no list');
+  // an administrator: two users' series of one name, each with its owner
+  responses['/library/books?scope'] = summary([book(1, { ...inSeries(1), mine: false, owner: 'u2', owner_name: 'anna' }),
+    book(2, { series_id: 'dddddddddddd', series_name: 'Ο Φάρος', series_number: 1, mine: false, owner: 'u3', owner_name: 'ben' })],
+  { admin: true, quota_bytes: null, quota_mb: 512 });
+  await ctx.refreshLibraryBooks();
+  assert.ok(getEl('lib-series-filter').innerHTML.includes('📚 Ο Φάρος · anna</option>') && getEl('lib-series-filter').innerHTML.includes('📚 Ο Φάρος · ben</option>'));
+
+  // ✏️ the details: title, author, series (the book owner's, or a new one) and its number
+  responses['/library/books?scope'] = summary([book(1, inSeries(2)), book(2), book(3, inSeries(1.5))], { series: shelves });
+  await ctx.refreshLibraryBooks();
+  ctx.editLibraryBook(book(3).id);
+  assert.strictEqual(getEl('lib-edit-number').value, '1,5', 'with the Greek decimal comma');
+  ctx.editLibraryBook(book(1).id);
+  assert.strictEqual(getEl('lib-edit').hidden, false);
+  assert.deepStrictEqual([getEl('lib-edit-name').textContent, getEl('lib-edit-title').value, getEl('lib-edit-author').value],
+    ['book1.epub', 'Βιβλίο 1', 'Μάρκου']);
+  assert.strictEqual(getEl('lib-edit-series').innerHTML, '<option value="">— Καμία σειρά —</option>'
+    + '<option value="aaaaaaaaaaaa" translate="no">Ο Φάρος</option><option value="bbbbbbbbbbbb" translate="no">Discworld</option>'
+    + '<option value="__new">➕ Νέα σειρά…</option>');
+  assert.deepStrictEqual([getEl('lib-edit-series').value, getEl('lib-edit-number').value, getEl('lib-edit-number').disabled,
+    getEl('lib-edit-series-new').hidden], ['aaaaaaaaaaaa', '2', false, true]);
+  getEl('lib-edit-title').value = ' Νέος '; getEl('lib-edit-author').value = 'Συγγραφέας Χ'; getEl('lib-edit-number').value = '2,5';
+  await ctx.saveLibraryEdit();
+  assert.deepStrictEqual(JSON.parse(last(`/library/books/${book(1).id}`).opts.body),
+    { title: 'Νέος', author: 'Συγγραφέας Χ', series_id: 'aaaaaaaaaaaa', series_number: 2.5 });
+  assert.strictEqual(last(`/library/books/${book(1).id}`).opts.method, 'PUT');
+  assert.strictEqual(getEl('lib-edit').hidden, true, 'saved: the form closes');
+  ctx.editLibraryBook(book(2).id);
+  assert.deepStrictEqual([getEl('lib-edit-series').value, getEl('lib-edit-number').value, getEl('lib-edit-number').disabled],
+    ['', '', true], 'no series: no number');
+  getEl('lib-edit-series').value = '__new'; ctx.libraryEditSeriesChanged();
+  assert.strictEqual(getEl('lib-edit-series-new').hidden, false);
+  let k0 = calls.length;
+  await ctx.saveLibraryEdit();
+  assert.strictEqual(calls.length, k0, 'a new series without a name: nothing sent');
+  assert.strictEqual(toasts[toasts.length - 1], 'Γράψτε το όνομα της νέας σειράς.');
+  getEl('lib-edit-series-new').value = ' Νέα Χ ';
+  await ctx.saveLibraryEdit();
+  assert.deepStrictEqual(JSON.parse(last(`/library/books/${book(2).id}`).opts.body),
+    { title: 'Βιβλίο 2', author: '', series_name: 'Νέα Χ', series_number: null });
+  ctx.editLibraryBook(book(1).id);
+  assert.strictEqual(getEl('lib-edit-number').value, '2', 'its number');
+  k0 = calls.length;
+  for (const bad of ['-3', 'τρία', '10000', '2,5,1']) {
+    getEl('lib-edit-number').value = bad;
+    await ctx.saveLibraryEdit();
+    assert.strictEqual(calls.length, k0, 'a wrong number, nothing sent: ' + bad);
+    assert.strictEqual(toasts[toasts.length - 1], 'Γράψτε τον αριθμό του βιβλίου στη σειρά (από 0 έως 9999, π.χ. 3 ή 2,5).');
+  }
+  getEl('lib-edit-number').value = '2'; getEl('lib-edit-title').value = '  ';
+  await ctx.saveLibraryEdit();
+  assert.strictEqual(calls.length, k0, 'no title: nothing sent');
+  assert.strictEqual(toasts[toasts.length - 1], 'Γράψτε έναν τίτλο.');
+  getEl('lib-edit-title').value = 'Βιβλίο 1'; getEl('lib-edit-series').value = ''; ctx.libraryEditSeriesChanged();
+  await ctx.saveLibraryEdit();
+  assert.deepStrictEqual(JSON.parse(last(`/library/books/${book(1).id}`).opts.body),
+    { title: 'Βιβλίο 1', author: 'Μάρκου', series_id: null, series_number: null }, 'out of the series');
+  ctx.editLibraryBook(book(1).id);
+  ctx.closeLibraryEdit();
+  assert.strictEqual(getEl('lib-edit').hidden, true);
+  k0 = calls.length;
+  await ctx.saveLibraryEdit();
+  assert.strictEqual(calls.length, k0, 'closed: nothing to save');
+
+  // 🌐 / 🎧 carry the book's series to the new job (theirs only; switched off: never)
+  const store = {};
+  ctx.localStorage = { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); }, removeItem: (k) => { delete store[k]; } };
+  ctx.processFile = async (file, p) => { sent.push([file, p]); ctx.__file = file; vm.runInContext(`state.${p}.file = __file; state.${p}.jobId = 'job-new';`, ctx); };
+  let refreshed = 0;
+  ctx.refreshBookSeries = async () => { refreshed++; };
+  responses['/jobs/job-new/series'] = { id: 'aaaaaaaaaaaa' };
+  responses['/library/books?scope'] = summary([book(1, inSeries(2.5)), book(2, inSeries(0)), book(3, { ...inSeries(4), mine: false }), book(4)],
+    { series: shelves });
+  await ctx.refreshLibraryBooks();
+  assert.strictEqual(getEl('lib-carry-series').checked, true, 'on unless switched off');
+  const puts = () => calls.filter((c) => c.url.includes('/jobs/job-new/series'));
+  await ctx.sendLibraryBook(book(1).id, 'tr');
+  assert.deepStrictEqual([puts().length, puts()[0].opts.method, JSON.parse(puts()[0].opts.body)],
+    [1, 'PUT', { series_id: 'aaaaaaaaaaaa', position: 3 }]);
+  assert.ok(toasts.includes('📚 Και στη σειρά «Ο Φάρος».'));
+  assert.strictEqual(refreshed, 1, 'the Translation tab shows it');
+  await ctx.sendLibraryBook(book(2).id, 'ab');
+  assert.deepStrictEqual(JSON.parse(puts()[1].opts.body), { series_id: 'aaaaaaaaaaaa', position: null }, 'no number: at the end');
+  assert.strictEqual(refreshed, 1);
+  await ctx.sendLibraryBook(book(3).id, 'tr');
+  await ctx.sendLibraryBook(book(4).id, 'tr');
+  assert.strictEqual(puts().length, 2, "another user's book, a book in no series: never");
+  ctx.setLibraryCarrySeries(false);
+  assert.strictEqual(store.bookapp_library_carry_series, '0');
+  await ctx.sendLibraryBook(book(1).id, 'tr');
+  assert.strictEqual(puts().length, 2, 'switched off');
+  await ctx.refreshLibraryBooks();
+  assert.strictEqual(getEl('lib-carry-series').checked, false);
+  ctx.setLibraryCarrySeries(true);
+  assert.ok(!('bookapp_library_carry_series' in store));
+  ctx.processFile = async (file, p) => { sent.push([file, p]); };  // the upload refused: no job of this file
+  vm.runInContext("state.tr.file = null;", ctx);
+  await ctx.sendLibraryBook(book(1).id, 'tr');
+  assert.strictEqual(puts().length, 2, 'no new job: nothing placed');
+  ctx.processFile = async (file, p) => { sent.push([file, p]); ctx.__file = file; vm.runInContext(`state.${p}.file = __file; state.${p}.jobId = 'job-new';`, ctx); };
+  responses['/jobs/job-new/series'] = { __status: 409, detail: 'Η σειρά έχει ήδη πάρα πολλά βιβλία.' };
+  await ctx.sendLibraryBook(book(1).id, 'tr');
+  assert.strictEqual(toasts[toasts.length - 1], '❌ Η σειρά έχει ήδη πάρα πολλά βιβλία.', 'the reason said');
+  ctx.processFile = async (file, p) => { sent.push([file, p]); };
+  vm.runInContext("state.tr.file = null; state.tr.jobId = null; state.ab.file = null; state.ab.jobId = null;", ctx);
+  responses['/library/books?scope'] = summary([book(1), book(2, { format: 'mobi', translatable: false, narratable: false })]);
+  await ctx.refreshLibraryBooks();
+
+  // delete, the limit, a translation
   const asked = [];
   ctx.window.confirm = (m) => { asked.push(m); return false; };
   const k = calls.length;
@@ -738,7 +1144,12 @@ const last = (part) => calls.filter((c) => c.url.includes(part)).pop();
     '2 βιβλία μπήκαν στη Βιβλιοθήκη.', 'Το βιβλίο δεν έχει ολοκληρωμένη μετάφραση ακόμη.', '🕑 Από το Ιστορικό:',
     '📄 Το πρωτότυπο', '🌐 Η μετάφραση', 'Μορφή της μετάφρασης', 'Το βιβλίο δεν έχει ακόμη μετάφραση: μπαίνει το πρωτότυπο.',
     'Διαλέξτε τι μπαίνει στη Βιβλιοθήκη: το πρωτότυπο ή η μετάφρασή του.', 'Το πρωτότυπο αρχείο δεν βρέθηκε.',
-    'Περιμένετε να ανέβει το αρχείο.']) english(s);
+    'Περιμένετε να ανέβει το αρχείο.', 'Προτεινόμενη σειρά:', '(νέα σειρά)', '✓ Ναι', '✕ Όχι', 'Όλα τα βιβλία', 'Χωρίς σειρά',
+    'Το βιβλίο μπαίνει σε αυτή τη σειρά', 'Η πρόταση ξεχνιέται', '✏️ Στοιχεία:', 'Τίτλος', 'Συγγραφέας', 'Σειρά', '— Καμία σειρά —',
+    '➕ Νέα σειρά…', 'Όνομα νέας σειράς', 'Αριθμός στη σειρά', 'Γράψτε το όνομα της νέας σειράς.', 'Γράψτε έναν τίτλο.',
+    'Γράψτε τον αριθμό του βιβλίου στη σειρά (από 0 έως 9999, π.χ. 3 ή 2,5).', '📚 Και στη σειρά «Ο Φάρος».', 'Η σειρά δεν αποθηκεύτηκε',
+    'Τίτλος, συγγραφέας και σειρά, όπως τα δείχνουν οι εφαρμογές e-reader', '💾 Αποθήκευση', 'Άκυρο',
+    '📚 Ένα βιβλίο σειράς που στέλνεται για μετάφραση ή audiobook μπαίνει και η νέα εργασία στη σειρά του']) english(s);
   assert.strictEqual(i18n.I18N.text('🌐 Αποστολή για μετάφραση', 'en'), '🌐 Send to translation');
   assert.strictEqual(i18n.I18N.text('🎧 Δημιουργία audiobook', 'en'), '🎧 Generate Audiobook', 'as the Audiobook tab’s own button');
   process.stdout.write('OK');
@@ -759,7 +1170,8 @@ class PageTests(unittest.TestCase):
         for needle in ('id="btn-library" onclick="switchTab(\'library\')"', '<span class="tab-label">Βιβλιοθήκη</span>',
                        'id="tab-library" class="tab-content"', 'id="lib-file-input" multiple hidden',
                        'onclick="addTranslationToLibrary()" id="tr-library-btn"', 'id="lib-pager"',
-                       'id="lib-from-history" hidden', 'id="tr-file-library-btn" onclick="addLoadedFileToLibrary()"', "onclick=\"addHistoryJobToLibrary('original')\""):
+                       'id="lib-from-history" hidden', 'id="tr-file-library-btn" onclick="addLoadedFileToLibrary()"', "onclick=\"addHistoryJobToLibrary('original')\"",
+                       'id="lib-series-filter"', 'id="lib-edit" hidden', 'onclick="saveLibraryEdit()"', 'id="lib-carry-series" checked'):
             self.assertIn(needle, index)
         self.assertLess(index.index('<script src="library.js'), index.index('<script src="library_books.js'))
         app = Path("frontend/app.js").read_text(encoding="utf-8")
@@ -769,6 +1181,12 @@ class PageTests(unittest.TestCase):
         self.assertEqual(rate_limit.group_of("POST", "/api/library/books/from-job"), "upload")
         self.assertTrue(auth.is_admin_path("PUT", "/api/library/quota"))
         self.assertFalse(auth.is_admin_path("GET", "/api/library/books"))
+        self.assertNotIn("window.prompt", Path("frontend/library_books.js").read_text(encoding="utf-8"),
+                         "the details in a form of the page")
+        from backend.api import connections
+        paths = [r.path for r in connections.router.routes]
+        self.assertLess(paths.index("/opds/{token}/library/series/{series_id}"),
+                        paths.index("/opds/{token}/library/{book_id}/{filename}"), "series before a book's link")
 
 
 if __name__ == "__main__":
