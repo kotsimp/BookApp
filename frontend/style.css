@@ -2237,6 +2237,7 @@ body.auth-on:not(.auth-admin) .auth-admin-only { display: none !important; }
 .lib-filters #lib-filter { flex: 1 1 220px; min-width: 0; margin-bottom: 0; }
 .lib-filters .form-select-sm { flex: 0 1 240px; min-width: 0; max-width: 100%; }
 .lib-filters .form-select-sm[hidden] { display: none; }
+.lib-filters .lib-series-btn { flex: 0 0 auto; white-space: nowrap; }  /* 📚 the series window, from the Library */
 .lib-book-series { font-size: 0.82rem; font-weight: 600; color: var(--violet-light); margin-top: 2px; overflow-wrap: anywhere; }
 .lib-book-hint { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 6px; padding: 6px 10px; border-radius: var(--radius-sm); background: rgba(245, 158, 11, 0.1); border: 1px solid rgba(245, 158, 11, 0.4); font-size: 0.82rem; color: var(--text-secondary); overflow-wrap: anywhere; }
 .lib-carry { display: flex; align-items: flex-start; gap: 8px; margin-top: 12px; font-size: 0.84rem; color: var(--text-secondary); }

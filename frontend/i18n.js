@@ -1531,6 +1531,10 @@ const I18N_PAIRS = [
   ['Η θέση του βιβλίου στη σειρά', 'The book\'s place in the series'],
   ['⚙️ Σειρές', '⚙️ Series'],
   ['📚 Σειρές', '📚 Series'],
+  // the series window opened from the 🏛️ Library: its books there, and the button's hint
+  ['🏛️ 1 βιβλίο στη Βιβλιοθήκη', '🏛️ 1 book in the Library'],
+  ['🏛️ {#n} βιβλία στη Βιβλιοθήκη', '🏛️ {#n} books in the Library'],
+  ['Οι σειρές σας: νέα, μετονομασία, η σειρά των βιβλίων, διαγραφή (τα βιβλία μένουν)', 'Your series: new, rename, the order of the books, delete (the books stay)'],
   ['📚 Σειρές βιβλίων', '📚 Book series'],
   ['Τα βιβλία μιας σειράς γράφουν τα ονόματα ίδια', 'The books of a series write the names the same way'],
   ['Τα βιβλία μιας σειράς γράφουν τα ονόματα ίδια.', 'The books of a series write the names the same way.'],

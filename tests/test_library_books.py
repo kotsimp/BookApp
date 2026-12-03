@@ -1093,6 +1093,31 @@ const last = (part) => calls.filter((c) => c.url.includes(part)).pop();
   responses['/library/books?scope'] = summary([book(1), book(2, { format: 'mobi', translatable: false, narratable: false })]);
   await ctx.refreshLibraryBooks();
 
+  // 📚 the series window from the Library (a user: "how do I delete a series? I see no button"): the button beside the
+  // series filter; a series made in the Library shows its books there (it has no jobs: "No books yet" was wrong); a
+  // series deleted or renamed there shows in the Library's cards once the window closes
+  const pageHtml = fs.readFileSync('frontend/index.html', 'utf8');
+  const filters = pageHtml.slice(pageHtml.indexOf('<div class="lib-filters">'),
+    pageHtml.indexOf('</div>', pageHtml.indexOf('<div class="lib-filters">')));
+  assert.ok(filters.includes('<button type="button" class="btn-sm btn-outline lib-series-btn" onclick="openSeriesModal()"')
+    && filters.includes('>📚 Σειρές</button>'), filters);
+  responses['/api/series'] = { series: [{ id: 'aaaaaaaaaaaa', name: 'Ο Φάρος', books: [] }, { id: 'bbbbbbbbbbbb', name: 'Discworld', books: [] }] };
+  responses['/api/jobs'] = [];
+  responses['/library/books?scope=mine'] = summary([book(1, { series_id: 'aaaaaaaaaaaa' }), book(2, { series_id: 'aaaaaaaaaaaa' }), book(3)]);
+  await ctx.openSeriesModal();
+  const win = getEl('series-list').innerHTML;
+  const lighthouse = win.slice(win.indexOf('Ο Φάρος'), win.indexOf('Discworld'));
+  assert.ok(lighthouse.includes('<p class="devices-note">🏛️ 2 βιβλία στη Βιβλιοθήκη</p>') && !lighthouse.includes('Κανένα βιβλίο ακόμη.'), lighthouse);
+  assert.ok(win.slice(win.indexOf('Discworld')).includes('Κανένα βιβλίο ακόμη.'), 'a series with no book anywhere');
+  assert.ok(lighthouse.includes('onclick="deleteSeries(this.dataset.seriesId)">🗑️ Διαγραφή</button>'), 'deleted from there');
+  delete responses['/library/books?scope=mine'];
+  const callsBeforeClose = calls.length;
+  ctx.closeSeriesModal();
+  await new Promise((r) => setImmediate(r));
+  assert.ok(calls.slice(callsBeforeClose).some((c) => c.url.includes('/library/books?scope')), 'the Library list asked again');
+  delete responses['/api/series'];
+  delete responses['/api/jobs'];
+
   // delete, the limit, a translation
   const asked = [];
   ctx.window.confirm = (m) => { asked.push(m); return false; };
@@ -1185,7 +1210,9 @@ const last = (part) => calls.filter((c) => c.url.includes(part)).pop();
     'Γράψτε τον αριθμό του βιβλίου στη σειρά (από 0 έως 9999, π.χ. 3 ή 2,5).', '📚 Και στη σειρά «Ο Φάρος».', 'Η σειρά δεν αποθηκεύτηκε',
     'Τίτλος, συγγραφέας και σειρά, όπως τα δείχνουν οι εφαρμογές e-reader', '💾 Αποθήκευση', 'Άκυρο',
     '📚 Ένα βιβλίο σειράς που στέλνεται για μετάφραση ή audiobook μπαίνει και η νέα εργασία στη σειρά του',
-    '20 ανά σελίδα', 'Βιβλία ανά σελίδα', '🔎 Τίτλος ή συγγραφέας', '🌐 Μετάφραση']) english(s);
+    '20 ανά σελίδα', 'Βιβλία ανά σελίδα', '🔎 Τίτλος ή συγγραφέας', '🌐 Μετάφραση', '🏛️ 2 βιβλία στη Βιβλιοθήκη',
+    '🏛️ 1 βιβλίο στη Βιβλιοθήκη', 'Οι σειρές σας: νέα, μετονομασία, η σειρά των βιβλίων, διαγραφή (τα βιβλία μένουν)']) english(s);
+  assert.strictEqual(i18n.I18N.text('🏛️ 2 βιβλία στη Βιβλιοθήκη', 'en'), '🏛️ 2 books in the Library');
   assert.strictEqual(i18n.I18N.text('50 ανά σελίδα', 'en'), '50 per page');
   assert.strictEqual(i18n.I18N.text('🌐 Αποστολή για μετάφραση', 'en'), '🌐 Send to translation');
   assert.strictEqual(i18n.I18N.text('🎧 Δημιουργία audiobook', 'en'), '🎧 Generate Audiobook', 'as the Audiobook tab’s own button');
@@ -1199,7 +1226,9 @@ class PageTests(unittest.TestCase):
         node = shutil.which("node")
         if not node:
             self.skipTest("Node.js not available in PATH")
-        res = subprocess.run([node, "-e", PAGE_HARNESS], capture_output=True, text=True, encoding="utf-8", timeout=60)
+        # on standard input: the script outgrew the command line Windows allows (WinError 206)
+        res = subprocess.run([node, "-"], input=PAGE_HARNESS, capture_output=True, text=True, encoding="utf-8",
+                             timeout=60)
         self.assertEqual(res.stdout.strip(), "OK", res.stdout + res.stderr)
 
     def test_the_page_has_the_library(self):

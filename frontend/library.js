@@ -135,6 +135,10 @@ function closeSeriesModal() {
   refreshBookSeries();
   if (typeof refreshHistory === 'function') refreshHistory();
   if (typeof refreshInsightsSeriesChoice === 'function') refreshInsightsSeriesChoice();  // 📚 Book Insights' list
+  // 🏛️ the Library's cards and series filter (a series deleted or renamed here)
+  if (typeof refreshLibraryBooks === 'function' && typeof libBooksState !== 'undefined' && libBooksState.data) {
+    refreshLibraryBooks();
+  }
 }
 
 async function renderSeriesModal() {
@@ -142,6 +146,7 @@ async function renderSeriesModal() {
   if (!box) return;
   let list;
   let jobs = [];
+  const inLibrary = new Map();  // series id -> its books in the 🏛️ Library (a series made there has no jobs)
   try {
     list = await loadSeriesList();
     const res = await fetch(`${API}/jobs`);
@@ -150,6 +155,13 @@ async function renderSeriesModal() {
     box.textContent = `❌ ${e.message}`;
     return;
   }
+  try {
+    const lib = await fetch(`${API}/library/books?scope=mine`);
+    const data = lib.ok ? await lib.json() : {};
+    (Array.isArray(data.books) ? data.books : []).forEach((b) => {
+      if (b && b.series_id) inLibrary.set(b.series_id, (inLibrary.get(b.series_id) || 0) + 1);
+    });
+  } catch (_) {}  // the count is a help, never a reason to fail the list
   if (!list.length) {
     box.innerHTML = '<p class="devices-note">Δεν υπάρχουν σειρές ακόμη. Φτιάξτε μία εδώ ή από το βιβλίο, στην καρτέλα Μετάφραση.</p>';
     return;
@@ -177,7 +189,8 @@ async function renderSeriesModal() {
           <button type="button" class="btn-sm btn-outline" data-series-id="${sid}" onclick="deleteSeries(this.dataset.seriesId)">🗑️ Διαγραφή</button>
         </span>
       </div>
-      ${books ? `<ol class="series-books">${books}</ol>` : '<p class="devices-note">Κανένα βιβλίο ακόμη.</p>'}
+      ${books ? `<ol class="series-books">${books}</ol>` : (inLibrary.get(s.id) ? '' : '<p class="devices-note">Κανένα βιβλίο ακόμη.</p>')}
+      ${inLibrary.get(s.id) ? `<p class="devices-note">🏛️ ${inLibrary.get(s.id) === 1 ? '1 βιβλίο' : `${inLibrary.get(s.id)} βιβλία`} στη Βιβλιοθήκη</p>` : ''}
       ${add}
     </section>`;
   }).join('');
