@@ -8,7 +8,11 @@ HTML/CSS stay untouched.
 
 Protocol: each segment is sent as `⟦n⟧ text` on its own block; the model must return every marker once, in order.
 Robustness: missing/empty/duplicated segments fall back to the free engine individually; a batch with too many
-problems is retried once in halves; quota errors either fall back (quota_behavior='fallback') or propagate.
+problems, or whose answer was cut short, blocked or unusable, is retried in halves. Gemini not answering now (every
+key at its per-minute limit, overloaded, offline) is waited out (wait_out_gemini_outage): with quota_behavior 'wait'
+never handed to the free engine, with 'fallback' after a short wait. The daily limit either falls back ('fallback')
+or propagates ('wait': the job stops and waits for the renewal). Whatever the free engine translates is counted in
+`report` (record_free_engine): the finished job says so.
 Batches go through _call_gemini_api (pool rotation, rate limiting, SQLite cache), so a resumed job re-uses
 already translated batches without new API calls.
 """
@@ -78,11 +82,17 @@ async def translate_segments_with_gemini(
     progress: Optional[Callable[[int, int], None]] = None,
     fallback_translate: Optional[Callable[[str], "asyncio.Future"]] = None,
     max_batch_chars: int = MAX_BATCH_CHARS,
+    report: Optional[dict] = None,
+    on_wait: Optional[Callable[[int], None]] = None,
+    outage_waits: Optional[tuple] = None,
 ) -> List[str]:
-    """Translates segments in order; the result list is aligned 1:1 with the input."""
+    """Translates segments in order; the result list is aligned 1:1 with the input. `report` (a dict) receives the
+    characters translated and those the free engine translated and why; on_wait(seconds) is told before each pause
+    while Gemini is not answering; outage_waits replaces those pauses (() = none)."""
     import aiohttp
     from backend.ai_polisher import (
         _call_gemini_api, _extract_entity_dossier, _script_counts, english_glossary_rules, DailyQuotaExhaustedError,
+        GeminiUnavailableError, free_engine_reason, gemini_outage, record_free_engine, wait_out_gemini_outage,
     )
     from backend.translation_prompts import build_direct_translation_prompt, dossier_header, is_greek
     from backend.glossary import load_glossary
@@ -137,6 +147,7 @@ async def translate_segments_with_gemini(
         sem = asyncio.Semaphore(3)
         done = 0
         quota_hit = False
+        why: Dict[int, str] = {}  # a segment whose batch Gemini did not translate: why ('quota', 'unavailable', ...)
         copied: set = set()  # segments the AI left in the original language (any direction)
         # batch over the non-empty segments only; _batches returns positions in `todo`
         batches = [[todo[k] for k in b] for b in _batches([segments[i] for i in todo], max_batch_chars)]
@@ -144,21 +155,32 @@ async def translate_segments_with_gemini(
         async def _translate_batch(ids: List[int], depth: int = 0):
             nonlocal quota_hit
             if quota_hit:
+                why.update((i, "quota") for i in ids)
                 return
             numbered = "\n\n".join(f"⟦{k + 1}⟧ {segments[i]}" for k, i in enumerate(ids))
             content = f"<TEXT_TO_TRANSLATE>\n{numbered}\n</TEXT_TO_TRANSLATE>"
             try:
-                out = await _call_gemini_api(content, api_key, system, session=session, temperature=0.25,
-                                             cache_gate=lambda o: bool(_MARKER_RE.search(o or "")))
+                out = await wait_out_gemini_outage(
+                    lambda: _call_gemini_api(content, api_key, system, session=session, temperature=0.25,
+                                             cache_gate=lambda o: bool(_MARKER_RE.search(o or ""))),
+                    quota_behavior, on_wait, outage_waits)
             except DailyQuotaExhaustedError:
                 if quota_behavior == "fallback":
                     quota_hit = True
+                    why.update((i, "quota") for i in ids)
                     return
                 raise
-            except PermissionError:
-                raise
+            except (PermissionError, GeminiUnavailableError):
+                raise  # a rejected key / 'wait' and Gemini silent for hours: the job stops (resumable)
             except Exception as e:
+                if not gemini_outage(e) and len(ids) > 1 and depth < 2:
+                    # an answer cut short, blocked or unusable: smaller batches usually pass
+                    mid = len(ids) // 2
+                    await _translate_batch(ids[:mid], depth + 1)
+                    await _translate_batch(ids[mid:], depth + 1)
+                    return
                 logger.warning(f"AI segment batch failed ({e}); falling back for {len(ids)} segments.")
+                why.update((i, free_engine_reason(e)) for i in ids)
                 return
             got = parse_segments(out, list(range(1, len(ids) + 1)))
             if new_pair:  # a segment in another alphabet than the target's was not translated
@@ -210,6 +232,10 @@ async def translate_segments_with_gemini(
                 results[again[n]] = new
 
     fallbacks = [i for i in todo if not (results[i] or "").strip()]
+    if report is not None:
+        report["chars"] = int(report.get("chars", 0)) + sum(len(segments[i]) for i in todo)
+        for i in fallbacks:  # the finished job says how much the free engine translated, and why
+            record_free_engine(report, len(segments[i]), why.get(i, "answers"))
     if fallbacks:
         logger.info(f"AI segment translation: {len(fallbacks)}/{len(todo)} segments translated by the free engine.")
     for i in fallbacks:

@@ -1679,7 +1679,7 @@ function onQuotaBehaviorChange(prefix) {
       } else {
         descEl.innerHTML = (prefix === 'ab')
           ? '⏳ <em>Αναμονή:</em> Εάν εξαντληθεί το όριο Gemini, η διαδικασία σταματά και περιμένει την επαναφορά για μέγιστη ποιότητα.'
-          : '⏳ <em>Αναμονή:</em> Εάν εξαντληθεί το ημερήσιο όριο, η εργασία σταματά με ασφάλεια στο checkpoint και περιμένει τον ζωντανό χρονοδιακόπτη ή νέο API Key (διατηρεί 100% την ποιότητα Gemini).';
+          : '⏳ <em>Αναμονή:</em> Αν εξαντληθεί το ημερήσιο όριο, η εργασία σταματά με ασφάλεια στο checkpoint και περιμένει τον ζωντανό χρονοδιακόπτη ή νέο API Key· αν το Gemini απλώς δεν απαντά (όριο ανά λεπτό, υπερφόρτωση), ξαναρωτά μετά από λίγο. Η δωρεάν μηχανή μεταφράζει μόνο σπάνια κομμάτια που το Gemini δεν μπορεί να μεταφράσει, και το τέλος της εργασίας το αναφέρει.';
       }
     } else {
       if (!hasKey) {
@@ -1689,7 +1689,7 @@ function onQuotaBehaviorChange(prefix) {
       } else {
         descEl.innerHTML = (prefix === 'ab')
           ? '🔄 <em>Auto-Fallback:</em> Εάν εξαντληθεί το όριο Gemini στο Script Polish, η εκφώνηση συνεχίζει άμεσα χωρίς διακοπή χρησιμοποιώντας το αρχικό κείμενο (δωρεάν Edge-TTS).'
-          : '🔄 <em>Auto-Fallback:</em> Εάν εξαντληθεί το όριο Gemini, η εργασία συνεχίζει άμεσα χωρίς διακοπή χρησιμοποιώντας τη δωρεάν μηχανή μετάφρασης (χωρίς όρια χρήσης).';
+          : '🔄 <em>Auto-Fallback:</em> Αν εξαντληθεί το όριο Gemini ή το Gemini δεν απαντά, η εργασία συνεχίζει με τη δωρεάν μηχανή μετάφρασης (που έχει δικά της όρια)· το τέλος της εργασίας λέει πόσο από το κείμενο μετέφρασε εκείνη.';
       }
     }
   }
@@ -3150,6 +3150,7 @@ function renderHistory(jobs) {
           ${statusIcon[j.status] || ''} ${escHtml(j.status)}
           ${j.progress > 0 && j.status !== 'done' ? `· ${Number(j.progress) || 0}%` : ''}${ownerTag(j)}${shelfTag(j)}
         </div>
+        ${j.note ? `<div class="history-note" title="${escHtml(j.note)}">${escHtml(j.note)}</div>` : ''}
       </div>
       ${j.has_output ? `<span style="color:var(--emerald);font-size:0.8rem;font-weight:600">⬇️ Ready</span>` : ''}
       <button class="history-delete-btn" data-job-id="${escHtml(j.job_id)}" onclick="deleteHistoryJob(event, this.dataset.jobId)" title="Delete this job">✕</button>

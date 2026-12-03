@@ -221,6 +221,116 @@ class DailyQuotaExhaustedError(RuntimeError):
     """Raised when Gemini returns 429 quota exhaustion or requests per day limit exceeded."""
 
 
+class GeminiUnavailableError(RuntimeError):
+    """'Wait' was chosen and Gemini kept not answering (per-minute limits, overload, connection) for hours: the job
+    stops and can be resumed. None of its text was handed to the free engine."""
+
+
+# "Wait for the renewal" means the translation is Gemini's: a batch Gemini cannot answer now (every key at its
+# per-minute limit, an overloaded model, a dropped connection) is asked again after these pauses (seconds, ~6 hours in
+# all) and never handed to the free engine. "Continue with the free engine" asks again briefly first. Tests shorten them.
+GEMINI_OUTAGE_WAITS: tuple = (30, 60, 120, 240, 480) + (600,) * 33
+GEMINI_OUTAGE_WAITS_FALLBACK: tuple = (15, 45)
+
+_OUTAGE_STATUS_RE = re.compile(r"(?<![\w.])(?:429|500|502|503|504)(?![\w.])")
+_OUTAGE_WORDS = ("timed out", "timeout", "overloaded", "unavailable", "temporarily", "connection", "cannot connect",
+                 "disconnected", "connect call failed", "all gemini candidate models failed")
+
+
+def gemini_outage(error: BaseException) -> bool:
+    """Whether a Gemini call failed because Gemini could not answer now (it may later): a per-minute limit, a server
+    error, a timeout, a lost connection. Not: the daily limit, a rejected key, or an answer that was cut, blocked or
+    unusable (asking the same again does not help those)."""
+    if isinstance(error, (DailyQuotaExhaustedError, PermissionError, _TruncatedOutputError, _ContentBlockedError,
+                          _BadAnswerError)):
+        return False
+    if isinstance(error, (asyncio.TimeoutError, aiohttp.ClientError, ConnectionError)):
+        return True
+    text = str(error).lower()
+    return bool(_OUTAGE_STATUS_RE.search(text)) or any(w in text for w in _OUTAGE_WORDS)
+
+
+async def wait_out_gemini_outage(call, quota_behavior: str = "wait", on_wait: Optional[Callable[[int], None]] = None,
+                                 waits: Optional[tuple] = None):
+    """`await call()` (one Gemini request) until it answers. An outage (gemini_outage) is waited out: with 'wait' over
+    GEMINI_OUTAGE_WAITS, then GeminiUnavailableError; with 'fallback' over GEMINI_OUTAGE_WAITS_FALLBACK, then the error
+    itself (the caller hands the text to the free engine). Any other error is raised at once. on_wait(seconds) is told
+    before each pause; `waits` replaces the pauses (() = none: the error at once)."""
+    if waits is None:
+        waits = GEMINI_OUTAGE_WAITS_FALLBACK if quota_behavior == "fallback" else GEMINI_OUTAGE_WAITS
+    waits = tuple(waits)
+    last: Optional[BaseException] = None
+    for pause in (0,) + waits:
+        if pause:
+            logger.warning(f"Gemini is not answering ({str(last)[:160]}): asking again in {pause} s.")
+            if on_wait:
+                on_wait(int(pause))
+            await asyncio.sleep(pause)
+        try:
+            return await call()
+        except Exception as e:
+            if not gemini_outage(e):
+                raise
+            last = e
+    if quota_behavior == "fallback" or not waits:
+        raise last or RuntimeError("Gemini did not answer.")
+    hours = max(1, round(sum(waits) / 3600))
+    raise GeminiUnavailableError(
+        f"Gemini did not answer for {hours} hours (per-minute limit, overload or connection). None of the text was "
+        f"given to the free engine: press Resume to continue from where it stopped.")
+
+
+def outage_step(seconds: int, quota_behavior: str = "wait") -> str:
+    """The job's step while a batch waits for Gemini to answer again."""
+    if quota_behavior == "fallback":
+        return (f"⏳ Gemini is not answering right now: asking again in {int(seconds)} s, then the free engine "
+                f"translates this part.")
+    return (f"⏳ Gemini is not answering right now (per-minute limit, overload or connection): asking again in "
+            f"{int(seconds)} s. Nothing is given to the free engine.")
+
+
+# Why the free engine translated text of an AI translation (the finished job says so, never silently)
+FREE_ENGINE_WHY = {
+    "quota": "The Gemini keys reached their daily limit, and continuing with the free engine was chosen.",
+    "unavailable": "Gemini was not answering (per-minute limit, overload or connection).",
+    "answers": "Gemini's answers for some passages were unusable (cut short, blocked or incomplete).",
+}
+
+
+def free_engine_reason(error: Optional[BaseException]) -> str:
+    """'quota', 'unavailable' or 'answers': why a Gemini request's text went to the free engine."""
+    if isinstance(error, DailyQuotaExhaustedError):
+        return "quota"
+    if error is not None and gemini_outage(error):
+        return "unavailable"
+    return "answers"
+
+
+def record_free_engine(report: Optional[dict], chars: int, reason: str, parts: int = 1) -> None:
+    """Counts text of an AI translation that the free engine translated (report: the job's, or None)."""
+    if report is None or chars <= 0:
+        return
+    report["free_chars"] = int(report.get("free_chars", 0)) + int(chars)
+    report["free_parts"] = int(report.get("free_parts", 0)) + int(parts)
+    reasons = report.setdefault("reasons", {})
+    reasons[reason] = int(reasons.get(reason, 0)) + int(chars)
+
+
+def free_engine_notes(report: Optional[dict]) -> list[str]:
+    """The finished job's notes about text the free engine translated in place of Gemini (none: [])."""
+    report = report or {}
+    free = int(report.get("free_chars", 0) or 0)
+    if free <= 0:
+        return []
+    pct = 100.0 * free / max(int(report.get("chars", 0) or 0), free)
+    share = f"{max(pct, 0.1):.1f}" if pct < 10 else f"{pct:.0f}"
+    notes = [f"The free engine (Google), not Gemini, translated {share}% of the text "
+             f"({int(report.get('free_parts', 0) or 0)} passages)."]
+    reasons = report.get("reasons") or {}
+    notes += [FREE_ENGINE_WHY[r] for r in ("quota", "unavailable", "answers") if reasons.get(r)]
+    return notes
+
+
 _GEMINI_DAILY_QUOTA_EXHAUSTED_UNTIL: float = 0.0
 
 # User accounts mode: every user has own keys, so every user has an own circuit breaker (user id -> until). It
@@ -2827,6 +2937,7 @@ async def translate_and_polish_direct_with_gemini(
     style: str = "literature",
     quota_behavior: str = "wait",
     page_range: Optional[tuple[int, int]] = None,
+    report: Optional[dict] = None,
 ) -> str:
     """
     Single-Pass Direct AI Translation + Literary Polish via Gemini Flash.
@@ -2838,6 +2949,10 @@ async def translate_and_polish_direct_with_gemini(
     ``page_range`` (first, last): a sample. Only the batches holding those pages are translated (whole batches, so it
     may end a page or two later; the job's sample_range gives the pages done). Names, glossary and batches are those of
     the whole book and the checkpoint is kept, so translating the whole book afterwards reuses the sample's batches.
+
+    ``report``: the characters translated, and those the free engine translated in Gemini's place and why
+    (record_free_engine; kept in the checkpoint, so a resumed translation still counts them). With quota_behavior
+    'wait' a batch Gemini cannot answer now is asked again (wait_out_gemini_outage), never given to the free engine.
     """
     set_language_pair(source_lang, target_lang)  # the checks of its languages (see _LANG_PAIR)
     from backend import languages as _languages
@@ -2878,7 +2993,8 @@ async def translate_and_polish_direct_with_gemini(
         f"{PROMPT_VERSION}::{style}::{source_lang}::{target_lang}::{len(full_original)}::{full_original[:2000]}".encode("utf-8")
     ).hexdigest()[:16]
     direct_full = hashlib.sha256(full_original.encode("utf-8")).hexdigest()[:16]
-    checkpoint_data: dict[str, Any] = {"sig": direct_sig, "full": direct_full, "batches": {}, "entity_dossier": ""}
+    checkpoint_data: dict[str, Any] = {"sig": direct_sig, "full": direct_full, "batches": {}, "entity_dossier": "",
+                                       "free": {}}
     if checkpoint_file.is_file():
         try:
             loaded = json.loads(checkpoint_file.read_text(encoding="utf-8"))
@@ -2889,6 +3005,8 @@ async def translate_and_polish_direct_with_gemini(
                 checkpoint_data["batches"] = loaded["batches"]
             if isinstance(loaded.get("entity_dossier"), str):
                 checkpoint_data["entity_dossier"] = loaded["entity_dossier"]
+            if isinstance(loaded.get("free"), dict):
+                checkpoint_data["free"] = loaded["free"]
         except Exception:
             pass
 
@@ -2933,11 +3051,19 @@ async def translate_and_polish_direct_with_gemini(
     completed = 0
     pages_done = 0
     cached_b = checkpoint_data.get("batches", {})
+    if report is not None:
+        report["chars"] = int(report.get("chars", 0)) + sum(len(t) for i in run for _, t in batches[i])
     for i in run:
         if str(i) in cached_b and cached_b[str(i)].strip():
             results[i] = cached_b[str(i)]
             completed += 1
             pages_done += len(batches[i])
+            earlier = (checkpoint_data.get("free") or {}).get(str(i))
+            if isinstance(earlier, dict):  # a resumed translation: what the free engine did before still counts
+                for why, chars in (earlier.get("reasons") or {}).items():
+                    record_free_engine(report, int(chars or 0), why, parts=0)
+                if report is not None:
+                    report["free_parts"] = int(report.get("free_parts", 0)) + int(earlier.get("free_parts", 0) or 0)
 
     init_pct = 8 + int((completed / total_batches) * 85) if completed > 0 else 5
     init_step = (
@@ -3010,6 +3136,7 @@ async def translate_and_polish_direct_with_gemini(
             b_items: list[tuple[Optional[int], str]],
             prev_tail: str = "",
             depth: int = 0,
+            free: Optional[dict] = None,
         ) -> str:
             batch_src = "\n\n".join(
                 f"=== PAGE {pn} ===\n{txt}" if pn is not None else txt for pn, txt in b_items
@@ -3035,11 +3162,15 @@ async def translate_and_polish_direct_with_gemini(
                     right_err: Optional[Exception] = None
                     left_res, right_res = "", ""
                     try:
-                        left_res = await _translate_items_reliably(b_items[:mid], prev_tail, depth + 1)
-                    except (PermissionError, DailyQuotaExhaustedError):
+                        left_res = await _translate_items_reliably(b_items[:mid], prev_tail, depth + 1, free)
+                    except (PermissionError, DailyQuotaExhaustedError, GeminiUnavailableError):
                         raise
                     except Exception as ex_l:
+                        if quota_behavior != "fallback" and gemini_outage(ex_l):
+                            raise  # 'wait': the batch waits for Gemini, no page of it goes to the free engine
                         left_err = ex_l
+                        record_free_engine(free, sum(len(t) for _, t in b_items[:mid]), free_engine_reason(ex_l),
+                                           parts=mid)
                         from backend.translator import _translate_with_retry
                         fb_l = []
                         for pn_l, txt_l in b_items[:mid]:
@@ -3048,11 +3179,15 @@ async def translate_and_polish_direct_with_gemini(
                         left_res = "\n\n".join(fb_l)
                     right_tail = _extract_clean_tail_context(b_items[mid - 1][1]) if b_items[mid - 1][1] else ""
                     try:
-                        right_res = await _translate_items_reliably(b_items[mid:], right_tail, depth + 1)
-                    except (PermissionError, DailyQuotaExhaustedError):
+                        right_res = await _translate_items_reliably(b_items[mid:], right_tail, depth + 1, free)
+                    except (PermissionError, DailyQuotaExhaustedError, GeminiUnavailableError):
                         raise
                     except Exception as ex_r:
+                        if quota_behavior != "fallback" and gemini_outage(ex_r):
+                            raise
                         right_err = ex_r
+                        record_free_engine(free, sum(len(t) for _, t in b_items[mid:]), free_engine_reason(ex_r),
+                                           parts=len(b_items) - mid)
                         from backend.translator import _translate_with_retry
                         fb_r = []
                         for pn_r, txt_r in b_items[mid:]:
@@ -3080,20 +3215,27 @@ async def translate_and_polish_direct_with_gemini(
                         right_err = None
                         left_res, right_res = "", ""
                         try:
-                            left_res = await _translate_items_reliably([(only_pn, l_txt)], prev_tail, depth + 1)
-                        except (PermissionError, DailyQuotaExhaustedError):
+                            left_res = await _translate_items_reliably([(only_pn, l_txt)], prev_tail, depth + 1, free)
+                        except (PermissionError, DailyQuotaExhaustedError, GeminiUnavailableError):
                             raise
                         except Exception as ex_l:
+                            if quota_behavior != "fallback" and gemini_outage(ex_l):
+                                raise
                             left_err = ex_l
+                            record_free_engine(free, len(l_txt), free_engine_reason(ex_l))
                             from backend.translator import _translate_with_retry
                             tr_l = await _translate_with_retry(l_txt, source_lang, target_lang)
                             left_res = f"=== PAGE {only_pn} ===\n{tr_l}" if only_pn is not None else tr_l
                         try:
-                            right_res = await _translate_items_reliably([(None, r_txt)], _extract_clean_tail_context(l_txt), depth + 1)
-                        except (PermissionError, DailyQuotaExhaustedError):
+                            right_res = await _translate_items_reliably([(None, r_txt)], _extract_clean_tail_context(l_txt),
+                                                                        depth + 1, free)
+                        except (PermissionError, DailyQuotaExhaustedError, GeminiUnavailableError):
                             raise
                         except Exception as ex_r:
+                            if quota_behavior != "fallback" and gemini_outage(ex_r):
+                                raise
                             right_err = ex_r
+                            record_free_engine(free, len(r_txt), free_engine_reason(ex_r))
                             from backend.translator import _translate_with_retry
                             right_res = await _translate_with_retry(r_txt, source_lang, target_lang)
                         if not left_res.strip() and not right_res.strip():
@@ -3222,38 +3364,42 @@ async def translate_and_polish_direct_with_gemini(
                     raise asyncio.CancelledError("Translation cancelled by user.")
                 last_ex: Optional[Exception] = None
                 translated_b = ""
-                # Retry once after a short cooldown if transient 429/503 hit all models
-                for retry_round in range(2):
-                    try:
-                        translated_b = await _translate_items_reliably(b_items, prev_tail=prev_tail)
-                        last_ex = None
-                        break
-                    except TranslationUnavailableError:
-                        raise  # the free engine was the fallback already: asking it again only delays the error
-                    except (PermissionError, DailyQuotaExhaustedError) as p_or_q:
-                        if isinstance(p_or_q, DailyQuotaExhaustedError) and quota_behavior == "fallback":
-                            logger.warning(
-                                f"[{job_id}] Gemini Daily Quota exhausted on batch {b_idx + 1}/{total_batches}. "
-                                f"quota_behavior='fallback' -> Seamlessly switching this batch and subsequent batches to free translation engine..."
-                            )
-                            last_ex = p_or_q
-                            break
+                batch_free: dict = {}  # text of this batch the free engine translated (the answering attempt's)
+
+                async def _attempt() -> str:
+                    batch_free.clear()  # asked again: only the answering attempt counts
+                    return await _translate_items_reliably(b_items, prev_tail=prev_tail, free=batch_free)
+
+                def _waiting(seconds: int) -> None:
+                    update_job(job_id, current_step=outage_step(seconds, quota_behavior))
+
+                try:
+                    # Gemini not answering now (every key at its per-minute limit, overloaded, offline): asked again
+                    # after a pause; 'wait' never hands the batch to the free engine (hours, then a resumable stop)
+                    translated_b = await wait_out_gemini_outage(_attempt, quota_behavior, _waiting)
+                except (TranslationUnavailableError, GeminiUnavailableError):
+                    raise  # the free engine was the fallback already / 'wait': the job stops, resumable
+                except (PermissionError, DailyQuotaExhaustedError) as p_or_q:
+                    if isinstance(p_or_q, DailyQuotaExhaustedError) and quota_behavior == "fallback":
+                        logger.warning(
+                            f"[{job_id}] Gemini Daily Quota exhausted on batch {b_idx + 1}/{total_batches}. "
+                            f"quota_behavior='fallback' -> Seamlessly switching this batch and subsequent batches to free translation engine..."
+                        )
+                        last_ex = p_or_q
+                    else:
                         raise
-                    except Exception as ex:
-                        last_ex = ex
-                        if retry_round == 0 and any(k in str(ex) for k in ("429", "503", "500", "502", "504", "timed out")):
-                            logger.info(f"[{job_id}] Direct AI batch {b_idx+1}/{total_batches} transient error, cooling down 4s before retry...")
-                            await asyncio.sleep(4.0)
-                            continue
-                        break
+                except Exception as ex:
+                    last_ex = ex
 
                 if last_ex is None and translated_b:
                     results[b_idx] = translated_b
                     checkpoint_data["batches"][str(b_idx)] = translated_b
-                    _save_cp()
                 else:
                     logger.warning(f"[{job_id}] Direct AI batch {b_idx+1}/{total_batches} failed: {last_ex}")
-                    # Fallback to standard translator for just this batch
+                    # Fallback to standard translator for just this batch (the finished job says so)
+                    batch_free.clear()
+                    record_free_engine(batch_free, sum(len(t) for _, t in b_items), free_engine_reason(last_ex),
+                                       parts=len(b_items))
                     from backend.translator import _translate_with_retry
                     fallback_parts = []
                     for pn, txt in b_items:
@@ -3261,16 +3407,25 @@ async def translate_and_polish_direct_with_gemini(
                         fallback_parts.append(f"=== PAGE {pn} ===\n{tr_p}")
                     results[b_idx] = "\n\n".join(fallback_parts)
                     checkpoint_data["batches"][str(b_idx)] = results[b_idx]
-                    _save_cp()
+                if batch_free.get("free_chars"):
+                    checkpoint_data.setdefault("free", {})[str(b_idx)] = dict(batch_free)
+                    for why, chars in (batch_free.get("reasons") or {}).items():
+                        record_free_engine(report, int(chars), why, parts=0)
+                    if report is not None:
+                        report["free_parts"] = int(report.get("free_parts", 0)) + int(batch_free.get("free_parts", 0))
+                _save_cp()
 
             completed += 1
             pages_done += len(b_items)
             pct = 8 + int((completed / total_batches) * 85)
-            step_msg = (
-                f"Single-Pass AI Translation & Polish: batch {completed}/{total_batches} ({pages_done}/{total_pages} pages)..."
-                if last_ex is None
-                else f"⚠️ Όριο Gemini: Αυτόματη συνέχιση με δωρεάν μηχανή (batch {completed}/{total_batches})..."
-            )
+            if last_ex is None:
+                step_msg = (f"Single-Pass AI Translation & Polish: batch {completed}/{total_batches} "
+                            f"({pages_done}/{total_pages} pages)...")
+            elif isinstance(last_ex, DailyQuotaExhaustedError):
+                step_msg = f"⚠️ Όριο Gemini: Αυτόματη συνέχιση με δωρεάν μηχανή (batch {completed}/{total_batches})..."
+            else:  # not the daily limit: what happened, not 'limit'
+                step_msg = (f"⚠️ Gemini did not translate batch {completed} of {total_batches}: the free engine "
+                            f"translated it.")
             update_job(
                 job_id,
                 done_chunks=completed,

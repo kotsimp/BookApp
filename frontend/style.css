@@ -846,6 +846,9 @@ select option:disabled {
 .history-info { flex: 1; min-width: 0; }
 .history-name { font-weight: 600; font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .history-meta { font-size: 0.8rem; color: var(--text-muted); margin-top: 2px; }
+/* a finished job's warning (e.g. text the free engine translated in Gemini's place): three lines, the rest when opened */
+.history-note { font-size: 0.76rem; color: var(--amber); margin-top: 3px; line-height: 1.35; overflow-wrap: anywhere;
+  display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 
 /* ---- Tab Content ---- */
 .tab-content { display: none; }

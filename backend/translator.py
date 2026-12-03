@@ -217,6 +217,7 @@ async def failover_in_batches(
         out = await translate_segments_with_gemini(
             todo, source_lang, target_lang, key, style="natural", quota_behavior="fallback", progress=progress,
             fallback_translate=leave_out, max_batch_chars=_FAILOVER_BATCH_CHARS,
+            outage_waits=(),  # a stand-in for Google: a batch Gemini cannot answer now stays with the free engines
         )
     except (DailyQuotaExhaustedError, PermissionError) as e:
         logger.warning(f"Batched Gemini failover is unavailable: {e}")

@@ -88,7 +88,7 @@ async def _quota_auto_resume_monitor():
 
 def _is_quota_failure(error: Exception, uses_ai: bool) -> bool:
     """Whether a failed job stopped for Gemini quota, rather than failing for its own reason while quota is low."""
-    from backend.ai_polisher import DailyQuotaExhaustedError, is_gemini_quota_exhausted
+    from backend.ai_polisher import DailyQuotaExhaustedError, GeminiUnavailableError, is_gemini_quota_exhausted
     from backend.translator import TranslationUnavailableError
     from backend.tts_engine import NarrationError
     from backend.ai_engines import PaidEngineError
@@ -96,8 +96,8 @@ def _is_quota_failure(error: Exception, uses_ai: bool) -> bool:
         return False  # a paid engine's stop (key, credit, limits): never retried by itself, each retry would cost
     if isinstance(error, DailyQuotaExhaustedError):
         return True
-    if isinstance(error, (TranslationUnavailableError, NarrationError, FileNotFoundError)):
-        return False
+    if isinstance(error, (TranslationUnavailableError, NarrationError, FileNotFoundError, GeminiUnavailableError)):
+        return False  # GeminiUnavailableError: 'wait' and Gemini silent for hours, not the daily limit (its own words)
     if is_quota_error(str(error)):
         return True
     return uses_ai and not isinstance(error, (ValueError, OSError)) and is_gemini_quota_exhausted()
@@ -1290,6 +1290,9 @@ async def _run_translation(job_id, file_path, file_type, source_lang, target_lan
             (file_type == "docx" and fmt in ("docx", "doc")) or (file_type == "epub" and fmt == "epub")
         )
         ai_segment_translator = None
+        # The AI translation's text the free engine translated in Gemini's place, and why: the finished job says so
+        from backend.ai_polisher import free_engine_notes, outage_step
+        ai_report: dict = {}
         if ai_in_place:
             from functools import partial
             from backend.ai_segment_translator import translate_segments_with_gemini
@@ -1301,6 +1304,8 @@ async def _run_translation(job_id, file_path, file_type, source_lang, target_lan
                     job_id, done_chunks=done, total_chunks=total, progress=int(done / max(total, 1) * 92),
                     current_step=f"✨ AI translation: segment {done} of {total} (preserving formatting)...",
                 ),
+                report=ai_report,
+                on_wait=lambda seconds: update_job(job_id, current_step=outage_step(seconds, quota_behavior)),
             )
 
         # 0. Graphic Novel / Comic / Scanned Image PDF translation (balloons/vision only, preserving 100% artwork)
@@ -1365,6 +1370,7 @@ async def _run_translation(job_id, file_path, file_type, source_lang, target_lan
                 style=style_for_layout,
                 quota_behavior=quota_behavior,
                 page_range=page_range,
+                report=ai_report,
             )
             if is_job_cancelled(job_id):
                 return
@@ -1498,6 +1504,7 @@ async def _run_translation(job_id, file_path, file_type, source_lang, target_lan
             return
 
         # Mark job complete (preserve real batch/page totals)
+        warnings.extend(free_engine_notes(ai_report))  # an AI translation's text the free engine translated
         if not ai_polish and "gemini" in engines:
             warnings.append("Google's free translation refused the requests, so Gemini translated (this uses your Gemini allowance).")
         if "mymemory" in engines:
@@ -2528,6 +2535,8 @@ async def all_jobs(include_tests: bool = False, scope: str = "mine"):
             "resumable": is_resumable(j),
             "quota_stopped": is_quota_stop(j),
             "has_output": j.output_path is not None,
+            # a finished job's warning (the free engine translated part of an AI translation, a substituted voice...)
+            "note": (j.current_step or "") if j.status == "done" and (j.current_step or "").startswith("⚠") else "",
             "owner": j.owner or "",
             "owner_name": names.get(j.owner, ""),
             "series": shelf.get(j.job_id),

@@ -1,0 +1,568 @@
+"""
+test_gemini_outage_and_free_engine.py - An AI translation is Gemini's, or it says it is not.
+
+A user queued 5 books (EPUB -> EPUB, AI Polish) with "Wait for the renewal" chosen. The books finished quicker than
+expected and nothing said anything was wrong. What the code did:
+- "Wait" covered only the daily limit (DailyQuotaExhaustedError). When Gemini could not answer for any other reason
+  (every key at its per-minute limit, 503 overloaded, timeouts, a dropped connection) a batch was handed to Google's
+  free engine, silently, in "wait" mode too: only one INFO line in the server log said so.
+- "Continue with the free engine" did the same after the daily limit, and the finished book did not say how much.
+The old tests asserted the silent hand-off as correct ("dropped segment falls back individually") and only ever
+raised the daily-limit error, so they could not see it.
+
+Now, for every AI path (EPUB/DOCX kept as they are, and PDF/TXT/... page by page):
+- 'wait': Gemini not answering now is asked again after growing pauses (hours in all), never given to the free
+  engine; after the last pause the job stops, resumable (GeminiUnavailableError, not a quota stop);
+- 'fallback': asked again briefly, then the free engine, and the finished job says how much of the text and why;
+- an answer that is cut short, blocked or unusable: smaller batches first; what still fails goes to the free engine
+  in either mode, and the finished job says so;
+- a resumed translation still counts what the free engine translated before;
+- Session History shows a finished job's warning; the page shows the notes in Greek and English;
+- scripts/check_translations.py measures it for books translated before (read-only).
+"""
+try:
+    import _sandbox_guard  # noqa: F401  (never run against the real jobs, keys or port 8000)
+except ImportError:
+    from tests import _sandbox_guard  # noqa: F401
+
+import sys
+sys.path.insert(0, ".")
+import asyncio
+import json
+import re
+import shutil
+import sqlite3
+import subprocess
+import tempfile
+
+import unittest
+from pathlib import Path
+from unittest import mock
+
+import aiohttp
+
+import backend.ai_polisher as ap
+import backend.ai_segment_translator as st
+from backend.ai_polisher import (
+    DailyQuotaExhaustedError, GeminiUnavailableError, free_engine_notes, gemini_outage, record_free_engine,
+    wait_out_gemini_outage,
+)
+
+OVERLOADED = "Gemini API error (503): The model is overloaded. Please try again later."
+PER_MINUTE = "Gemini API error (429): Resource has been exhausted (e.g. check quota)."  # every key's per-minute limit
+SHORT = (0.01, 0.01, 0.01)  # the pauses, shortened
+
+def _segments_answer(content):
+    blocks = re.findall(r"⟦(\d+)⟧ (.*?)(?=\n\n⟦|\n</TEXT_TO_TRANSLATE>)", content, re.S)
+    return "\n\n".join(f"⟦{n}⟧ ΕΛ[{t}]" for n, t in blocks)
+
+class Gemini:
+    """A stand-in for _call_gemini_api: fails as told (by call number or by the text asked), else translates."""
+
+    def __init__(self, fail=None, answer=_segments_answer):
+        self.calls = 0
+        self.fail = fail or (lambda n, content: None)
+        self.answer = answer
+
+    async def __call__(self, content, api_key, system, session=None, temperature=0.25, **kw):
+        self.calls += 1
+        error = self.fail(self.calls, content)
+        if isinstance(error, tuple):  # (seconds, error): fails after a while
+            await asyncio.sleep(error[0])
+            error = error[1]
+        if error is not None:
+            raise error
+        return self.answer(content)
+
+class FreeEngine:
+    def __init__(self):
+        self.texts = []
+
+    async def __call__(self, text, *a, **k):
+        self.texts.append(text)
+        return f"FREE[{text}]"
+
+class TestOutageRecognised(unittest.TestCase):
+
+    def test_what_is_an_outage(self):
+        print("-> Gemini not answering now, told apart from the daily limit and from a bad answer...")
+        for e in (RuntimeError(OVERLOADED), RuntimeError(PER_MINUTE), RuntimeError("Model gemini-2.5-flash timed out after 45s."),
+                  asyncio.TimeoutError(), aiohttp.ClientConnectionError("Cannot connect to host"),
+                  RuntimeError("Gemini API error (500): Internal error"), RuntimeError("All Gemini candidate models failed."),
+                  ConnectionResetError("Connection reset by peer")):
+            self.assertTrue(gemini_outage(e), repr(e))
+        for e in (DailyQuotaExhaustedError("quota"), PermissionError("API key not valid"),
+                  ap._ContentBlockedError("SAFETY"), ap._TruncatedOutputError("MAX_TOKENS"),
+                  ap._BadAnswerError("Unusable translation answer: untranslated (unavailable)"),
+                  RuntimeError("Gemini API error (400): Request contains an invalid argument."), ValueError("bad page range")):
+            self.assertFalse(gemini_outage(e), repr(e))
+        self.assertEqual(ap.free_engine_reason(DailyQuotaExhaustedError("q")), "quota")
+        self.assertEqual(ap.free_engine_reason(RuntimeError(OVERLOADED)), "unavailable")
+        self.assertEqual(ap.free_engine_reason(ap._ContentBlockedError("SAFETY")), "answers")
+        self.assertEqual(ap.free_engine_reason(None), "answers")
+        print("   Outages recognised: OK")
+
+    def test_wait_asks_again_and_never_gives_up_to_the_free_engine(self):
+        print("-> 'Wait': asked again after growing pauses; after the last one a resumable stop...")
+        slept, told = [], []
+
+        async def no_sleep(s):
+            slept.append(s)
+
+        async def flaky_then_fine(results=[RuntimeError(OVERLOADED), RuntimeError(PER_MINUTE), "ΕΛ"]):  # noqa: B006
+            r = results.pop(0)
+            if isinstance(r, Exception):
+                raise r
+            return r
+
+        with mock.patch.object(ap, "GEMINI_OUTAGE_WAITS", (30, 60, 120)), mock.patch("asyncio.sleep", new=no_sleep):
+            self.assertEqual(asyncio.run(wait_out_gemini_outage(flaky_then_fine, "wait", told.append)), "ΕΛ")
+            self.assertEqual((slept, told), ([30, 60], [30, 60]))
+
+            async def never():
+                raise RuntimeError(OVERLOADED)
+            slept.clear()
+            with self.assertRaises(GeminiUnavailableError) as cm:
+                asyncio.run(wait_out_gemini_outage(never, "wait"))
+            self.assertEqual(slept, [30, 60, 120], "every pause waited")
+            self.assertIn("None of the text was given to the free engine: press Resume", str(cm.exception))
+
+            # 'fallback': a short wait, then the error itself (the caller gives that text to the free engine)
+            slept.clear()
+            with mock.patch.object(ap, "GEMINI_OUTAGE_WAITS_FALLBACK", (15, 45)):
+                with self.assertRaises(RuntimeError) as cm:
+                    asyncio.run(wait_out_gemini_outage(never, "fallback"))
+            self.assertNotIsInstance(cm.exception, GeminiUnavailableError)
+            self.assertEqual(slept, [15, 45])
+
+            # not an outage: at once, no pause (the daily limit has its own stop; a bad answer is split by the caller)
+            for error in (DailyQuotaExhaustedError("q"), ap._ContentBlockedError("SAFETY"), PermissionError("key")):
+                slept.clear()
+
+                async def bad(e=error):
+                    raise e
+                with self.assertRaises(type(error)):
+                    asyncio.run(wait_out_gemini_outage(bad, "wait"))
+                self.assertEqual(slept, [], repr(error))
+        self.assertEqual(len(ap.GEMINI_OUTAGE_WAITS) and round(sum(ap.GEMINI_OUTAGE_WAITS) / 3600), 6, "hours, not minutes")
+        print("   'Wait' waits: OK")
+
+    def test_the_finished_jobs_notes(self):
+        print("-> What the finished job says...")
+        self.assertEqual(free_engine_notes({}), [])
+        self.assertEqual(free_engine_notes({"chars": 1000}), [], "Gemini translated all of it: nothing to say")
+        report = {"chars": 10000}
+        record_free_engine(report, 600, "quota", parts=3)
+        record_free_engine(report, 30, "answers")
+        self.assertEqual(free_engine_notes(report), [
+            "The free engine (Google), not Gemini, translated 6.3% of the text (4 passages).",
+            "The Gemini keys reached their daily limit, and continuing with the free engine was chosen.",
+            "Gemini's answers for some passages were unusable (cut short, blocked or incomplete)."])
+        report = {"chars": 1000}
+        record_free_engine(report, 400, "unavailable", parts=7)
+        self.assertEqual(free_engine_notes(report)[0], "The free engine (Google), not Gemini, translated 40% of the text (7 passages).")
+        self.assertEqual(free_engine_notes(report)[1], "Gemini was not answering (per-minute limit, overload or connection).")
+        tiny = {"chars": 10 ** 7}
+        record_free_engine(tiny, 11, "answers")
+        self.assertIn("translated 0.1% of the text (1 passages)", free_engine_notes(tiny)[0], "a little is never 0%")
+        record_free_engine(None, 50, "quota")  # no report: nothing breaks
+        print("   The notes: OK")
+
+class TestBooksKeptAsTheyAre(unittest.TestCase):
+    """EPUB -> EPUB and DOCX -> DOCX with AI Polish: translate_segments_with_gemini (the user's queue)."""
+
+    def run_segments(self, segs, gemini, behavior, **kw):
+        free, report = FreeEngine(), {}
+        with mock.patch("backend.ai_polisher._call_gemini_api", new=gemini), \
+             mock.patch.object(ap, "GEMINI_OUTAGE_WAITS", SHORT), mock.patch.object(ap, "GEMINI_OUTAGE_WAITS_FALLBACK", (0.01,)):
+            out = asyncio.run(st.translate_segments_with_gemini(segs, "english", "greek", "k", quota_behavior=behavior,
+                                                                fallback_translate=free, report=report, **kw))
+        return out, free, report
+
+    def test_wait_waits_out_an_outage(self):
+        print("-> EPUB/DOCX, 'wait': Gemini overloaded twice, then answers: all of it Gemini's...")
+        told = []
+        gemini = Gemini(fail=lambda n, c: RuntimeError(OVERLOADED if n == 1 else PER_MINUTE) if n <= 2 else None)
+        out, free, report = self.run_segments(["Chapter One", "It was a dark night."], gemini, "wait", on_wait=told.append)
+        self.assertEqual(out, ["ΕΛ[Chapter One]", "ΕΛ[It was a dark night.]"])
+        self.assertEqual(free.texts, [], "nothing given to the free engine")
+        self.assertEqual(len(told), 2, "the job's step says it waits")
+        self.assertEqual(free_engine_notes(report), [])
+        self.assertEqual(report["chars"], len("Chapter One") + len("It was a dark night."))
+        print("   Waited, Gemini translated: OK")
+
+    def test_wait_stops_rather_than_hand_over(self):
+        print("-> EPUB/DOCX, 'wait': Gemini never answers: a resumable stop, the free engine never asked...")
+        free = FreeEngine()
+        with mock.patch("backend.ai_polisher._call_gemini_api", new=Gemini(fail=lambda n, c: RuntimeError(OVERLOADED))), \
+             mock.patch.object(ap, "GEMINI_OUTAGE_WAITS", SHORT):
+            with self.assertRaises(GeminiUnavailableError):
+                asyncio.run(st.translate_segments_with_gemini(["A", "B"], "english", "greek", "k", quota_behavior="wait",
+                                                              fallback_translate=free))
+        self.assertEqual(free.texts, [])
+        print("   Stopped, nothing handed over: OK")
+
+    def test_fallback_hands_over_and_says_so(self):
+        print("-> EPUB/DOCX, 'fallback': overloaded, or the daily limit: the free engine, and the job is told...")
+        out, free, report = self.run_segments(["A", "B"], Gemini(fail=lambda n, c: RuntimeError(OVERLOADED)), "fallback")
+        self.assertEqual(out, ["FREE[A]", "FREE[B]"])
+        self.assertEqual(report["reasons"], {"unavailable": 2})
+        self.assertEqual(free_engine_notes(report)[1], "Gemini was not answering (per-minute limit, overload or connection).")
+        out, free, report = self.run_segments(["A", "B"], Gemini(fail=lambda n, c: DailyQuotaExhaustedError("q")), "fallback")
+        self.assertEqual(out, ["FREE[A]", "FREE[B]"])
+        self.assertEqual(report, {"chars": 2, "free_chars": 2, "free_parts": 2, "reasons": {"quota": 2}})
+        self.assertIn("100% of the text (2 passages)", free_engine_notes(report)[0])
+        print("   Handed over and said: OK")
+
+    def test_the_daily_limit_with_wait(self):
+        print("-> EPUB/DOCX, 'wait', the daily limit: the job stops for the renewal, as before...")
+        free = FreeEngine()
+        with mock.patch("backend.ai_polisher._call_gemini_api", new=Gemini(fail=lambda n, c: DailyQuotaExhaustedError("q"))):
+            with self.assertRaises(DailyQuotaExhaustedError):
+                asyncio.run(st.translate_segments_with_gemini(["A"], "english", "greek", "k", quota_behavior="wait",
+                                                              fallback_translate=free))
+        self.assertEqual(free.texts, [])
+        print("   The daily limit: OK")
+
+    def test_a_bad_answer_is_split_then_told(self):
+        print("-> EPUB/DOCX: a blocked answer is asked again in halves; a passage Gemini drops goes to the free engine, told...")
+        # the whole batch blocked; each half answers
+        blocked_once = Gemini(fail=lambda n, c: ap._ContentBlockedError("SAFETY") if n == 1 else None)
+        out, free, report = self.run_segments(["One.", "Two.", "Three.", "Four."], blocked_once, "wait")
+        self.assertEqual(out, ["ΕΛ[One.]", "ΕΛ[Two.]", "ΕΛ[Three.]", "ΕΛ[Four.]"])
+        self.assertEqual((free.texts, blocked_once.calls), ([], 3), "two halves, nothing handed over")
+        # one passage left out of Gemini's answer: that one alone, in 'wait' too, and the job says so
+        drops_two = Gemini(answer=lambda c: _segments_answer(c).replace("⟦2⟧ ΕΛ[Two.]", ""))
+        out, free, report = self.run_segments(["One.", "Two.", "Three."], drops_two, "wait")
+        self.assertEqual(out, ["ΕΛ[One.]", "FREE[Two.]", "ΕΛ[Three.]"])
+        self.assertEqual(report["reasons"], {"answers": 4})
+        self.assertEqual(free_engine_notes(report)[1],
+                         "Gemini's answers for some passages were unusable (cut short, blocked or incomplete).")
+        print("   Split, then told: OK")
+
+    def test_the_stand_in_for_google_does_not_wait(self):
+        print("-> Without AI, Gemini standing in for a refusing Google: unchanged, no pauses...")
+        src = Path("backend/translator.py").read_text(encoding="utf-8")
+        call = src[src.index("out = await translate_segments_with_gemini("):]
+        call = call[:call.index(")\n")]
+        self.assertIn('quota_behavior="fallback"', call)
+        self.assertIn("outage_waits=()", call, "a stand-in: the free engines keep the text, at once")
+        slept = []
+
+        async def no_sleep(s):
+            slept.append(s)
+
+        async def leave_out(_t):
+            return ""
+        with mock.patch("backend.ai_polisher._call_gemini_api", new=Gemini(fail=lambda n, c: RuntimeError(OVERLOADED))), \
+             mock.patch("asyncio.sleep", new=no_sleep):
+            out = asyncio.run(st.translate_segments_with_gemini(["A"], "english", "greek", "k", quota_behavior="fallback",
+                                                                fallback_translate=leave_out, outage_waits=()))
+        self.assertEqual((out, slept), ([""], []))
+        print("   The stand-in: OK")
+
+def _pages_answer(content):
+    body = content.split("<TEXT_TO_TRANSLATE>")[-1].split("</TEXT_TO_TRANSLATE>")[0]
+    pages = re.findall(r"=== PAGE (\d+) ===", body)
+    return "\n\n".join(f"=== PAGE {n} ===\nΑυτή είναι η ελληνική μετάφραση της σελίδας {n}." for n in pages)
+
+class TestPagesOfABook(unittest.TestCase):
+    """PDF, TXT, EPUB -> PDF ...: translate_and_polish_direct_with_gemini."""
+
+    def setUp(self):
+        from backend.job_manager import create_job, update_job
+        self.dir = Path(tempfile.mkdtemp(prefix="bookapp_direct_"))
+        self.src = self.dir / "test_direct_book.txt"
+        self.src.write_text("\n".join(f"=== PAGE {n} ===\nThis is page {n} of the story, where the night was dark and "
+                                      f"the wind was cold." for n in range(1, 5)), encoding="utf-8")
+        self.out = self.dir / "test_direct_book_translated_greek.txt"
+        self.job = create_job(str(self.src), self.src.name, "txt")
+        update_job(self.job.job_id, mode="translate")
+
+    def tearDown(self):
+        from backend.job_manager import cleanup_test_jobs
+        cleanup_test_jobs()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def run_direct(self, gemini, behavior, report=None):
+        free = FreeEngine()
+        with mock.patch("backend.ai_polisher._call_gemini_api", new=gemini), \
+             mock.patch("backend.translator._translate_with_retry", new=free), \
+             mock.patch.object(ap, "GEMINI_OUTAGE_WAITS", SHORT), mock.patch.object(ap, "GEMINI_OUTAGE_WAITS_FALLBACK", (0.01,)):
+            res = asyncio.run(ap.translate_and_polish_direct_with_gemini(
+                job_id=self.job.job_id, file_path=str(self.src), file_type="txt", source_lang="english",
+                target_lang="greek", output_path=str(self.out), api_key="AQ.TestKey", quota_behavior=behavior,
+                report=report))
+        return res, free
+
+    def test_wait_waits_out_an_outage(self):
+        print("-> Pages, 'wait': per-minute limit on every key twice, then answers: all of it Gemini's...")
+        report = {}
+        res, free = self.run_direct(Gemini(fail=lambda n, c: RuntimeError(PER_MINUTE) if n <= 2 else None,
+                                           answer=_pages_answer), "wait", report)
+        text = Path(res).read_text(encoding="utf-8")
+        self.assertIn("ελληνική μετάφραση της σελίδας 4", text)
+        self.assertEqual(free.texts, [], "nothing given to the free engine")
+        self.assertEqual(free_engine_notes(report), [])
+        self.assertGreater(report["chars"], 200)
+        print("   Waited, Gemini translated: OK")
+
+    def test_wait_stops_rather_than_hand_over(self):
+        print("-> Pages, 'wait': Gemini never answers: a resumable stop, the free engine never asked...")
+        with self.assertRaises(GeminiUnavailableError):
+            self.run_direct(Gemini(fail=lambda n, c: RuntimeError(OVERLOADED), answer=_pages_answer), "wait", {})
+        print("   Stopped: OK")
+
+    def test_wait_and_a_timed_out_page(self):
+        print("-> Pages, 'wait': a request that timed out is split, and halves that time out make the batch wait...")
+        # the first two requests time out (the batch, then its first half): the batch waits, then Gemini answers
+        report = {}
+        res, free = self.run_direct(
+            Gemini(fail=lambda n, c: RuntimeError("Model gemini-2.5-flash timed out after 60s.") if n <= 2 else None,
+                   answer=_pages_answer), "wait", report)
+        self.assertEqual(free.texts, [], "a timed-out half never went to the free engine in 'wait'")
+        self.assertIn("ελληνική μετάφραση της σελίδας 1", Path(res).read_text(encoding="utf-8"))
+        print("   Timeouts: OK")
+
+    def test_fallback_hands_over_and_says_so(self):
+        print("-> Pages, 'fallback': Gemini overloaded: the free engine, and the job is told...")
+        report = {}
+        res, free = self.run_direct(Gemini(fail=lambda n, c: RuntimeError(OVERLOADED), answer=_pages_answer),
+                                    "fallback", report)
+        self.assertEqual(len(free.texts), 4, "the four pages")
+        self.assertEqual(report["reasons"], {"unavailable": report["free_chars"]})
+        self.assertEqual(report["free_chars"], report["chars"])
+        self.assertIn("translated 100% of the text (4 passages)", free_engine_notes(report)[0])
+        print("   Handed over and said: OK")
+
+    def test_a_resumed_translation_still_counts_it(self):
+        print("-> Pages: stopped half-way, then resumed: what the free engine did before is still told...")
+        self.src.write_text("\n".join(f"=== PAGE {n} ===\nThis is page {n} of the story, where the night was dark and "
+                                      f"the wind was cold." for n in range(1, 7)), encoding="utf-8")  # two batches
+
+        def first_run(n, content):
+            if any(f"=== PAGE {k} ===" in content for k in (1, 2, 3)):
+                return ap._ContentBlockedError("SAFETY")  # batch 1: blocked to the last page, all of it the free engine's
+            if "=== PAGE 4 ===" in content:
+                return (0.5, PermissionError("API key not valid"))  # the job stops here, once batch 1 is saved
+            return None
+
+        with self.assertRaises(PermissionError):
+            self.run_direct(Gemini(fail=first_run, answer=_pages_answer), "fallback", {})
+        cp = json.loads((self.out.parent / ".direct_ai_checkpoint.json").read_text(encoding="utf-8"))
+        self.assertEqual(list(cp["free"]), ["0"], "the checkpoint keeps what the free engine did")
+        report = {}
+        _, free = self.run_direct(Gemini(answer=_pages_answer), "fallback", report)
+        self.assertEqual(free.texts, [], "the resumed run: batch 1 from the checkpoint, batch 2 Gemini's")
+        self.assertEqual(report["reasons"], {"answers": report["free_chars"]})
+        self.assertIn("(3 passages)", free_engine_notes(report)[0], "batch 1's three pages")
+        print("   Resumed and still told: OK")
+
+class TestTheFinishedJob(unittest.TestCase):
+
+    def _epub(self, path):
+        from ebooklib import epub
+        book = epub.EpubBook()
+        book.set_identifier("id-free-engine")
+        book.set_title("Keeper")
+        book.set_language("en")
+        ch = epub.EpubHtml(title="C1", file_name="c1.xhtml", lang="en")
+        ch.content = ("<html><body><h1>Chapter One</h1><p>The keeper climbed the stairs.</p>"
+                      "<p>The light turned all night.</p></body></html>")
+        book.add_item(ch)
+        book.spine = ["nav", ch]
+        book.add_item(epub.EpubNcx())
+        book.add_item(epub.EpubNav())
+        epub.write_epub(str(path), book, {})
+
+    def _run(self, behavior, gemini):
+        import backend.main as main_mod
+        from backend.job_manager import create_job, get_job, update_job
+        job = create_job("", "test_free_engine_book.epub", "epub")
+        src = self.dir / "test_free_engine_book.epub"
+        self._epub(src)
+        out = str(main_mod._job_output_dir(job.job_id) / "test_free_engine_book_translated_greek.txt")
+        update_job(job.job_id, output_format="epub", layout_mode="standard", status="running", mode="translate",
+                   quota_behavior=behavior)
+        free = FreeEngine()
+        with mock.patch("backend.ai_polisher._call_gemini_api", new=gemini), \
+             mock.patch("backend.translator._translate_with_retry", new=free), \
+             mock.patch.object(ap, "GEMINI_OUTAGE_WAITS", SHORT), mock.patch.object(ap, "GEMINI_OUTAGE_WAITS_FALLBACK", (0.01,)), \
+             mock.patch("backend.gemini_key_pool.resolve_gemini_api_key", return_value="test-key"), \
+             mock.patch("backend.parsers.detect_is_graphic_novel", return_value={"is_comic": False, "is_scanned": False}), \
+             mock.patch("backend.main._start_suggestions_check"):
+            asyncio.run(main_mod._run_translation(job.job_id, str(src), "epub", "english", "greek", out, True, None,
+                                                  behavior))
+        return get_job(job.job_id), free
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp(prefix="bookapp_finished_"))
+
+    def tearDown(self):
+        from backend.job_manager import cleanup_test_jobs
+        cleanup_test_jobs()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def test_fallback_the_book_says_it(self):
+        print("-> The user's case, 'fallback': EPUB -> EPUB with AI, Gemini overloaded: the finished book says so...")
+        j, free = self._run("fallback", Gemini(fail=lambda n, c: RuntimeError(OVERLOADED)))
+        self.assertEqual(j.status, "done", j.error)
+        self.assertTrue(free.texts)
+        self.assertTrue(j.current_step.startswith("⚠️ "), j.current_step)
+        self.assertIn("The free engine (Google), not Gemini, translated 100% of the text (4 passages).", j.current_step)
+        self.assertIn("Gemini was not answering (per-minute limit, overload or connection).", j.current_step)
+        # Session History shows it on the book's line
+        import backend.main as main_mod
+        row = next(r for r in asyncio.run(main_mod.all_jobs(include_tests=True)) if r["job_id"] == j.job_id)
+        self.assertEqual(row["note"], j.current_step)
+        print("   The finished book says it: OK")
+
+    def test_wait_the_book_stops_resumable(self):
+        print("-> The user's case, 'wait': Gemini never answers: the book stops, resumable, nothing from the free engine...")
+        from backend.job_manager import is_quota_stop, is_resumable
+        j, free = self._run("wait", Gemini(fail=lambda n, c: RuntimeError(OVERLOADED)))
+        self.assertEqual(free.texts, [])
+        self.assertEqual(j.status, "error")
+        self.assertIn("None of the text was given to the free engine: press Resume", j.error)
+        self.assertFalse(is_quota_stop(j), "not mistaken for the daily limit")
+        self.assertTrue(is_resumable(j))
+        print("   Stopped, resumable: OK")
+
+    def test_gemini_answers_nothing_to_say(self):
+        print("-> Gemini translated all of it: no note...")
+        j, free = self._run("wait", Gemini())
+        self.assertEqual((j.status, free.texts), ("done", []))
+        self.assertFalse(j.current_step.startswith("⚠"), j.current_step)
+        import backend.main as main_mod
+        row = next(r for r in asyncio.run(main_mod.all_jobs(include_tests=True)) if r["job_id"] == j.job_id)
+        self.assertEqual(row["note"], "")
+        print("   No note: OK")
+
+class TestThePage(unittest.TestCase):
+
+    def test_history_and_the_words(self):
+        print("-> The page: Session History shows a finished job's warning, in Greek and English...")
+        node_bin = shutil.which("node")
+        if not node_bin:
+            self.skipTest("Node.js not available in PATH")
+        app = Path("frontend/app.js").read_text(encoding="utf-8")
+        for old in ("(χωρίς όρια χρήσης)", "διατηρεί 100% την ποιότητα Gemini"):
+            self.assertNotIn(old, app, "the quota choices say what they do")
+        html = Path("frontend/index.html").read_text(encoding="utf-8")
+        self.assertIn("αν το Gemini απλώς δεν απαντά (όριο ανά λεπτό, υπερφόρτωση), ξαναρωτά μετά από λίγο", html)
+        css = Path("frontend/style.css").read_text(encoding="utf-8")
+        self.assertIn(".history-note {", css)
+        harness = r"""
+const fs = require('fs'); const vm = require('vm'); const assert = require('assert');
+function makeEl(id) {
+  const cls = new Set();
+  return { id, value: '', textContent: '', innerHTML: '', checked: false, disabled: false, title: '', href: '', dataset: {},
+    style: { display: '' }, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k]; },
+    removeAttribute() {}, appendChild() {}, click() {}, remove() {}, children: [], scrollIntoView() {},
+    getBoundingClientRect: () => ({ top: 10 }), append() {}, replaceChildren() {},
+    classList: { add: (c) => cls.add(c), remove: (c) => cls.delete(c), contains: (c) => cls.has(c), toggle() {} },
+    closest: () => null, addEventListener() {}, querySelector: () => null, querySelectorAll: () => [] };
+}
+const els = new Map();
+const getEl = (id) => { if (!els.has(id)) els.set(id, makeEl(id)); return els.get(id); };
+const store = {};
+const ctx = vm.createContext({ console, setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {},
+  EventSource: class { close() {} }, FormData: class { append() {} }, Notification: undefined, URLSearchParams,
+  Audio: class { play() { return Promise.resolve(); } }, navigator: {},
+  localStorage: { getItem: (k) => (k in store ? store[k] : null), setItem: (k, v) => { store[k] = String(v); },
+    removeItem: (k) => { delete store[k]; } },
+  fetch: async () => ({ ok: true, status: 200, json: async () => ({}) }),
+  window: { location: { origin: 'http://127.0.0.1:8000', protocol: 'http:', href: '' }, addEventListener() {} },
+  document: { documentElement: makeEl('html'), getElementById: getEl, querySelector: () => null, hidden: false,
+    querySelectorAll: () => [], addEventListener() {}, createElement: makeEl, createTextNode: (data) => ({ data }),
+    body: { appendChild() {} } } });
+vm.runInContext(fs.readFileSync('frontend/app.js', 'utf8'), ctx);
+const note = '⚠️ The free engine (Google), not Gemini, translated 6.3% of the text (12 passages). Gemini was not answering (per-minute limit, overload or connection).';
+ctx.renderHistory([
+  { job_id: 'a', file_name: 'Book <1>.epub', status: 'done', mode: 'translate', progress: 100, note },
+  { job_id: 'b', file_name: 'Book 2.epub', status: 'done', mode: 'translate', progress: 100, note: '' }]);
+const grid = getEl('history-grid').innerHTML;
+assert.strictEqual((grid.match(/class="history-note"/g) || []).length, 1, 'only the book with a warning');
+assert.ok(grid.includes('<div class="history-note" title="' + note + '">' + note + '</div>'), grid);
+// the server's words in either language
+const i18n = vm.createContext({ console, MutationObserver: class { observe() {} }, CustomEvent: class {},
+  localStorage: { getItem: () => null, setItem() {} }, navigator: { language: 'el-GR' },
+  document: { documentElement: {}, addEventListener() {}, querySelectorAll: () => [], dispatchEvent() {} },
+  window: { alert() {}, confirm() { return true; }, prompt() {} }, NodeFilter: {} });
+vm.runInContext(fs.readFileSync('frontend/i18n.js', 'utf8') + ';globalThis.I18N = I18N;', i18n);
+const el = (t) => i18n.I18N.text(t, 'el');
+const en = (t) => i18n.I18N.text(t, 'en');
+assert.strictEqual(el(note), '⚠️ Η δωρεάν μηχανή (Google), όχι το Gemini, μετέφρασε το 6.3% του κειμένου (12 κομμάτια). Το Gemini δεν απαντούσε (όριο ανά λεπτό, υπερφόρτωση ή σύνδεση).');
+assert.strictEqual(en(el(note)), note);
+for (const s of ['The Gemini keys reached their daily limit, and continuing with the free engine was chosen.',
+  'Gemini\'s answers for some passages were unusable (cut short, blocked or incomplete).',
+  '⏳ Gemini is not answering right now (per-minute limit, overload or connection): asking again in 120 s. Nothing is given to the free engine.',
+  '⏳ Gemini is not answering right now: asking again in 15 s, then the free engine translates this part.',
+  '⚠️ Gemini did not translate batch 3 of 40: the free engine translated it.',
+  'Gemini did not answer for 6 hours (per-minute limit, overload or connection). None of the text was given to the free engine: press Resume to continue from where it stopped.']) {
+  assert.notStrictEqual(el(s), s, 'in Greek: ' + s);
+  assert.strictEqual(en(el(s)), s);
+}
+assert.ok(el('⏳ Gemini is not answering right now (per-minute limit, overload or connection): asking again in 120 s. Nothing is given to the free engine.').includes('νέα ερώτηση σε 120 δευτ.'));
+for (const g of ['Αν εξαντληθεί το ημερήσιο όριο, η εργασία σταματά με ασφάλεια στο checkpoint και περιμένει τον ζωντανό χρονοδιακόπτη ή νέο API Key· αν το Gemini απλώς δεν απαντά (όριο ανά λεπτό, υπερφόρτωση), ξαναρωτά μετά από λίγο. Η δωρεάν μηχανή μεταφράζει μόνο σπάνια κομμάτια που το Gemini δεν μπορεί να μεταφράσει, και το τέλος της εργασίας το αναφέρει.',
+  'Αν εξαντληθεί το όριο Gemini ή το Gemini δεν απαντά, η εργασία συνεχίζει με τη δωρεάν μηχανή μετάφρασης (που έχει δικά της όρια)· το τέλος της εργασίας λέει πόσο από το κείμενο μετέφρασε εκείνη.']) {
+  assert.notStrictEqual(en(g), g, 'in English: ' + g.slice(0, 40));
+}
+process.stdout.write('OK');
+"""
+        res = subprocess.run([node_bin, "-e", harness], capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(res.stdout.strip(), "OK", res.stdout + res.stderr)
+        print("   The page: OK")
+
+class TestTheCheckScript(unittest.TestCase):
+
+    def test_it_counts_what_the_free_engine_did(self):
+        print("-> scripts/check_translations.py: read-only, counts the free engine's share of a finished book...")
+        from backend.database import DB_PATH, compute_cache_key, db_set_cached_translation
+        from backend.job_manager import create_job, update_job, cleanup_test_jobs
+        import backend.main as main_mod
+        tmp = Path(tempfile.mkdtemp(prefix="bookapp_check_"))
+        try:
+            src = tmp / "test_check_Keeper.epub"
+            TestTheFinishedJob._epub(None, src)
+            job = create_job(str(src), src.name, "epub")
+            out_dir = main_mod._job_output_dir(job.job_id)
+            (out_dir / "test_check_Keeper_translated_greek.txt").write_text(
+                "Κεφάλαιο Ένα\n\nThe light turned all night and the keeper slept until morning.", encoding="utf-8")
+            update_job(job.job_id, mode="translate", status="done", output_format="epub", ai_polish=True, max_quality=True,
+                       source_lang="english", target_lang="greek",
+                       quota_behavior="wait", output_path=str(out_dir / "test_check_Keeper_translated_greek.epub"),
+                       revision_report={"status": "skipped", "reason": "format_preserved_output"},
+                       gemini_usage={"requests": 1, "cached": 0, "output_tokens": 120})
+            db_set_cached_translation(compute_cache_key("The light turned all night.", "english", "greek", engine="google_v2"),
+                                      "The light turned all night.", "Το φως γύριζε όλη νύχτα.", "english", "greek", "google")
+            def rows():
+                with sqlite3.connect(DB_PATH) as c:
+                    return (c.execute("SELECT * FROM translation_cache ORDER BY cache_key").fetchall(),
+                            c.execute("SELECT * FROM jobs ORDER BY job_id").fetchall())
+            before = rows()
+            res = subprocess.run([sys.executable, "scripts/check_translations.py", "test_check_Keeper"], capture_output=True,
+                                 text=True, encoding="utf-8", timeout=120)
+            report = res.stdout
+            self.assertEqual(res.returncode, 0, res.stderr[-1500:])
+            self.assertIn("1 job(s) with 'test_check_keeper'", report)
+            self.assertIn("epub -> epub   english -> greek   AI polish: True   🏆 2nd pass asked: True", report)
+            self.assertIn("'reason': 'format_preserved_output'", report)
+            self.assertIn("the book: 4 texts, 74 characters, 1 Gemini batches", report)  # a heading, two paragraphs, the contents entry
+            self.assertRegex(report, r"translated by the FREE engine during this job: 1 texts, 27 characters = \d+\.\d% of the book")
+            self.assertIn("'The light turned all night.'", report)
+            self.assertIn("paragraphs of the translation still in English letters: 1", report)
+            self.assertEqual(rows(), before, "read-only: no job, no cache row (not even its hit count) changed")
+            with sqlite3.connect(DB_PATH) as c:  # a cache row from before the job: not this job's
+                c.execute("UPDATE translation_cache SET created_at = 1 WHERE source_text = 'The light turned all night.'")
+            report = subprocess.run([sys.executable, "scripts/check_translations.py", "test_check_Keeper"], capture_output=True,
+                                    text=True, encoding="utf-8", timeout=120).stdout
+            self.assertIn("during this job: 0 texts", report)
+            self.assertRegex(report, r"another [1-9]\d* of its texts were in the free engine's cache from before this job")  # other suites cache some too
+        finally:
+            cleanup_test_jobs()
+            shutil.rmtree(tmp, ignore_errors=True)
+        print("   The check script: OK")
+
+if __name__ == "__main__":
+    unittest.main()
