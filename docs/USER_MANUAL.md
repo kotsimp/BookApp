@@ -66,6 +66,7 @@ Welcome to the **AI Book Companion** (DocTranslate & AudioBook) user guide. This
    - [Ask the Book](#-ask-the-book)
    - [A Whole Series](#-a-whole-series)
 6. [Session History & Task Management](#6-session-history--task-management)
+   - [The Library (Βιβλιοθήκη)](#-the-library-βιβλιοθήκη)
    - [Search in Every Book](#-search-in-every-book)
    - [Backup & Restore](#-backup--restore)
 7. [Frequently Asked Questions & Troubleshooting](#7-frequently-asked-questions--troubleshooting)
@@ -104,6 +105,7 @@ The **📲 Συσκευές** button in the tab bar opens the link for your read
   * **Σειρές · Series**: one folder per series (📚 Series in Session History), its books in their order, numbered (*1. …, 2. …*). A series with no finished translation is left out.
   * **Διαβάζω τώρα · Reading now**: the books KOReader or Readest synced a position for (see [Reading-Position Sync](#-reading-position-sync-koreader-readest)), the one read last first, with how far you are (*37% · …*). A book read to the end (98% or more) leaves it.
   * **Πρόσφατα · Recent**: in a library of more than 30 books, the 30 finished or changed most recently.
+  * **Βιβλιοθήκη · Library**: every book of your 🏛️ Library (see [The Library](#-the-library-βιβλιοθήκη)), each in its own format. The books you uploaded to the Library are also on the first page, after your translations; a translation you put in the Library is there as a translation already, so it is only in this folder.
 
   The downloads in a folder are the same as on the first page. A reading app that does not show folders still lists every book as before.
 * Books offer **EPUB**, **PDF** and **Δίγλωσσο EPUB** (the bilingual edition); comics offer **CBZ**, **EPUB** (a picture per page) and **PDF**. Files are made on demand, as the app's own downloads are; a comic's EPUB and CBZ are made in advance when the catalogue is opened, so the download starts at once. Their pages keep the scan's own sharpness (up to 2,560 pixels on the long side), about 1.2 MB a page: a comic of 150 pages is about 180 MB.
@@ -175,6 +177,7 @@ If you pick **Claude** or **OpenAI** as the AI engine (see the next section), ev
 | Audiobook voices (Microsoft Edge neural voices), two voices, MP3 / M4B with chapters and cover | ❌ No | Free; they need an internet connection. |
 | **🎧 Δημιουργία ήχου** of a Book Insights result | ❌ No | The same Edge voices. |
 | **📊 Το βιβλίο με μια ματιά** (*The book at a glance*) | ❌ No | Counted on the server from the text. |
+| **🏛️ Βιβλιοθήκη** (*the Library*): uploads, downloads, the e-reader catalogue | ❌ No | Kept as they are. A copy sent to translation or to an audiobook uses what those tabs use. |
 | Genre and language detection, the Gemini request estimate | ❌ No | |
 | **🔍 Τελικός αυτόματος έλεγχος ποιότητας** and the Greek typography pass | ❌ No | Corrections made on the server. |
 | Glossary, its suggestions, the names of a book series, the EPUB's 👥 Characters page | ❌ No | The Characters page is built from 👥 Characters & terms you already made (that list used Gemini once). |
@@ -968,6 +971,22 @@ The **Session History** panel at the bottom of the page tracks all jobs (with us
 * **Your work is kept until you delete it:** restarting BookApp never removes jobs, books or results, whatever their age or file name. As history only shrinks when you delete, remove what you no longer need to free disk space.
 * **📚 and 📍 on a book:** its series and place in it, and how far your reading apps have got (see [Reading-Position Sync](#-reading-position-sync-koreader-readest)).
 
+### 🏛️ The Library (Βιβλιοθήκη)
+The **🏛️ Βιβλιοθήκη** tab keeps your own e-books **exactly as they are**, in any language, to download and to read on your e-reader. Nothing in it is translated or narrated unless you ask.
+* **Upload:** drop books on the tab, or click to choose them (several at once): **EPUB, PDF, MOBI, AZW3/AZW, FB2, CBZ, CBR, DJVU, DOCX, RTF, TXT**, up to 250 MB each. Any language is accepted (a Dutch or Japanese book too): the Library does not read the text. The title, the author and the language come from the file where it states them (EPUB, PDF, DOCX, FB2), else the title from its name. The same file twice in your Library is refused; another format is a file of its own.
+* **Each book** shows its format, size, language and date (*από μετάφραση* for a translation you put in), with:
+  * **⬇️ Λήψη**: the file as you put it in.
+  * **🌐 Αποστολή για μετάφραση**: a copy is uploaded to the Translation tab, as a file you chose there would be. That tab's checks apply then: a language BookApp does not translate is refused there with its message (the book stays in the Library), a language you have turned off is asked about. For PDF, DOCX, EPUB, CBZ and CBR.
+  * **🎧 Δημιουργία audiobook**: a copy is uploaded to the Audiobook tab, the same way. For PDF, DOCX and EPUB.
+  * **✏️ Στοιχεία**: the title and the author, as the e-reader apps show them.
+  * **🗑️ Διαγραφή**: after you confirm; it cannot be undone.
+  * The buttons a format does not allow are greyed out (a MOBI is kept and downloaded, not translated).
+* **A translation goes in on request:** on a finished translation, **🏛️ Στη Βιβλιοθήκη** (next to the download buttons) puts it in the Library in the output format you chose (EPUB, PDF, DOCX or TXT, with your layout), titled *Book (Ελληνικά)*. Translations never go in by themselves.
+* **Search and pages:** the box above the list finds books by title, author or file name; the list shows 10 a page, the newest first.
+* **On your e-reader:** the Library's books are in the catalogue of **📲 Συσκευές**, in the **Βιβλιοθήκη · Library** folder (the books you uploaded are on its first page too).
+* **With user accounts:** your Library is yours alone; another user never sees it. An **administrator sees every user's books** (with the owner's name; **Τα βιβλία μου** shows only their own) and can delete any. Each user has a **storage limit** (1,024 MB until an administrator changes it under **Όριο χώρου ανά χρήστη**); the bar shows how much you use. A book that does not fit is refused with the reason: delete one or ask for a larger limit. **Administrators have no limit**, nor does the one user of an app without accounts.
+* The Library is in your **💾 backup** and comes back with a restore (a book already there is left out).
+
 ### 🔎 Search in Every Book
 **🔎 Αναζήτηση** (in Session History) finds a word or a phrase in all your books, in the originals and in the translations.
 * **Accents and capitals don't matter:** *φαρο* finds *φάρο*, *ΦΆΡΟΣ* and *Φάρου*.
@@ -983,6 +1002,7 @@ The **Session History** panel at the bottom of the page tracks all jobs (with us
 1. **Make a backup:** press **💾 Δημιουργία αντιγράφου** (tick **Μαζί και τα ηχητικά βιβλία** to include MP3 and M4B audiobooks: a much larger file). The progress shows; when it is ready, **⬇️ Λήψη αντιγράφου** downloads it. A large library takes a few minutes; the file stays ready to download for 24 hours. A book being translated at that moment is left out (the message says how many).
 2. **Restore:** choose the ZIP under **📥 Επαναφορά από αντίγραφο** and press **📥 Επαναφορά**. The books are added to yours. A book that is already here stays as it is; one that another user on this server also has comes in as a copy of your own. Glossary terms are added only where the Glossary has no term for that word, so your own spellings are never replaced.
 * With user accounts, a backup holds your own books (an administrator's: also the books from before accounts), and a restore adds them to the account that restores them.
+* **🏛️ The Library** is in the backup too, its books as they are. A restore puts them back in your Library: a book already there is left out, and with a storage limit, so is one that does not fit (the message says how many). An older BookApp cannot restore a backup with Library books (it asks to be updated first); one without them is as before.
 * A backup never contains Gemini API keys, user accounts or server settings. It is checked before anything is restored: a file that is not a BookApp backup, holds paths outside a book's folders, or does not fit on the server's disk is refused with the reason. A backup from anywhere is treated with care: the books' names and settings in it are cleaned as an upload's are, so even a tampered file can only bring in books.
 
 ---

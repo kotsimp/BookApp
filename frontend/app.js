@@ -124,6 +124,7 @@ function switchTab(tab) {
   btn.classList.add('active');
   btn.setAttribute('aria-selected', 'true');
   if (tab === 'insights' && typeof refreshInsightsPanel === 'function') refreshInsightsPanel();
+  if (tab === 'library' && typeof refreshLibraryBooks === 'function') refreshLibraryBooks();  // 🏛️ library_books.js
 }
 
 // ── Global Mode Switching: Basic vs Advanced ──────────────

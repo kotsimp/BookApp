@@ -71,6 +71,7 @@ _ADMIN_ONLY = (
     ("*", "/api/auth/audit", False),
     ("*", "/api/voices/health/check", False),
     ("*", "/api/catalog/check", False),
+    ("PUT", "/api/library/quota", False),  # every user's Library storage limit
 )
 
 _MESSAGES = {

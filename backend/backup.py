@@ -3,7 +3,9 @@ backup.py - A user's books in one ZIP file, and back: to keep them safe or to mo
 
 The ZIP holds bookapp-backup.json (the books' records, their series, the reading positions and the Glossary) and each
 book's files: jobs/<job id>/upload/... (the uploaded document) and jobs/<job id>/output/... (translations, Book
-Insights, covers, the names list; audiobooks unless left out).
+Insights, covers, the names list; audiobooks unless left out). 🏛️ The user's Library (backend/library_books.py), when
+it has books: their records in the manifest's "library" and their files as library/<book id>/<file name>; such a
+backup is version 2 (an older BookApp says it was made by a newer one), one without them stays version 1.
 
 Restoring adds the books to the signed-in user's. A book already here (the same id, the same user) is left as it is;
 one whose id another user's book has comes in under a new id. Glossary terms are added where the Glossary has none for
@@ -32,7 +34,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 BACKUP_DIR = BASE_DIR / "temp" / "backups"
 MANIFEST = "bookapp-backup.json"
 FORMAT = "bookapp-backup"
-VERSION = 1
+VERSION = 2  # 2: with the Library's books; a backup without them is still written as 1
 KEEP_SECONDS = 24 * 3600
 MAX_MANIFEST_BYTES = 64 * 1024 * 1024
 MAX_ENTRIES = 200_000  # a ZIP of millions of tiny entries is no backup of books
@@ -160,7 +162,8 @@ def _glossary_terms() -> Dict[str, Dict[str, str]]:
     return {c: dict(v) for c, v in terms.items() if isinstance(v, dict)}
 
 
-def build_backup(task: Dict[str, Any], owner: str, jobs: List[Any], include_audio: bool) -> Dict[str, Any]:
+def build_backup(task: Dict[str, Any], owner: str, jobs: List[Any], include_audio: bool,
+                 library: Optional[List[Dict[str, Any]]] = None) -> Dict[str, Any]:
     from backend.job_manager import _job_to_db_dict
     from backend import reading_sync, series
     BACKUP_DIR.mkdir(parents=True, exist_ok=True)
@@ -171,7 +174,10 @@ def build_backup(task: Dict[str, Any], owner: str, jobs: List[Any], include_audi
         busy = job.status in ("running", "queued") or not _UUID_RE.fullmatch(job.job_id or "")
         (skipped if busy else kept).append(job)
     files = {job.job_id: _book_files(job.job_id, include_audio) for job in kept}
-    total = sum(_size(p) for fs in files.values() for p, _ in fs) or 1
+    from backend import library_books
+    shelf = [(b, library_books.book_path(b)) for b in (library or []) if library_books.valid_id(b.get("id"))]
+    shelf = [(b, path) for b, path in shelf if path.is_file()]
+    total = (sum(_size(p) for fs in files.values() for p, _ in fs) + sum(_size(p) for _, p in shelf)) or 1
     ids = {j.job_id for j in kept}
     records = []
     for job in kept:
@@ -179,13 +185,16 @@ def build_backup(task: Dict[str, Any], owner: str, jobs: List[Any], include_audi
         rec["upload_name"] = Path(job.file_path or "").name
         records.append(rec)
     manifest = {
-        "format": FORMAT, "version": VERSION, "created": time.time(), "audio": bool(include_audio),
+        "format": FORMAT, "version": VERSION if shelf else 1, "created": time.time(), "audio": bool(include_audio),
         "jobs": records,
         "series": [{"name": s["name"], "books": [b for b in s["books"] if b in ids]}
                    for s in series.list_series(owner) if any(b in ids for b in s["books"])],
         "reading": reading_sync.export_for(owner, ids),
         "glossary": _glossary_terms(),
     }
+    if shelf:
+        manifest["library"] = [{k: b.get(k) for k in ("id", "title", "author", "language", "format", "file_name",
+                                                      "source", "added_at")} for b, _ in shelf]
     target = BACKUP_DIR / f"{task['id']}.zip"
     part = target.with_suffix(".zip.part")
     task["file"] = str(part)
@@ -203,18 +212,27 @@ def build_backup(task: Dict[str, Any], owner: str, jobs: List[Any], include_audi
                         continue  # made again or removed meanwhile
                     done += _size(path)
                     task["progress"] = min(99, int(done * 100 / total))
+            for book, path in shelf:  # the Library's files, as they are (most are compressed already)
+                task["step"] = book.get("title") or book["id"]
+                try:
+                    z.write(path, f"library/{book['id']}/{path.name}", compress_type=zipfile.ZIP_STORED)
+                except FileNotFoundError:
+                    continue  # deleted meanwhile
+                done += _size(path)
+                task["progress"] = min(99, int(done * 100 / total))
         os.replace(part, target)
     finally:
         part.unlink(missing_ok=True)
     task["file"] = str(target)
     task["file_name"] = f"BookApp-backup-{time.strftime('%Y-%m-%d')}.zip"
     return {"books": len(kept), "skipped": [j.file_name for j in skipped], "audio": bool(include_audio),
-            "series": len(manifest["series"])}
+            "series": len(manifest["series"]), "library": len(shelf)}
 
 
-def start_backup(owner: str, jobs: List[Any], include_audio: bool) -> str:
+def start_backup(owner: str, jobs: List[Any], include_audio: bool,
+                 library: Optional[List[Dict[str, Any]]] = None) -> str:
     task = _new_task("backup", owner)
-    _run(task, lambda t: build_backup(t, owner, jobs, include_audio))
+    _run(task, lambda t: build_backup(t, owner, jobs, include_audio, library))
     return task["id"]
 
 
@@ -239,7 +257,7 @@ def _members(z: zipfile.ZipFile) -> Dict[str, List[Tuple[zipfile.ZipInfo, str, L
         raise BackupError(f"Το αρχείο έχει πάρα πολλά αρχεία (πάνω από {MAX_ENTRIES}).")
     for info in z.infolist():
         name = info.filename
-        if name == MANIFEST or name.endswith("/"):
+        if name == MANIFEST or name.endswith("/") or _library_member(name):
             continue
         parts = name.split("/")
         if (len(parts) < 4 or parts[0] != "jobs" or not _UUID_RE.fullmatch(parts[1])
@@ -247,6 +265,52 @@ def _members(z: zipfile.ZipFile) -> Dict[str, List[Tuple[zipfile.ZipInfo, str, L
             raise BackupError(f"Το αρχείο δεν είναι αντίγραφο ασφαλείας του BookApp (άγνωστη εγγραφή: {name[:80]}).")
         by_job.setdefault(parts[1], []).append((info, parts[2], parts[3:]))
     return by_job
+
+
+_LIBRARY_ID_RE = re.compile(r"[0-9a-f]{12}")
+
+
+def _library_member(name: str) -> Optional[Tuple[str, str]]:
+    """(book id, file name) of a Library entry: library/<12 hex>/<one safe name>; None for anything else."""
+    parts = name.split("/")
+    if len(parts) == 3 and parts[0] == "library" and _LIBRARY_ID_RE.fullmatch(parts[1]) and _safe_parts(parts[2:]):
+        return parts[1], parts[2]
+    return None
+
+
+def _restore_library(z: zipfile.ZipFile, manifest: Dict[str, Any], owner: str, admin: bool,
+                     task: Dict[str, Any]) -> Tuple[int, List[str]]:
+    """The backup's Library books into the owner's Library: (how many came in, the titles left out: the same file
+    there already, the storage limit reached, a format it does not keep)."""
+    from backend import auth, library_books
+    members = {}
+    for info in z.infolist():
+        found = _library_member(info.filename)
+        if found:
+            members[found[0]] = (info, found[1])
+    limit = None if (admin or not auth.is_enabled()) else library_books.get_quota_mb() * 1024 * 1024
+    added, left = 0, []
+    staging = library_books.STORE_DIR / ".incoming"
+    staging.mkdir(parents=True, exist_ok=True)
+    for raw in manifest.get("library") or []:
+        if not isinstance(raw, dict) or str(raw.get("id")) not in members:
+            continue
+        info, file_name = members[str(raw["id"])]
+        title = _text(raw.get("title"), 300) or file_name
+        task["step"] = title
+        tmp = staging / f"{uuid.uuid4().hex}{Path(file_name).suffix.lower()[:10]}"
+        try:
+            with z.open(info) as src, open(tmp, "wb") as out:
+                shutil.copyfileobj(src, out, 1024 * 1024)
+            library_books.add_file(owner, tmp, file_name, limit_bytes=limit, title=title,
+                                   author=_text(raw.get("author"), 200), language=_text(raw.get("language"), 20),
+                                   source=_text(raw.get("source"), 20), move=True)
+            added += 1
+        except library_books.LibraryError:
+            left.append(title)
+        finally:
+            tmp.unlink(missing_ok=True)
+    return added, left
 
 
 def _read_manifest(z: zipfile.ZipFile) -> Dict[str, Any]:
@@ -404,7 +468,8 @@ def restore(task: Dict[str, Any], owner: str, zip_path: Path, admin: bool = Fals
             task["step"] = "check"
             manifest = _read_manifest(z)
             by_job = _members(z)
-            needed = sum(i.file_size for ms in by_job.values() for i, _, _ in ms)
+            needed = (sum(i.file_size for ms in by_job.values() for i, _, _ in ms)
+                      + sum(i.file_size for i in z.infolist() if _library_member(i.filename)))
             free = shutil.disk_usage(output_dir).free
             if needed > free - DISK_MARGIN:
                 raise BackupError(f"Δεν υπάρχει αρκετός χώρος στον δίσκο: χρειάζονται {needed // 2**20} MB, "
@@ -475,12 +540,14 @@ def restore(task: Dict[str, Any], owner: str, zip_path: Path, admin: bool = Fals
                 series_count += 1
             positions = reading_sync.import_for(owner, manifest.get("reading") or {}, job_map)
             glossary_added = _merge_glossary(manifest.get("glossary"))
+            library_added, library_left = _restore_library(z, manifest, owner, admin, task)
     except zipfile.BadZipFile:
         raise BackupError("Το αρχείο δεν είναι έγκυρο ZIP.")
     finally:
         Path(zip_path).unlink(missing_ok=True)
     return {"restored": len(restored), "already_here": kept_here, "renamed": renamed, "series": series_count,
-            "positions": positions, "glossary_added": glossary_added, "titles": restored[:50]}
+            "positions": positions, "glossary_added": glossary_added, "titles": restored[:50],
+            "library": library_added, "library_left": library_left[:50]}
 
 
 def start_restore(owner: str, zip_path: Path, admin: bool = False) -> str:

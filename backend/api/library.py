@@ -335,11 +335,17 @@ class BackupRequest(BaseModel):
 async def backup_start(req: BackupRequest):
     """Starts a backup of the user's books; GET /api/backup/<task> follows it, .../download hands it out."""
     from backend import auth, backup
+    from backend import library_books
     owner = _owner()
-    jobs = await asyncio.to_thread(backup.owner_jobs, owner, _is_admin(), not auth.is_enabled())
-    if not jobs:
+    admin, everyone = _is_admin(), not auth.is_enabled()
+    jobs = await asyncio.to_thread(backup.owner_jobs, owner, admin, everyone)
+    # 🏛️ the Library's books, chosen as the jobs are: the user's own (an administrator's also from before accounts)
+    shelf = await asyncio.to_thread(library_books.list_books,
+                                    lambda o: everyone or o == (owner or "") or (admin and o == ""))
+    if not jobs and not shelf:
         raise HTTPException(404, "Δεν υπάρχουν βιβλία για αντίγραφο ασφαλείας.")
-    return {"task_id": backup.start_backup(owner, jobs, req.include_audio), "books": len(jobs)}
+    return {"task_id": backup.start_backup(owner, jobs, req.include_audio, shelf), "books": len(jobs),
+            "library": len(shelf)}
 
 
 @router.post("/api/backup/restore")

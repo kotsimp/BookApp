@@ -7,7 +7,9 @@ connections.py - The link to the user's reading devices.
                      Its first page lists every book, newest first, as it always has. Above them, folders appear when
                      they hold something: Series (each series' books in their order), Reading now (the books the
                      reading apps synced a position for, last read first) and, in a library of more than 30 books,
-                     Recent (the books finished or changed most recently).
+                     Recent (the books finished or changed most recently). 🏛️ The user's Library (backend/library_books.py):
+                     a folder of all its books, and the books uploaded to it on the first page too, after the
+                     translations (a translation put in the Library is on the first page already as a translation).
 """
 
 import asyncio
@@ -230,6 +232,48 @@ async def _prepare_comics(todo) -> None:
             _PREPARING.discard(str(target))
 
 
+# ---- 🏛️ the Library's books (backend/library_books.py): kept as they are, each in its own format ----
+
+def _library_books(own) -> list:
+    """The Library's books of the catalogue's user (an administrator's also those from before accounts), the newest
+    first. Never stops the catalogue: an unreadable Library is an empty one here."""
+    import types
+    from backend import library_books
+    try:
+        return library_books.list_books(lambda owner: own(types.SimpleNamespace(owner=owner)))[:MAX_ENTRIES]
+    except Exception as e:
+        logger.warning(f"E-reader catalogue: the Library left out: {e}")
+        return []
+
+
+def _library_entry(book: dict, base: str) -> str:
+    from backend import library_books
+    fmt = book.get("format") or ""
+    media = library_books.FORMATS.get(fmt, "application/octet-stream")
+    size = f"{(book.get('size') or 0) / 2**20:.1f} MB"
+    parts = [
+        "<entry>",
+        f"<title>{escape(book.get('title') or 'Book')}</title>",
+        f"<id>urn:bookapp:library:{book['id']}</id>",
+        f"<updated>{_iso(book.get('added_at') or 0)}</updated>",
+        f"<author><name>{escape(book.get('author') or 'BookApp')}</name></author>",
+    ]
+    if book.get("language"):
+        parts.append(f"<dc:language>{escape(book['language'])}</dc:language>")
+    parts.append(f"<content type=\"text\">{escape(f'{fmt.upper()} · {size}')}</content>")
+    href = quoteattr(f"{base}library/{book['id']}/{quote(book.get('file_name') or 'book')}")
+    parts.append(f'<link rel="http://opds-spec.org/acquisition" href={href} type="{media}" title={quoteattr(fmt.upper())}/>')
+    parts.append("</entry>")
+    return "".join(parts)
+
+
+def _library_feed(token: str, own) -> str:
+    books = _library_books(own)
+    body = "".join(_library_entry(b, f"/opds/{token}/") for b in books)
+    return _sub_feed(token, "library", "Βιβλιοθήκη · Library", body,
+                     _iso(max((float(b.get("added_at") or 0) for b in books), default=0)))
+
+
 def _feed(token: str, own) -> str:
     base = f"/opds/{token}/"
     jobs = _catalogue_jobs(own)
@@ -245,7 +289,12 @@ def _feed(token: str, own) -> str:
         f'<link rel="start" href={quoteattr(base)} type="{FEED_TYPE}"/>'
     )
     folders = _folders(token, jobs, feed_id, updated)
-    return head + "".join(folders) + "".join(_entry(j, base) for j in jobs) + "</feed>"
+    library = _library_books(own)
+    if library:  # 🏛️ the Library's folder first, then its uploaded books after the translations
+        folders.insert(0, _folder(feed_id, "library", "Βιβλιοθήκη · Library", f"{len(library)}", f"{base}library/",
+                                  FEED_TYPE, updated))
+    uploaded = "".join(_library_entry(b, base) for b in library if b.get("source") != "translation")
+    return head + "".join(folders) + "".join(_entry(j, base) for j in jobs) + uploaded + "</feed>"
 
 
 # ---- the folders above the books: series, reading now, recent ----
@@ -422,6 +471,35 @@ async def opds_reading(token: str):
 @router.api_route("/opds/{token}/recent/", methods=_GET_HEAD)
 async def opds_recent(token: str):
     return await _catalogue_page(token, lambda own: _recent_feed(token, own))
+
+
+@router.api_route("/opds/{token}/library", methods=_GET_HEAD)
+@router.api_route("/opds/{token}/library/", methods=_GET_HEAD)
+async def opds_library(token: str):
+    return await _catalogue_page(token, lambda own: _library_feed(token, own))
+
+
+@router.api_route("/opds/{token}/library/{book_id}/{filename}", methods=_GET_HEAD)
+async def opds_library_book(token: str, book_id: str, filename: str):
+    """A book of the Library, its file as it was put there (the file name at the end is for the reader app)."""
+    import types
+    from fastapi.responses import FileResponse
+    from backend import library_books
+    from backend.request_context import reset_current_user
+    if not library_books.valid_id(book_id):
+        raise HTTPException(404, "Not found.")
+    ctx, own = _catalogue_user(token)
+    try:
+        book = library_books.get_book(book_id)
+        if not book or not own(types.SimpleNamespace(owner=book.get("owner") or "")):
+            raise HTTPException(404, "Not found.")
+        path = library_books.book_path(book)
+        if not path.is_file():
+            raise HTTPException(404, "Not found.")
+        return FileResponse(str(path), media_type=library_books.FORMATS.get(book.get("format"), "application/octet-stream"),
+                            filename=book.get("file_name") or path.name)
+    finally:
+        reset_current_user(ctx)
 
 
 @router.api_route("/opds/{token}/book/{job_id}/{kind}/{filename}", methods=_GET_HEAD)

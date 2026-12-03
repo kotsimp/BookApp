@@ -9,8 +9,8 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <link rel="stylesheet" href="style.css?v=2.43.0" />
-  <script src="i18n.js?v=1.35.0"></script>
+  <link rel="stylesheet" href="style.css?v=2.44.0" />
+  <script src="i18n.js?v=1.36.0"></script>
   <script src="theme.js?v=1.0.0"></script>
   <!-- App icon: SVG for Chrome/Firefox/Edge, PNG/ICO for Safari, apple-touch-icon for the iPhone/iPad home screen -->
   <link rel="icon" href="favicon.ico" sizes="48x48" />
@@ -84,6 +84,10 @@
     <button class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-insights" id="btn-insights" onclick="switchTab('insights')">
       <span class="tab-icon">💡</span>
       <span class="tab-label">Book Insights</span>
+    </button>
+    <button class="tab-btn" role="tab" aria-selected="false" aria-controls="tab-library" id="btn-library" onclick="switchTab('library')">
+      <span class="tab-icon">🏛️</span>
+      <span class="tab-label">Βιβλιοθήκη</span>
     </button>
     <button class="tab-btn tab-btn-tool" id="btn-glossary" onclick="openGlossaryModal()" title="Γλωσσάρι (Glossary)" style="margin-left:auto">
       <span class="tab-icon">📚</span>
@@ -609,6 +613,9 @@
         </button>
         <button class="btn btn-outline" onclick="openReaderModal()" id="tr-read-now-btn" style="display:inline-flex; align-items:center; gap:8px; border-color:var(--emerald); color:var(--emerald); font-weight:600">
           📖 Διαβάστε Τώρα (Reader)
+        </button>
+        <button type="button" class="btn btn-outline" onclick="addTranslationToLibrary()" id="tr-library-btn" title="Η μετάφραση, στη μορφή που διαλέξατε, μπαίνει στη Βιβλιοθήκη σας και στις εφαρμογές e-reader" style="display:inline-flex; align-items:center; gap:8px; border-color:var(--amber); color:var(--amber); font-weight:600">
+          🏛️ Στη Βιβλιοθήκη
         </button>
         <button class="btn btn-secondary" onclick="openEditor()" id="tr-edit-btn" style="display:inline-flex; align-items:center; gap:8px">
           ✏️ Review &amp; Edit (Έλεγχος)
@@ -1324,6 +1331,69 @@
     </div>
   </section>
 
+  <!-- ════════════════════════════════════
+       TAB 4: 🏛️ ΒΙΒΛΙΟΘΗΚΗ (library_books.js, backend/library_books.py)
+       ════════════════════════════════════ -->
+  <section id="tab-library" class="tab-content" role="tabpanel" aria-labelledby="btn-library">
+    <div class="card animate-in" id="lib-card">
+      <div class="card-title">
+        <span class="card-title-icon">🏛️</span>
+        Βιβλιοθήκη
+      </div>
+      <p class="lib-intro">Τα βιβλία σας όπως είναι, σε οποιαδήποτε γλώσσα: για λήψη και για τις εφαρμογές e-reader (📲 Συσκευές). Δεν μεταφράζονται, εκτός αν το ζητήσετε.</p>
+      <div class="upload-zone" id="lib-upload-zone"
+           onclick="document.getElementById('lib-file-input').click()"
+           ondragover="handleDragOver(event, 'lib-upload-zone')"
+           ondragleave="handleDragLeave(event, 'lib-upload-zone')"
+           ondrop="handleLibraryDrop(event)"
+           role="button" tabindex="0"
+           aria-label="Ανέβασμα βιβλίων στη Βιβλιοθήκη">
+        <span class="upload-icon">🏛️</span>
+        <h3>Ρίξτε εδώ τα βιβλία σας</h3>
+        <p>ή κάντε κλικ για επιλογή αρχείων · έως 250 MB το καθένα</p>
+        <div class="file-types">
+          <span class="file-badge">EPUB</span>
+          <span class="file-badge">PDF</span>
+          <span class="file-badge">MOBI</span>
+          <span class="file-badge">AZW3</span>
+          <span class="file-badge">FB2</span>
+          <span class="file-badge">CBZ</span>
+          <span class="file-badge">CBR</span>
+          <span class="file-badge">DJVU</span>
+          <span class="file-badge">DOCX</span>
+          <span class="file-badge">RTF</span>
+          <span class="file-badge">TXT</span>
+        </div>
+        <input type="file" id="lib-file-input" multiple hidden accept=".epub,.pdf,.mobi,.azw3,.azw,.fb2,.cbz,.cbr,.djvu,.docx,.rtf,.txt" onchange="handleLibraryFileSelect(event)" />
+      </div>
+      <div class="lib-upload-status" id="lib-upload-status" role="status" aria-live="polite"></div>
+      <div class="lib-usage" id="lib-usage">
+        <span id="lib-usage-text"></span>
+        <div class="lib-usage-track" id="lib-usage-track" hidden><div class="lib-usage-bar" id="lib-usage-bar"></div></div>
+      </div>
+      <div class="lib-admin" id="lib-admin" hidden>
+        <label class="sample-field">Όριο χώρου ανά χρήστη
+          <input type="number" id="lib-quota-mb" class="sample-input lib-quota-input" min="1" inputmode="numeric" aria-label="Όριο χώρου ανά χρήστη σε MB" /> MB
+        </label>
+        <button type="button" class="btn-sm btn-outline" onclick="saveLibraryQuota()">💾 Αποθήκευση ορίου</button>
+        <span class="sample-hint">Οι διαχειριστές δεν έχουν όριο.</span>
+        <select id="lib-scope" class="form-select-sm" onchange="libraryScopeChanged(this.value)" aria-label="Ποιανού τα βιβλία βλέπετε">
+          <option value="all">Όλοι οι χρήστες</option>
+          <option value="mine">Τα βιβλία μου</option>
+        </select>
+      </div>
+    </div>
+    <div class="card animate-in" id="lib-list-card">
+      <div class="card-title">
+        <span class="card-title-icon">📖</span>
+        Τα βιβλία <span class="lib-count" id="lib-count"></span>
+      </div>
+      <input type="search" id="lib-filter" class="form-input" placeholder="Αναζήτηση τίτλου ή συγγραφέα" aria-label="Αναζήτηση τίτλου ή συγγραφέα" oninput="libraryFilterChanged(this.value)" />
+      <div id="lib-list" class="lib-list"></div>
+      <nav class="history-pager" id="lib-pager" aria-label="Σελίδες βιβλιοθήκης" hidden></nav>
+    </div>
+  </section>
+
   <!-- ── Session History ── -->
   <section class="history-section" id="history-section">
     <div class="history-title">
@@ -1999,7 +2069,7 @@
           <li>Οι φωνές του ηχητικού βιβλίου (Microsoft Edge), οι δύο φωνές, το M4B με κεφάλαια και εξώφυλλο, και η <strong>🎧 Δημιουργία ήχου</strong> στα Book Insights.</li>
           <li>Το <strong>📊 Το βιβλίο με μια ματιά</strong>, η αναγνώριση είδους και γλώσσας, η εκτίμηση των αιτημάτων και ο <strong>🔍 Τελικός αυτόματος έλεγχος ποιότητας</strong>.</li>
           <li>Το Γλωσσάρι και οι προτάσεις του, τα ονόματα των σειρών, η σελίδα «Πρόσωπα» του EPUB (από τα πρόσωπα που έχετε ήδη φτιάξει), ο <strong>✏️ Έλεγχος &amp; διόρθωση</strong>, το δίγλωσσο κείμενο και όλες οι λήψεις.</li>
-          <li>Η <strong>🔎 Αναζήτηση</strong>, ο κατάλογος e-reader, ο συγχρονισμός της ανάγνωσης, οι συσκευές, το αντίγραφο ασφαλείας και οι λογαριασμοί.</li>
+          <li>Η <strong>🏛️ Βιβλιοθήκη</strong>, η <strong>🔎 Αναζήτηση</strong>, ο κατάλογος e-reader, ο συγχρονισμός της ανάγνωσης, οι συσκευές, το αντίγραφο ασφαλείας και οι λογαριασμοί.</li>
           <li>Ό,τι έχει ήδη γίνει: μια περίληψη ή μια ερώτηση ξανά, ή ένα κείμενο που έχει ήδη μεταφραστεί, έρχεται από ό,τι κρατήθηκε, χωρίς αίτημα.</li>
         </ul>
         <h4 id="help-el-g-paid">💳 Claude και OpenAI (επί πληρωμή) <a class="help-top" href="#help-el-toc" onclick="return helpJump(this)" title="Περιεχόμενα" aria-label="Περιεχόμενα">⬆</a></h4>
@@ -2015,6 +2085,7 @@
           <li><strong>📚 Γλωσσάρι</strong>: σταθερή μετάφραση για ονόματα και όρους σε όλο το βιβλίο.</li>
           <li><strong>🕑 Ιστορικό εργασιών</strong>: κατεβάζετε ξανά ή συνεχίζετε παλαιότερες εργασίες. Οι πιο πρόσφατες πρώτες, 10 ανά σελίδα: <strong>‹ Προηγούμενη</strong> και <strong>Επόμενη ›</strong> κάτω από τη λίστα. Με <strong>🙈 Απόκρυψη ιστορικού</strong> η λίστα κρύβεται και με <strong>👁️ Εμφάνιση ιστορικού</strong> ξαναφαίνεται· η επιλογή σας μένει σε αυτόν τον browser.</li>
           <li><strong>📲 Συσκευές</strong>: κατάλογος για εφαρμογές e-reader (OPDS) και συγχρονισμός της θέσης ανάγνωσης με το KOReader και το Readest.</li>
+          <li><strong>🏛️ Βιβλιοθήκη</strong>: τα δικά σας βιβλία όπως είναι, σε οποιαδήποτε γλώσσα και μορφή (EPUB, PDF, MOBI, AZW3, FB2, CBZ, CBR, DJVU, DOCX, RTF, TXT), για λήψη και για το e-reader (φάκελος «Βιβλιοθήκη» στον κατάλογο). Με <strong>🌐 Αποστολή για μετάφραση</strong> και <strong>🎧 Δημιουργία audiobook</strong> ένα αντίγραφο ανεβαίνει σε εκείνη την καρτέλα, με τους ελέγχους της. Μια μετάφραση μπαίνει μόνο όταν πατήσετε <strong>🏛️ Στη Βιβλιοθήκη</strong>. Με λογαριασμούς κάθε χρήστης βλέπει μόνο τα δικά του, με όριο χώρου που ορίζει ο διαχειριστής· ο διαχειριστής τα βλέπει όλα και δεν έχει όριο.</li>
           <li><strong>📚 Σειρές</strong> (στο Ιστορικό ή κάτω από το αρχείο): τα βιβλία μιας σειράς γράφουν τα ονόματα ίδια, όπως τα έγραψαν τα προηγούμενα βιβλία και όπως τα διορθώσατε.</li>
           <li><strong>💡 Προτάσεις στο Γλωσσάρι</strong>: μετά από κάθε μετάφραση προτείνονται τα ονόματα που χρησιμοποίησε, και όσα γράψατε αλλιώς στον Έλεγχο &amp; Διόρθωση. Μπαίνουν στο Γλωσσάρι μόνο αν τα δεχτείτε· το «Απόρριψη όλων» τα απορρίπτει όλα μαζί. Όσα η μετάφραση έγραψε σε ελληνικά που μοιάζουν λάθος (π.χ. «Περνερσότητα») παίρνουν 🤔, με τον λόγο και μια καλύτερη μορφή που μπαίνει με ένα κλικ, και μένουν έξω από την «Αποδοχή όλων».</li>
           <li><strong>👥 Σελίδα «Πρόσωπα»</strong>: στην αρχή του EPUB, από τα 👥 Πρόσωπα &amp; όροι του Book Insights, όπως τα γνωρίζει ο αναγνώστης όταν πρωτοεμφανίζονται.</li>
@@ -2222,7 +2293,7 @@
           <li>The audiobook voices (Microsoft Edge), two voices, M4B with chapters and cover, and <strong>🎧 Create audio</strong> in Book Insights.</li>
           <li><strong>📊 The book at a glance</strong>, the genre and language detection, the estimate of requests and the <strong>🔍 Final automatic quality check</strong>.</li>
           <li>The Glossary and its suggestions, series names, the EPUB's Characters page (from characters you already made), <strong>✏️ Review &amp; Edit</strong>, the bilingual text and every download.</li>
-          <li><strong>🔎 Search</strong>, the e-reader catalogue, reading sync, devices, backup and accounts.</li>
+          <li>The <strong>🏛️ Library</strong>, <strong>🔎 Search</strong>, the e-reader catalogue, reading sync, devices, backup and accounts.</li>
           <li>Anything already made: a summary or a question asked again, or text already translated, comes from what was kept, with no request.</li>
         </ul>
         <h4 id="help-en-g-paid">💳 Claude and OpenAI (paid) <a class="help-top" href="#help-en-toc" onclick="return helpJump(this)" title="Contents" aria-label="Contents">⬆</a></h4>
@@ -2238,6 +2309,7 @@
           <li><strong>📚 Glossary</strong>: a fixed translation for names and terms across the whole book.</li>
           <li><strong>🕑 Session History</strong>: download again or continue earlier jobs. The newest first, 10 to a page: <strong>‹ Previous</strong> and <strong>Next ›</strong> under the list. <strong>🙈 Hide session history</strong> folds the list away and <strong>👁️ Show session history</strong> brings it back; your choice stays in this browser.</li>
           <li><strong>📲 Devices</strong>: a catalogue for e-reader apps (OPDS) and reading-position sync with KOReader and Readest.</li>
+          <li><strong>🏛️ Library</strong>: your own books as they are, in any language and format (EPUB, PDF, MOBI, AZW3, FB2, CBZ, CBR, DJVU, DOCX, RTF, TXT), to download and for your e-reader (the «Library» folder of the catalogue). <strong>🌐 Send to translation</strong> and <strong>🎧 Create audiobook</strong> upload a copy to that tab, with its checks. A translation goes in only when you press <strong>🏛️ To the Library</strong>. With accounts each user sees only their own, with a storage limit an administrator sets; an administrator sees them all and has no limit.</li>
           <li><strong>📚 Series</strong> (in Session History or under the file): the books of a series write the names the same way, as the earlier books wrote them and as you corrected them.</li>
           <li><strong>💡 Glossary suggestions</strong>: after each translation, the names it used are suggested, and those you wrote another way in Review &amp; Edit. They go into the Glossary only if you accept them; “Dismiss all” dismisses them all at once. Those whose Greek looks wrong (no real Greek word, misspelt or wrongly accented) get 🤔, with the reason and a better form you can add with one click, and are left out of “Accept all”.</li>
           <li><strong>👥 «Characters» page</strong>: at the start of the EPUB, from 👥 Characters &amp; terms in Book Insights, as the reader first meets them.</li>
@@ -2429,11 +2501,12 @@
   <button type="button" class="btn-sm btn-outline" onclick="hideFileReady()" aria-label="Κλείσιμο">✖</button>
 </div>
 
-<script src="app.js?v=2.40.0"></script>
+<script src="app.js?v=2.41.0"></script>
 <script src="languages.js?v=1.3.0"></script>
 <script src="insights.js?v=2.22.0"></script>
-<script src="library.js?v=1.3.0"></script>
+<script src="library.js?v=1.4.0"></script>
 <script src="insights_series.js?v=1.0.1"></script>
+<script src="library_books.js?v=1.0.0"></script>
 <script src="pairing.js?v=2.9.1"></script>
 <script src="auth.js?v=1.1.4"></script>
 <script src="ai_engine.js?v=1.2.0"></script>

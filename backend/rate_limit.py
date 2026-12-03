@@ -29,6 +29,8 @@ MAX_KEYS = 10000     # (who, group) pairs kept; the oldest go first
 _EXACT: Dict[Tuple[str, str], str] = {
     ("POST", "/api/upload"): "upload",
     ("POST", "/api/backup/restore"): "upload",
+    ("POST", "/api/library/books"): "upload",           # 🏛️ a book into the Library
+    ("POST", "/api/library/books/from-job"): "upload",  # ...or a finished translation
     ("POST", "/api/translate"): "job",
     ("POST", "/api/audiobook"): "job",
     ("POST", "/api/polish"): "job",

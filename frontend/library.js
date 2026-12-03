@@ -693,6 +693,8 @@ async function startRestore() {
       const parts = [`✅ Επαναφέρθηκαν ${r.restored} βιβλία.`];
       if ((r.already_here || []).length) parts.push(`${r.already_here.length} υπήρχαν ήδη.`);
       if (r.glossary_added) parts.push(`${r.glossary_added} όροι μπήκαν στο Γλωσσάρι.`);
+      if (r.library) parts.push(`${r.library} βιβλία μπήκαν στη Βιβλιοθήκη.`);  // 🏛️ library_books.js
+      if ((r.library_left || []).length) parts.push(`${r.library_left.length} βιβλία της Βιβλιοθήκης δεν μπήκαν (υπήρχαν ήδη ή δεν χωρούσαν).`);
       setDevicesStatus('restore-status', parts.join(' '));
       if (typeof refreshHistory === 'function') refreshHistory();
     });

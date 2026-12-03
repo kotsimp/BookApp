@@ -2186,6 +2186,31 @@ body.auth-on:not(.auth-admin) .auth-admin-only { display: none !important; }
 /* pages of 10 jobs */
 .history-pager { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 8px 14px; margin-top: 14px; font-size: 0.85rem; color: var(--text-secondary); }
 .history-pager[hidden] { display: none; }
+/* 🏛️ Βιβλιοθήκη (library_books.js) */
+.lib-intro { font-size: 0.86rem; color: var(--text-secondary); margin: 0 0 14px; line-height: 1.5; }
+.lib-upload-status { font-size: 0.85rem; color: var(--text-secondary); margin-top: 10px; overflow-wrap: anywhere; }
+.lib-upload-status:empty { display: none; }
+.lib-usage { margin-top: 12px; font-size: 0.85rem; color: var(--text-secondary); }
+.lib-usage-track { height: 6px; border-radius: 3px; background: var(--bg-input); margin-top: 6px; overflow: hidden; max-width: 420px; }
+.lib-usage-track[hidden] { display: none; }
+.lib-usage-bar { height: 100%; width: 0; background: var(--violet); }
+.lib-usage-bar.full { background: var(--rose); }
+.lib-admin { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); font-size: 0.85rem; color: var(--text-secondary); }
+.lib-admin[hidden] { display: none; }
+.lib-quota-input { width: 6.5em; }
+.lib-count { font-size: 0.85rem; font-weight: 600; color: var(--text-muted); }
+#lib-filter { margin-bottom: 12px; }
+.lib-list { display: flex; flex-direction: column; gap: 10px; }
+.lib-empty { font-size: 0.9rem; color: var(--text-muted); margin: 0; }
+.lib-book { display: flex; align-items: flex-start; gap: 12px; padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-md); background: var(--bg-input); }
+.lib-book-icon { font-size: 1.6rem; flex: none; line-height: 1.2; }
+.lib-book-info { flex: 1 1 auto; min-width: 0; }
+.lib-book-title { font-weight: 600; color: var(--text-primary); overflow-wrap: anywhere; }
+.lib-book-author { font-size: 0.85rem; color: var(--text-secondary); overflow-wrap: anywhere; }
+.lib-book-meta { font-size: 0.8rem; color: var(--text-muted); margin-top: 3px; overflow-wrap: anywhere; }
+.lib-book-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
+.lib-book-actions .btn-sm:disabled { opacity: 0.45; cursor: not-allowed; }
+.lib-delete { color: var(--rose); border-color: rgba(244, 63, 94, 0.4); }
 .history-page-info { text-align: center; }
 /* a phone: "Page 1 of 3 · 27 jobs" on a line of its own, the two buttons side by side under it */
 @media (max-width: 480px) {
