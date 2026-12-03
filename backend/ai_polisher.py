@@ -311,12 +311,15 @@ POLISH_WHY = {
 }
 
 
-def polish_notes(report: Optional[dict]) -> list[str]:
-    """The finished audiobook's notes about text read as it was written, without AI Polish for spoken audio: one per
-    reason, with its share of the text (none: [])."""
+def polish_notes(report: Optional[dict], kind: str = "audio") -> list[str]:
+    """What AI Polish left as it was, and why: one note per reason, with its share of the text (none: []).
+    kind 'audio': the audiobook's last step (parts joined with ';'); 'text': the editor's AI Polish (sentences)."""
     report = report or {}
     reasons = report.get("reasons") or {}
     total = int(report.get("chars", 0) or 0)
+    if kind == "text":
+        return [f"AI Polish left {_share(int(reasons[why]), total)}% of the text as it was, {POLISH_WHY[why]}."
+                for why in ("quota", "unavailable", "answers") if int(reasons.get(why, 0) or 0) > 0]
     return [f"{_share(int(reasons[why]), total)}% of the text is read as written, without AI Polish for spoken audio, "
             f"{POLISH_WHY[why]}" for why in ("quota", "unavailable", "answers") if int(reasons.get(why, 0) or 0) > 0]
 

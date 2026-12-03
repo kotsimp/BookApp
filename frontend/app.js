@@ -4857,7 +4857,9 @@ async function runAiPolish() {
     stepEl.innerHTML = '<span class="status-dot"></span> Completed!';
     if (pagesEl) pagesEl.textContent = 'Complete';
 
-    toast('✨ AI Polish complete! Text has been refined.', 'success');
+    // what AI Polish left as it was (Gemini not answering, an unusable answer, the daily limit): said, never silently
+    if (data.note) toast(`⚠️ ${data.note}`, 'warning');
+    else toast('✨ AI Polish complete! Text has been refined.', 'success');
     if (typeof notifyPaidUsage === 'function') notifyPaidUsage(null, data.gemini_usage);  // Claude / OpenAI: the cost
 
     // Update job state and show result card so user can download the polished file in any format
@@ -4865,7 +4867,9 @@ async function runAiPolish() {
     showResult('tr', { has_output: true, job_id: data.job_id });
     const meta = document.getElementById('tr-result-meta');
     if (meta) {
-      meta.textContent = 'Your document has been polished with Gemini AI. Click below to download the file.';
+      meta.textContent = data.note
+        ? `⚠️ ${data.note}`
+        : 'Your document has been polished with Gemini AI. Click below to download the file.';
     }
 
     // If editor is open, put the polished text into it and clear dirty flag

@@ -607,6 +607,30 @@ class TestAudiobookPolish(unittest.TestCase):
         self.assertNotIsInstance(cm.exception, GeminiUnavailableError)
         self.assertEqual(gemini.calls, 2, "one more try after a short pause, as before")
 
+    def test_the_editors_polish_says_what_it_left(self):
+        print("-> The editor's ✨ AI Polish: a part Gemini did not answer stays as it was, and the result says so...")
+        import backend.main as main_mod
+        from backend.job_manager import get_job
+        left = {"share": 4}
+
+        async def polish(*, text, report=None, **kw):
+            report["chars"] = len(text)
+            if left["share"]:
+                record_free_engine(report, len(text) // left["share"], "unavailable")
+            return "ΕΠΙΜΕΛΗΜΕΝΟ " + text
+        text = "Ο φύλακας του φάρου ανέβαινε κάθε βράδυ τις στενές σκάλες. " * 8
+        with mock.patch("backend.ai_polisher.polish_text_with_gemini", new=polish), \
+             mock.patch("backend.gemini_key_pool.resolve_gemini_api_key", return_value="test-key"):
+            res = asyncio.run(main_mod.polish_translation(main_mod.PolishRequest(text=text, style="formal")))
+            self.assertEqual(res["note"], "AI Polish left 25% of the text as it was, because Gemini was not answering.")
+            self.assertEqual(get_job(res["job_id"]).current_step, "⚠️ " + res["note"], "Session History shows it")
+            left["share"] = 0
+            res = asyncio.run(main_mod.polish_translation(main_mod.PolishRequest(text=text, style="formal")))
+        self.assertEqual((res["note"], get_job(res["job_id"]).current_step), ("", "AI Polishing complete!"))
+        app = Path("frontend/app.js").read_text(encoding="utf-8")
+        self.assertIn("if (data.note) toast(`⚠️ ${data.note}`, 'warning');", app, "the page says it instead of 'complete'")
+        print("   The editor's polish: OK")
+
     def test_the_audiobook_reads_the_report(self):
         print("-> The audiobook: waits for Gemini, its last step says what was read as written...")
         src = Path("backend/tts_engine.py").read_text(encoding="utf-8")
@@ -683,6 +707,8 @@ assert.strictEqual(el(note), '⚠️ Η δωρεάν μηχανή (Google), όχ
 assert.strictEqual(en(el(note)), note);
 for (const s of ['The Gemini keys reached their daily limit, and continuing with the free engine was chosen.',
   'AI Polish was on, but there was no Gemini key: the free engine (Google) translated it.',
+  '⚠️ AI Polish left 25% of the text as it was, because Gemini was not answering.',
+  '⚠️ AI Polish left 6.3% of the text as it was, because the Gemini keys reached their daily limit. AI Polish left 0.7% of the text as it was, because Gemini\'s answers were unusable.',
   '⚠️ Audiobook ready! 6.3% of the text is read as written, without AI Polish for spoken audio, because the Gemini keys reached their daily limit; 0.7% of the text is read as written, without AI Polish for spoken audio, because Gemini\'s answers were unusable.',
   '⚠️ Audiobook ready! 6.3% of the text is read as written, without AI Polish for spoken audio, because Gemini was not answering; 2 part(s) in a script this voice cannot read were skipped.',
   '⚠️ Audiobook ready! 100% of the text is read as written, without AI Polish for spoken audio, because Gemini was not answering.',

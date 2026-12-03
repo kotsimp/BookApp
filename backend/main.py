@@ -3264,6 +3264,8 @@ async def polish_translation(req: PolishRequest):
     from backend.gemini_key_pool import resolve_gemini_api_key
     resolved_polish_key = resolve_gemini_api_key(req.api_key)
     polish_quota_behavior = "wait" if resolved_polish_key else "fallback"
+    editor_report: dict = {}  # what AI Polish left as it was, and why: said with the result, never silently
+    polish_note = ""
 
     init_step = "Connecting to Gemini Flash AI..." if resolved_polish_key else "ℹ️ Εφαρμογή δωρεάν τυπογραφικών κανόνων & γλωσσαρίου (Free Mode)..."
     update_polish_job_status(
@@ -3292,9 +3294,14 @@ async def polish_translation(req: PolishRequest):
             progress_callback=on_progress,
             target_lang=polish_lang,
             quota_behavior=polish_quota_behavior,
+            report=editor_report,  # parts left as they were (one more try only: the button waits for the answer)
         )
+        from backend.ai_polisher import polish_notes
+        polish_note = " ".join(polish_notes(editor_report, "text"))
         total_p = get_polish_job_status(req.job_id).get("total", 1)
         done_step = "AI Polishing complete!" if resolved_polish_key else "Ολοκληρώθηκε με δωρεάν τυπογραφική επιμέλεια & γλωσσάρι!"
+        if polish_note:
+            done_step = f"⚠️ {polish_note}"
         update_polish_job_status(
             req.job_id,
             current=total_p,
@@ -3377,11 +3384,12 @@ async def polish_translation(req: PolishRequest):
             output_path=str(export_path),
             output_format=fmt,
             layout_mode=layout,
-            current_step="AI Polishing complete!",
+            current_step=f"⚠️ {polish_note}" if polish_note else "AI Polishing complete!",  # Session History shows it
         )
 
     polish_usage_cm.__exit__(None, None, None)
-    return {"status": "polished", "job_id": req.job_id, "polished_text": polished, "gemini_usage": dict(polish_usage)}
+    return {"status": "polished", "job_id": req.job_id, "polished_text": polished, "gemini_usage": dict(polish_usage),
+            "note": polish_note}
 
 
 # ---------------------------------------------------------------------------

@@ -592,6 +592,7 @@ For publications requiring professional editorial tone:
 3. **🎯 Source-Anchored Verification:** Compares the translated draft against original English paragraphs page-by-page to resolve false friends and translation omissions.
 4. **🧠 Whole-Book Stratified Entity Consistency Dossier:** Scans the entire manuscript across 9 stratified excerpts to extract 35–60 recurring entities with explicit grammatical gender (`ο/η/το`).
 5. **🔄 Rolling Context & Boundary Deduplication:** Feeds preceding sentences into `<PREVIOUS_CONTEXT_DO_NOT_REPEAT>` and cleans overlapping boundaries so paragraphs are never duplicated.
+6. **What it could not polish is said:** a part Gemini does not answer (asked once more after a short pause) or answers unusably stays as it was, and instead of *AI Polish complete* the result says how much, e.g. `⚠️ AI Polish left 25% of the text as it was, because Gemini was not answering.` (also in Session History). Press AI Polish again later for those parts.
 
 #### What AI Polish now pays attention to
 With **AI Polish** on, the translation is written for a demanding reader:

@@ -1230,6 +1230,10 @@ const I18N_PAIRS = [
   ['{#p}% του κειμένου διαβάζεται όπως είναι γραμμένο, χωρίς AI Polish για εκφώνηση, επειδή το Gemini δεν απαντούσε', '{#p}% of the text is read as written, without AI Polish for spoken audio, because Gemini was not answering'],
   ['{#p}% του κειμένου διαβάζεται όπως είναι γραμμένο, χωρίς AI Polish για εκφώνηση, επειδή οι απαντήσεις του Gemini δεν ήταν αξιοποιήσιμες', '{#p}% of the text is read as written, without AI Polish for spoken audio, because Gemini\'s answers were unusable'],
   ['Το AI Polish για εκφώνηση ήταν επιλεγμένο, αλλά δεν υπήρχε κλειδί Gemini: το κείμενο διαβάζεται όπως είναι γραμμένο', 'AI Polish for spoken audio was on, but there was no Gemini key: the text is read as written'],
+  // the editor's AI Polish: what it left as it was, and why
+  ['Το AI Polish άφησε το {#p}% του κειμένου όπως ήταν, επειδή τα κλειδιά Gemini έφτασαν το ημερήσιο όριό τους.', 'AI Polish left {#p}% of the text as it was, because the Gemini keys reached their daily limit.'],
+  ['Το AI Polish άφησε το {#p}% του κειμένου όπως ήταν, επειδή το Gemini δεν απαντούσε.', 'AI Polish left {#p}% of the text as it was, because Gemini was not answering.'],
+  ['Το AI Polish άφησε το {#p}% του κειμένου όπως ήταν, επειδή οι απαντήσεις του Gemini δεν ήταν αξιοποιήσιμες.', 'AI Polish left {#p}% of the text as it was, because Gemini\'s answers were unusable.'],
   ['Δεν βρέθηκε κείμενο για μετατροπή σε ήχο.', 'No text found to convert to audio.'],
   ['Δεν υπάρχουν έγκυρα τμήματα ήχου για ένωση.', 'No valid audio chunks to concatenate.'],
 
