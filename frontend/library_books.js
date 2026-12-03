@@ -10,7 +10,8 @@ const LIB_ICONS = { epub: '📗', pdf: '📕', mobi: '📘', azw3: '📘', azw: 
   djvu: '📜', docx: '📄', rtf: '📄', txt: '📃' };
 const LIB_FORMATS = Object.keys(LIB_ICONS);
 const LIB_MAX_BYTES = 250 * 1024 * 1024;
-const libBooksState = { data: null, page: 0, scope: 'all', filter: '', uploading: false };
+// historyJob: a book of Session History clicked while the Library is open (GET /library/jobs/<id>)
+const libBooksState = { data: null, page: 0, scope: 'all', filter: '', uploading: false, historyJob: null };
 
 function _libSize(bytes) {
   const b = Number(bytes) || 0;
@@ -303,6 +304,101 @@ async function saveLibraryQuota() {
     return;
   }
   await refreshLibraryBooks();
+}
+
+// ── 🕑 A book of Session History clicked while the Library is open: its original, or its translation ──
+
+const LIB_FORMAT_LABELS = { epub: 'EPUB', pdf: 'PDF', docx: 'DOCX', txt: 'TXT', cbz: 'CBZ' };
+
+async function offerHistoryJobToLibrary(jobId, fileName) {
+  const box = document.getElementById('lib-from-history');
+  if (!box || !jobId) return false;
+  let info;
+  try {
+    const res = await fetch(`${API}/library/jobs/${encodeURIComponent(jobId)}`);
+    if (!res.ok) throw new Error(await parseApiError(res, 'Η φόρτωση από το Ιστορικό απέτυχε'));
+    info = await res.json();
+  } catch (err) {
+    toast(`❌ ${err.message}`, 'error');
+    return false;
+  }
+  libBooksState.historyJob = info;
+  document.getElementById('lib-from-history-name').textContent = info.file_name || fileName || '';
+  const original = document.getElementById('lib-add-original');
+  if (original) {
+    original.disabled = !info.original;
+    original.title = info.original ? 'Το αρχείο που ανεβάσατε, όπως είναι'
+      : 'Το πρωτότυπο αρχείο δεν βρέθηκε ή η μορφή του δεν μπαίνει στη Βιβλιοθήκη';
+  }
+  const tr = document.getElementById('lib-from-history-tr');
+  if (tr) tr.hidden = !info.translated;
+  const select = document.getElementById('lib-history-format');
+  if (select) {
+    select.innerHTML = (info.formats || []).map((f) => `<option value="${escHtml(f)}">${escHtml(LIB_FORMAT_LABELS[f] || f.toUpperCase())}</option>`).join('');
+  }
+  const note = document.getElementById('lib-from-history-note');
+  if (note) {
+    note.textContent = info.translated ? 'Διαλέξτε τι μπαίνει στη Βιβλιοθήκη: το πρωτότυπο ή η μετάφρασή του.'
+      : 'Το βιβλίο δεν έχει ακόμη μετάφραση: μπαίνει το πρωτότυπο.';
+  }
+  box.hidden = false;
+  if (typeof box.scrollIntoView === 'function') box.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  return true;
+}
+
+function closeLibraryFromHistory() {
+  libBooksState.historyJob = null;
+  const box = document.getElementById('lib-from-history');
+  if (box) box.hidden = true;
+}
+
+async function addHistoryJobToLibrary(kind) {
+  const info = libBooksState.historyJob;
+  if (!info) return;
+  const body = { job_id: info.job_id, kind: kind === 'translation' ? 'translation' : 'original' };
+  if (body.kind === 'translation') body.format = document.getElementById('lib-history-format')?.value || 'epub';
+  try {
+    const res = await fetch(`${API}/library/books/from-job`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error(await parseApiError(res, 'Η προσθήκη στη Βιβλιοθήκη απέτυχε'));
+    const data = await res.json();
+    toast(`🏛️ Μπήκε στη Βιβλιοθήκη: «${data.book.title}».`, 'success');
+  } catch (err) {
+    toast(`❌ ${err.message}`, 'error');
+    return;
+  }
+  closeLibraryFromHistory();
+  libBooksState.page = 0;
+  await refreshLibraryBooks();
+}
+
+// ── 🏛️ The book loaded in the Translation tab, as it is (its original), into the Library ──
+
+async function addLoadedFileToLibrary() {
+  const jobId = state.tr.jobId;
+  if (!jobId) {  // still uploading: the server has no file yet
+    toast('Περιμένετε να ανέβει το αρχείο.', 'info');
+    return;
+  }
+  const btn = document.getElementById('tr-file-library-btn');
+  if (btn) btn.disabled = true;
+  try {
+    const res = await fetch(`${API}/library/books/from-job`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ job_id: jobId, kind: 'original' }),
+    });
+    if (!res.ok) throw new Error(await parseApiError(res, 'Η προσθήκη στη Βιβλιοθήκη απέτυχε'));
+    const data = await res.json();
+    toast(`🏛️ Μπήκε στη Βιβλιοθήκη: «${data.book.title}».`, 'success');
+  } catch (err) {
+    toast(`❌ ${err.message}`, 'error');
+  } finally {
+    if (btn) btn.disabled = false;
+  }
 }
 
 // ── 🏛️ A finished translation into the Library, on request (the Translation tab's result card) ──

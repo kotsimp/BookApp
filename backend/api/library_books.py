@@ -29,6 +29,7 @@ class BookUpdateRequest(BaseModel):
 
 class FromJobRequest(BaseModel):
     job_id: str
+    kind: str = "translation"     # translation | original (the document uploaded for the job, as it is)
     format: Optional[str] = None  # epub | pdf | docx | txt (a comic: pdf | cbz | cbr | epub); None: the job's own
     layout: Optional[str] = None  # as the download's (standard, literature, poetry, comic...); None: the job's own
 
@@ -158,23 +159,72 @@ async def library_upload(request: Request, file: UploadFile = File(...)):
     return {"book": lb.public(book)}
 
 
-@router.post("/api/library/books/from-job")
-async def library_from_job(req: FromJobRequest):
-    """A finished translation into the signed-in user's Library, in the format asked (made as its download is)."""
-    import types
-    from backend import main
+def _job(job_id: str):
+    """A job of Session History the signed-in user may see (another user's is "not found")."""
     from backend.api.common import _validate_job_id
     from backend.job_manager import get_job
     from backend.request_context import can_view_owner
-    _validate_job_id(req.job_id)
-    job = get_job(req.job_id)
+    _validate_job_id(job_id)
+    job = get_job(job_id)
     if not job or not can_view_owner(job.owner):
         raise HTTPException(404, "Η εργασία δεν βρέθηκε.")
+    return job
+
+
+def _original(job) -> tuple:
+    """(the job's uploaded document, the name it goes into the Library with): a ZIP comic is a CBZ."""
+    path = Path(job.file_path or "")
+    name = lb.safe_file_name(job.file_name or path.name)
+    if lb.extension(name) == "zip":
+        name = f"{Path(name).stem}.cbz"
+    return path, name
+
+
+def _is_translated(job) -> bool:
+    from backend import main
+    out_dir = main.OUTPUT_DIR / job.job_id
+    return job.status != "running" and out_dir.is_dir() and bool(main._translated_texts(job, out_dir))
+
+
+def _is_comic(job) -> bool:
+    return (getattr(job, "layout_mode", "") or "") == "comic" or (job.file_type or "") in ("cbz", "cbr", "zip")
+
+
+@router.get("/api/library/jobs/{job_id}")
+async def library_job_info(job_id: str):
+    """What a job of Session History can put in the Library (a click on it while the Library is open): its original
+    as it is, and its finished translation in the formats its download offers."""
+    job = _job(job_id)
+    path, name = _original(job)
+    translated = await asyncio.to_thread(_is_translated, job)
+    return {"job_id": job.job_id, "file_name": job.file_name or path.name,
+            "original": path.is_file() and lb.extension(name) in lb.FORMATS, "original_format": lb.extension(name),
+            "translated": translated, "target_lang": job.target_lang or "",
+            "formats": ["pdf", "cbz", "epub"] if _is_comic(job) else ["epub", "pdf", "docx", "txt"]}
+
+
+@router.post("/api/library/books/from-job")
+async def library_from_job(req: FromJobRequest):
+    """A job of Session History into the signed-in user's Library: its finished translation in the format asked
+    (made as its download is), or (kind "original") the document uploaded for it, as it is."""
+    import types
+    from backend import main
+    job = _job(req.job_id)
+    if req.kind == "original":
+        path, name = _original(job)
+        if not path.is_file():
+            raise HTTPException(404, "Το πρωτότυπο αρχείο δεν βρέθηκε.")
+        try:  # its title, author and language as the file states them, as an upload's
+            book = await asyncio.to_thread(lb.add_file, _owner(), path, name, limit_bytes=_limit_bytes())
+        except lb.LibraryError as e:
+            raise _error(e)
+        return {"book": lb.public(book)}
+    if req.kind != "translation":
+        raise HTTPException(400, "Διαλέξτε το πρωτότυπο ή τη μετάφραση.")
     fmt = (req.format or "").strip().lower() or None
     if fmt and fmt not in ("epub", "pdf", "docx", "txt", "cbz", "cbr"):
         raise HTTPException(400, "Διαλέξτε EPUB, PDF, DOCX ή TXT.")
-    out_dir = main.OUTPUT_DIR / job.job_id
-    if job.status == "running" or not out_dir.is_dir() or not main._translated_texts(job, out_dir):
+    if not await asyncio.to_thread(_is_translated, job):
         raise HTTPException(409, "Το βιβλίο δεν έχει ολοκληρωμένη μετάφραση ακόμη.")
     # made by the download's own code: the same file a download of this format gives
     served = await main.serve_output(types.SimpleNamespace(method="GET", headers={}), job.job_id, format=fmt,

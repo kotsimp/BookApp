@@ -375,6 +375,39 @@ class ApiTests(unittest.TestCase):
                                json_body={"job_id": unfinished.job_id})
         self.assertEqual(st, 409, js)
 
+    def test_from_session_history(self):
+        """A book of Session History clicked while the Library is open: its original as it is, or its translation."""
+        from backend.job_manager import update_job
+        job_id = self.translated_job("anna")
+        original = self.dir / "The Keeper.docx"
+        original.write_bytes(docx_bytes("Ο φύλακας", "Ελένη Μάρκου"))
+        update_job(job_id, file_path=str(original))
+        st, _, info, _ = raw_req("GET", f"/api/library/jobs/{job_id}", self.cookie["anna"])
+        self.assertEqual(st, 200, info)
+        self.assertEqual((info["original"], info["original_format"], info["translated"], info["formats"]),
+                         (True, "docx", True, ["epub", "pdf", "docx", "txt"]))
+        self.assertEqual(raw_req("GET", f"/api/library/jobs/{job_id}", self.cookie["ben"])[0], 404, "not another user's")
+        st, _, js, _ = raw_req("POST", "/api/library/books/from-job", self.cookie["anna"],
+                               json_body={"job_id": job_id, "kind": "original"})
+        self.assertEqual(st, 200, js)
+        self.assertEqual((js["book"]["title"], js["book"]["author"], js["book"]["format"], js["book"]["source"]),
+                         ("Ο φύλακας", "Ελένη Μάρκου", "docx", "upload"), "the original as it is, with what it says")
+        _, _, _, data = raw_req("GET", f"/api/library/books/{js['book']['id']}/file", self.cookie["anna"])
+        self.assertEqual(data, original.read_bytes())
+        st, _, js, _ = raw_req("POST", "/api/library/books/from-job", self.cookie["anna"],
+                               json_body={"job_id": job_id, "kind": "translation", "format": "txt"})
+        self.assertEqual((st, js["book"]["source"] if st == 200 else js), (200, "translation"))
+        self.assertEqual(raw_req("POST", "/api/library/books/from-job", self.cookie["anna"],
+                                 json_body={"job_id": job_id, "kind": "other"})[0], 400)
+        self.assertEqual(raw_req("POST", "/api/library/books/from-job", self.cookie["ben"],
+                                 json_body={"job_id": job_id, "kind": "original"})[0], 404)
+        original.unlink()
+        st, _, info, _ = raw_req("GET", f"/api/library/jobs/{job_id}", self.cookie["anna"])
+        self.assertFalse(info["original"], "its file gone: nothing to put in")
+        self.assertEqual(raw_req("POST", "/api/library/books/from-job", self.cookie["anna"],
+                                 json_body={"job_id": job_id, "kind": "original"})[0], 404)
+        self.assertEqual(raw_req("GET", "/api/library/jobs/not-a-job", self.cookie["anna"])[0], 404)
+
     def test_the_e_reader_catalogue(self):
         job_id = self.translated_job("anna")
         _, _, js, _ = self.upload("anna", "uploaded.epub", epub_bytes(title="Ανεβασμένο"))
@@ -642,6 +675,53 @@ const last = (part) => calls.filter((c) => c.url.includes(part)).pop();
   assert.deepStrictEqual(JSON.parse(last('/from-job').opts.body), { job_id: 'job-7', format: 'epub', layout: 'literature' });
   assert.ok(toasts.includes('🏛️ Μπήκε στη Βιβλιοθήκη: «The Keeper (Ελληνικά)».'));
 
+  // a book of Session History clicked while the Library is open: the panel, never another tab
+  const opened = [];
+  ctx.loadHistoryJob = (...a) => { opened.push(a); };
+  ctx.loadHistoryJobIntoInsights = (...a) => { opened.push(a); };
+  getEl('tab-library').classList.add('active');
+  responses['/library/jobs/job-9'] = { job_id: 'job-9', file_name: 'Old <Book>.pdf', original: true, original_format: 'pdf',
+    translated: true, target_lang: 'greek', formats: ['epub', 'pdf', 'docx', 'txt'] };
+  await ctx.openHistoryJob('job-9', 'translate', 'Old <Book>.pdf');
+  assert.deepStrictEqual(opened, [], 'the Library keeps the click');
+  assert.strictEqual(getEl('lib-from-history').hidden, false);
+  assert.strictEqual(getEl('lib-from-history-name').textContent, 'Old <Book>.pdf', 'as text, never markup');
+  assert.strictEqual(getEl('lib-from-history-tr').hidden, false);
+  assert.strictEqual(getEl('lib-history-format').innerHTML,
+    '<option value="epub">EPUB</option><option value="pdf">PDF</option><option value="docx">DOCX</option><option value="txt">TXT</option>');
+  assert.strictEqual(getEl('lib-add-original').disabled, false);
+  responses['/library/books/from-job'] = { book: book(10, { title: 'Old Book' }) };
+  await ctx.addHistoryJobToLibrary('original');
+  assert.deepStrictEqual(JSON.parse(last('/from-job').opts.body), { job_id: 'job-9', kind: 'original' });
+  assert.strictEqual(getEl('lib-from-history').hidden, true, 'done: the panel closes');
+  await ctx.openHistoryJob('job-9', 'translate', 'Old <Book>.pdf');
+  getEl('lib-history-format').value = 'pdf';
+  await ctx.addHistoryJobToLibrary('translation');
+  assert.deepStrictEqual(JSON.parse(last('/from-job').opts.body), { job_id: 'job-9', kind: 'translation', format: 'pdf' });
+  responses['/library/jobs/job-8'] = { job_id: 'job-8', file_name: 'New.epub', original: true, original_format: 'epub',
+    translated: false, formats: ['epub', 'pdf', 'docx', 'txt'] };
+  await ctx.openHistoryJob('job-8', '', 'New.epub');
+  assert.strictEqual(getEl('lib-from-history-tr').hidden, true, 'no translation: only the original');
+  assert.strictEqual(getEl('lib-from-history-note').textContent, 'Το βιβλίο δεν έχει ακόμη μετάφραση: μπαίνει το πρωτότυπο.');
+  ctx.closeLibraryFromHistory();
+  assert.strictEqual(getEl('lib-from-history').hidden, true);
+  getEl('tab-library').classList.remove('active');
+  await ctx.openHistoryJob('job-9', 'translate', 'Old.pdf');
+  assert.strictEqual(opened.length, 1, 'another tab open: as before');
+
+  // the Translation tab's file card: the loaded book's original, once uploaded
+  vm.runInContext("state.tr.jobId = null;", ctx);
+  const before2 = calls.length;
+  await ctx.addLoadedFileToLibrary();
+  assert.strictEqual(calls.length, before2, 'still uploading: nothing asked');
+  assert.strictEqual(toasts[toasts.length - 1], 'Περιμένετε να ανέβει το αρχείο.');
+  vm.runInContext("state.tr.jobId = 'job-5';", ctx);
+  responses['/library/books/from-job'] = { book: book(11, { title: 'Loaded' }) };
+  await ctx.addLoadedFileToLibrary();
+  assert.deepStrictEqual(JSON.parse(last('/from-job').opts.body), { job_id: 'job-5', kind: 'original' });
+  assert.ok(toasts.includes('🏛️ Μπήκε στη Βιβλιοθήκη: «Loaded».'));
+  assert.strictEqual(getEl('tr-file-library-btn').disabled, false, 'the button works again');
+
   // in English
   const i18n = vm.createContext({ console, MutationObserver: class { observe() {} }, CustomEvent: class {},
     localStorage: { getItem: () => null, setItem() {} }, navigator: { language: 'el-GR' },
@@ -655,7 +735,10 @@ const last = (part) => calls.filter((c) => c.url.includes(part)).pop();
     'Να διαγραφεί το «Βιβλίο 1» από τη Βιβλιοθήκη; Δεν αναιρείται.', '💾 Το όριο αποθηκεύτηκε: 2048 MB ανά χρήστη.',
     '🏛️ Μπήκε στη Βιβλιοθήκη: «The Keeper».', 'Η Βιβλιοθήκη είναι άδεια. Ρίξτε εδώ πάνω βιβλία για να τα κρατήσετε.',
     'Το «a.epub» υπάρχει ήδη στη Βιβλιοθήκη ως «Βιβλίο 1».', 'Δεν χωράει το «b.pdf»: η Βιβλιοθήκη σας έχει όριο 1 MB.',
-    '2 βιβλία μπήκαν στη Βιβλιοθήκη.', 'Το βιβλίο δεν έχει ολοκληρωμένη μετάφραση ακόμη.']) english(s);
+    '2 βιβλία μπήκαν στη Βιβλιοθήκη.', 'Το βιβλίο δεν έχει ολοκληρωμένη μετάφραση ακόμη.', '🕑 Από το Ιστορικό:',
+    '📄 Το πρωτότυπο', '🌐 Η μετάφραση', 'Μορφή της μετάφρασης', 'Το βιβλίο δεν έχει ακόμη μετάφραση: μπαίνει το πρωτότυπο.',
+    'Διαλέξτε τι μπαίνει στη Βιβλιοθήκη: το πρωτότυπο ή η μετάφρασή του.', 'Το πρωτότυπο αρχείο δεν βρέθηκε.',
+    'Περιμένετε να ανέβει το αρχείο.']) english(s);
   assert.strictEqual(i18n.I18N.text('🌐 Αποστολή για μετάφραση', 'en'), '🌐 Send to translation');
   assert.strictEqual(i18n.I18N.text('🎧 Δημιουργία audiobook', 'en'), '🎧 Generate Audiobook', 'as the Audiobook tab’s own button');
   process.stdout.write('OK');
@@ -675,7 +758,8 @@ class PageTests(unittest.TestCase):
         index = Path("frontend/index.html").read_text(encoding="utf-8")
         for needle in ('id="btn-library" onclick="switchTab(\'library\')"', '<span class="tab-label">Βιβλιοθήκη</span>',
                        'id="tab-library" class="tab-content"', 'id="lib-file-input" multiple hidden',
-                       'onclick="addTranslationToLibrary()" id="tr-library-btn"', 'id="lib-pager"'):
+                       'onclick="addTranslationToLibrary()" id="tr-library-btn"', 'id="lib-pager"',
+                       'id="lib-from-history" hidden', 'id="tr-file-library-btn" onclick="addLoadedFileToLibrary()"', "onclick=\"addHistoryJobToLibrary('original')\""):
             self.assertIn(needle, index)
         self.assertLess(index.index('<script src="library.js'), index.index('<script src="library_books.js'))
         app = Path("frontend/app.js").read_text(encoding="utf-8")

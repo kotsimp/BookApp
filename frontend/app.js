@@ -3207,6 +3207,10 @@ async function clearAllHistory() {
 // its own document slot; Smart Resume calls loadHistoryJob directly because it must translate/narrate.
 function openHistoryJob(jobId, mode, fileName) {
   const isActive = (id) => Boolean(document.getElementById(id)?.classList.contains('active'));
+  // 🏛️ the Library open: the book goes there (its original, or its translation), never to another tab
+  if (isActive('tab-library') && typeof offerHistoryJobToLibrary === 'function') {
+    return offerHistoryJobToLibrary(jobId, fileName);
+  }
   if (isActive('tab-insights') && typeof loadHistoryJobIntoInsights === 'function') {
     return loadHistoryJobIntoInsights(jobId, fileName);
   }

@@ -2211,6 +2211,12 @@ body.auth-on:not(.auth-admin) .auth-admin-only { display: none !important; }
 .lib-book-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .lib-book-actions .btn-sm:disabled { opacity: 0.45; cursor: not-allowed; }
 .lib-delete { color: var(--rose); border-color: rgba(244, 63, 94, 0.4); }
+.lib-from-history { margin-top: 12px; padding: 12px 14px; border: 1px solid rgba(124, 58, 237, 0.45); border-radius: var(--radius-md); background: rgba(124, 58, 237, 0.08); font-size: 0.86rem; color: var(--text-secondary); }
+.lib-from-history[hidden] { display: none; }
+.lib-from-history-title { font-weight: 600; color: var(--text-primary); overflow-wrap: anywhere; }
+.lib-from-history-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.lib-from-history-tr { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.lib-from-history-tr[hidden] { display: none; }
 .history-page-info { text-align: center; }
 /* a phone: "Page 1 of 3 · 27 jobs" on a line of its own, the two buttons side by side under it */
 @media (max-width: 480px) {
