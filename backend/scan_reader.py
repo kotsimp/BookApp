@@ -222,14 +222,21 @@ async def read_scanned_text(
     progress: Optional[Callable[[int, int], None]] = None,
     cancelled: Optional[Callable[[], bool]] = None,
     page_range: Optional[tuple] = None,
+    quota_behavior: Optional[str] = None,
+    on_wait: Optional[Callable[[int], None]] = None,
 ) -> dict[str, Any]:
     """Reads every page of a scanned PDF that has not been read yet and saves the text next to the file.
     ``page_range`` (first, last): a sample reads only those pages, and two more, since a translation batch may run on.
     Raises DailyQuotaExhaustedError and PermissionError like the other Gemini work (what was read stays saved), and
-    ScanReadError when pages failed for another reason. Returns {"total", "read", "blocked", "complete"}."""
+    ScanReadError when pages failed for another reason. Returns {"total", "read", "blocked", "complete"}.
+    ``quota_behavior`` 'wait' (a translation's or an audiobook's): Gemini not answering now is waited out like the
+    other work (ai_polisher.wait_out_gemini_outage, on_wait(seconds) before each pause: hours, then
+    GeminiUnavailableError, resumable). Otherwise ('fallback', or None: Book Insights, asked on the page): two tries a
+    few seconds apart, as before."""
     import aiohttp
     import pymupdf
-    from backend.ai_polisher import _call_gemini_api, _ContentBlockedError, DailyQuotaExhaustedError
+    from backend.ai_polisher import (_call_gemini_api, _ContentBlockedError, DailyQuotaExhaustedError,
+                                     GeminiUnavailableError, wait_out_gemini_outage)
     from backend.parsers import _clean_text, _extract_page_text
 
     data = load_scan_text(file_path)
@@ -288,13 +295,30 @@ async def read_scanned_text(
                             jpeg = await asyncio.to_thread(_render_page, doc[i])
                         last_error: Optional[Exception] = None
                         text: Optional[str] = None
-                        for attempt in range(2):
+
+                        def _ask():
+                            return _call_gemini_api(
+                                READ_REQUEST, api_key, READ_PROMPT, session=session, temperature=0.0,
+                                image=("image/jpeg", jpeg), prefer_models=LIGHT_MODELS_FIRST,
+                                cache_gate=lambda out: bool(out.strip()),
+                            )
+                        waits = quota_behavior == "wait"
+                        if waits:
+                            # a translation or an audiobook with 'wait': Gemini not answering now is waited out
+                            # (hours, then a resumable stop), as in the rest of the work
                             try:
-                                text = await _call_gemini_api(
-                                    READ_REQUEST, api_key, READ_PROMPT, session=session, temperature=0.0,
-                                    image=("image/jpeg", jpeg), prefer_models=LIGHT_MODELS_FIRST,
-                                    cache_gate=lambda out: bool(out.strip()),
-                                )
+                                text = await wait_out_gemini_outage(_ask, "wait", on_wait)
+                            except (PermissionError, DailyQuotaExhaustedError, GeminiUnavailableError):
+                                raise
+                            except _ContentBlockedError as e:  # Gemini refuses this page: it stays empty, noted
+                                logger.warning(f"Scanned page {i + 1} was refused by Gemini ({e}); it stays empty.")
+                                blocked.append(i + 1)
+                                text = ""
+                            except Exception as e:
+                                last_error = e
+                        for attempt in range(0 if waits else 2):
+                            try:
+                                text = await _ask()
                                 break
                             except (PermissionError, DailyQuotaExhaustedError):
                                 raise

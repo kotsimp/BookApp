@@ -1102,9 +1102,11 @@ async def translation_estimate(job_id: str, ai_polish: bool = False, max_quality
                                    read_scanned_text, page_from, page_to, source_lang or None)
 
 
-async def _read_scanned_book(job_id: str, file_path: str, api_key: str, page_range=None) -> None:
+async def _read_scanned_book(job_id: str, file_path: str, api_key: str, page_range=None,
+                             quota_behavior: str = "wait") -> None:
     """Reads the text of a scanned book's page images (Gemini Vision) unless it was read already: only the pages of
-    `page_range` for a sample."""
+    `page_range` for a sample. Gemini not answering now is waited out like the rest of the work ('wait': hours, then a
+    resumable stop), not two tries and an error."""
     from backend.scan_reader import read_scanned_text, scan_text_complete
     if scan_text_complete(file_path):
         return
@@ -1118,8 +1120,10 @@ async def _read_scanned_book(job_id: str, file_path: str, api_key: str, page_ran
 
     update_job(job_id, current_step="📖 Ανάγνωση σκαναρισμένων σελίδων (Gemini Vision)...", progress=0, done_chunks=0,
                done_pages=0)  # the time left follows the pages read, not an earlier run's count
+    from backend.ai_polisher import outage_step
     await read_scanned_text(file_path, api_key, progress=_prog, cancelled=lambda: is_job_cancelled(job_id),
-                            page_range=page_range)
+                            page_range=page_range, quota_behavior=quota_behavior or "wait",
+                            on_wait=lambda seconds: update_job(job_id, current_step=outage_step(seconds, quota_behavior)))
 
 
 async def _read_unreadable_font_pages(job_id: str, file_path: str, api_key: str, page_range=None) -> None:
@@ -1270,7 +1274,7 @@ async def _run_translation(job_id, file_path, file_type, source_lang, target_lan
 
         # A scanned book: Gemini Vision reads the text of its page images first, then it is translated as text
         if read_scanned and not is_comic_flow:
-            await _read_scanned_book(job_id, file_path, resolved_key, page_range)
+            await _read_scanned_book(job_id, file_path, resolved_key, page_range, quota_behavior)
             if is_job_cancelled(job_id):
                 return
         elif file_type == "pdf" and not is_comic_flow and ai_polish and resolved_key:
@@ -1762,7 +1766,8 @@ async def _run_audiobook(
             if await asyncio.to_thread(needs_reading, file_path, file_type):
                 # a scanned book: Gemini Vision reads the text of its page images first
                 from backend.gemini_key_pool import resolve_gemini_api_key
-                await _read_scanned_book(job_id, file_path, resolve_gemini_api_key(api_key))
+                await _read_scanned_book(job_id, file_path, resolve_gemini_api_key(api_key),
+                                         quota_behavior=quota_behavior)
                 if is_job_cancelled(job_id):
                     return
             elif (file_type or "").lower() == "pdf" and ai_polish:

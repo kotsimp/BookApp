@@ -903,6 +903,11 @@ async def _translate_page_vector(
 
 
 _CACHED_VISION_MODEL: Optional[str] = None
+
+
+class _VisionNotAnswering(RuntimeError):
+    """A page's Vision request failed because Gemini could not answer now (its words: a 429 per-minute limit, 503,
+    a timeout, a lost connection): waited out by translate_comic_document like the other Gemini work."""
 _DEAD_VISION_MODELS: set[str] = set()
 
 
@@ -1873,7 +1878,7 @@ async def translate_comic_document(
     """
     update_job(job_id, status="running", current_step="Opening graphic novel...", progress=2)
     # digital pages: balloons whose free-engine draft Gemini did not polish, and why (the finished job says so)
-    from backend.ai_polisher import free_engine_notes, outage_step
+    from backend.ai_polisher import free_engine_notes, gemini_outage, outage_step, wait_out_gemini_outage
     polish_report: dict = {}
 
     def _waiting(seconds: int) -> None:
@@ -2101,10 +2106,25 @@ async def translate_comic_document(
                     async with vision_sem:
                         if is_job_cancelled(job_id):
                             raise asyncio.CancelledError("Comic translation cancelled by user.")
-                        items = await _detect_comic_balloons_vision_async(
-                            img_bytes, resolved_api_key, source_lang, target_lang, session=session, status_out=st_info,
-                            known_names=_comic_name_choices(name_votes, name_spelled, glossary_names),
-                        )
+
+                        async def _detect():
+                            st_info.clear()
+                            got = await _detect_comic_balloons_vision_async(
+                                img_bytes, resolved_api_key, source_lang, target_lang, session=session,
+                                status_out=st_info,
+                                known_names=_comic_name_choices(name_votes, name_spelled, glossary_names),
+                            )
+                            err = str(st_info.get("error") or "")
+                            # Gemini not answering now (a per-minute limit, overloaded, a timeout, offline): asked
+                            # again after a pause like the rest of the work, not left untranslated ('wait': hours,
+                            # then a resumable stop). The daily limit ("quota") keeps its own stop below.
+                            if quota_behavior == "wait" and not st_info.get("succeeded") and err \
+                                    and "quota" not in err.lower() and gemini_outage(RuntimeError(err)):
+                                raise _VisionNotAnswering(err)
+                            return got
+                        # 'fallback' as before: a page Vision could not read stays untranslated, and the note says so
+                        items = (await wait_out_gemini_outage(_detect, "wait", _waiting) if quota_behavior == "wait"
+                                 else await _detect())
                         vision_results[p_idx] = items
                         if st_info.get("succeeded"):
                             _record_comic_names(name_votes, name_spelled, items)

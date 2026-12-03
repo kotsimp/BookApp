@@ -649,6 +649,112 @@ class TestAudiobookPolish(unittest.TestCase):
         print("   The audiobook: OK")
 
 
+def _scanned_pdf(path, pages):
+    import io
+    import pymupdf
+    from PIL import Image
+    doc = pymupdf.open()
+    for n in range(pages):
+        buf = io.BytesIO()
+        Image.new("RGB", (300, 420), (160 + 20 * n, 160 + 20 * n, 160 + 20 * n)).save(buf, "JPEG")
+        doc.new_page(width=300, height=420).insert_image(pymupdf.Rect(0, 0, 300, 420), stream=buf.getvalue())
+    doc.save(str(path))
+    doc.close()
+    return path
+
+
+class TestScannedImages(unittest.TestCase):
+    """Gemini Vision reads a scanned book's pages before the translation, and a scanned comic's balloons. With 'wait'
+    a page Gemini did not answer (per-minute limits, overloaded) stopped the book after two tries a few seconds apart
+    (the queue moved on), or left the comic's page untranslated. Now they wait like the rest of the work."""
+
+    def setUp(self):
+        self.dir = Path(tempfile.mkdtemp(prefix="bookapp_scans_"))
+
+    def tearDown(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def test_a_scanned_book_waits_for_gemini(self):
+        print("-> A scanned book's pages: 'wait' waits for Gemini; Book Insights and 'fallback' as before...")
+        from backend import scan_reader
+
+        def read(gemini, behavior, name):
+            src = _scanned_pdf(self.dir / name, 1)
+            with mock.patch("backend.ai_polisher._call_gemini_api", new=gemini), \
+                 mock.patch.object(ap, "GEMINI_OUTAGE_WAITS", SHORT):
+                return asyncio.run(scan_reader.read_scanned_text(str(src), "AQ.TestKey", quota_behavior=behavior))
+        told = []
+        gemini = Gemini(fail=lambda n, c: RuntimeError(OVERLOADED) if n <= 2 else None,
+                        answer=lambda c: "Ο φύλακας ανέβαινε τις σκάλες του φάρου κάθε βράδυ.")
+        src = _scanned_pdf(self.dir / "waits.pdf", 1)
+        with mock.patch("backend.ai_polisher._call_gemini_api", new=gemini), \
+             mock.patch.object(ap, "GEMINI_OUTAGE_WAITS", SHORT):
+            done = asyncio.run(scan_reader.read_scanned_text(str(src), "AQ.TestKey", quota_behavior="wait",
+                                                             on_wait=told.append))
+        self.assertEqual((done["read"], done["complete"], gemini.calls, len(told)), (1, True, 3, 2))
+        with self.assertRaises(GeminiUnavailableError):
+            read(Gemini(fail=lambda n, c: RuntimeError(OVERLOADED)), "wait", "silent.pdf")
+        for behavior in (None, "fallback"):  # Book Insights (on the page) and 'fallback': two tries, then the error
+            gemini = Gemini(fail=lambda n, c: RuntimeError(OVERLOADED))
+            with mock.patch("backend.scan_reader.asyncio.sleep", new=mock.AsyncMock()):
+                with self.assertRaises(scan_reader.ScanReadError):
+                    read(gemini, behavior, f"before_{behavior}.pdf")
+            self.assertEqual(gemini.calls, 2, behavior)
+        src = Path("backend/main.py").read_text(encoding="utf-8")
+        self.assertIn("await _read_scanned_book(job_id, file_path, resolved_key, page_range, quota_behavior)", src)
+        self.assertIn("quota_behavior=quota_behavior)", src[src.index("a scanned book: Gemini Vision reads the text of "
+                                                                       "its page images first"):][:400], "the audiobook")
+        print("   Scanned book: OK")
+
+    def test_a_scanned_comic_waits_for_gemini(self):
+        print("-> A scanned comic's pages: 'wait' waits for Gemini instead of leaving a page untranslated...")
+        import backend.comic_translator as ct
+        from backend import job_manager
+        from backend.database import db_delete_job
+        said = [{"box_2d": [100, 100, 300, 700], "original_text": "Hi there", "translated_text": "ΓΕΙΑ ΣΟΥ!"}]
+
+        def run(fail_page_two, behavior, pages=2):
+            calls = []
+
+            async def detect(_img, *_a, status_out=None, **_k):
+                calls.append(1)
+                failing = fail_page_two(len(calls))
+                status_out["succeeded"], status_out["error"] = (not failing), (failing or "")
+                return [] if failing else [dict(i) for i in said]
+            src = _scanned_pdf(self.dir / f"comic_{behavior}_{uuid_hex()}.pdf", pages)
+            notes = []
+            job = job_manager.create_job(str(src), src.name, "pdf")
+            try:
+                with mock.patch.object(ct, "_detect_comic_balloons_vision_async", detect), \
+                     mock.patch.object(ct, "_ai_polish_comic_balloons", mock.AsyncMock(return_value=[])), \
+                     mock.patch("backend.glossary.load_glossary", return_value={}), \
+                     mock.patch("backend.gemini_key_pool.resolve_gemini_api_key", return_value="AQ.Ab8RealKeyExample"), \
+                     mock.patch.object(ap, "GEMINI_OUTAGE_WAITS", SHORT):
+                    asyncio.run(ct.translate_comic_document(
+                        job.job_id, str(src), "pdf", "english", "greek", str(src.parent / f"{src.stem}_out" / "c.txt"),
+                        api_key="AQ.Ab8RealKeyExample", quota_behavior=behavior, notes=notes))
+            finally:
+                job_manager._jobs.pop(job.job_id, None)
+                db_delete_job(job.job_id)
+            return calls, notes
+        overloaded = "gemini-3-flash-preview: HTTP 503 (overloaded)"
+        calls, notes = run(lambda n: overloaded if n in (2, 3) else "", "wait")
+        self.assertEqual((len(calls), [n for n in notes if "untranslated" in n]), (4, []), "waited, then translated")
+        with self.assertRaises(GeminiUnavailableError):
+            run(lambda n: overloaded if n >= 2 else "", "wait")
+        # the daily limit keeps its own stop (not hours of waiting); 'fallback': the page untranslated, noted, as before
+        calls, notes = run(lambda n: "gemini-3-flash-preview: HTTP 429 (daily quota used up)" if n == 2 else "", "fallback",
+                           pages=4)  # (half the pages or more failing stops the job)
+        self.assertEqual(len(calls), 4)
+        self.assertTrue(any("1 page(s) left untranslated" in n for n in notes), notes)
+        print("   Scanned comic: OK")
+
+
+def uuid_hex():
+    import uuid
+    return uuid.uuid4().hex[:6]
+
+
 class TestThePage(unittest.TestCase):
 
     def test_history_and_the_words(self):
