@@ -246,8 +246,12 @@ function renderUsersList(users, meId) {
     ].join('');
     const actions = [
       `<button type="button" class="btn btn-sm btn-secondary" data-user-id="${escHtml(u.id)}" data-role="${isAdmin ? 'user' : 'admin'}" data-username="${escHtml(u.username)}" onclick="toggleUserRole(this.dataset.userId, this.dataset.role, this.dataset.username)">${isAdmin ? '⬇️ Αφαίρεση δικαιωμάτων διαχειριστή' : '⭐ Κάνε διαχειριστή'}</button>`,
-      `<button type="button" class="btn btn-sm btn-secondary" data-user-id="${escHtml(u.id)}" data-username="${escHtml(u.username)}" onclick="resetUserPassword(this.dataset.userId, this.dataset.username)">🔑 Επαναφορά κωδικού</button>`,
-      `<button type="button" class="btn btn-sm btn-secondary" data-user-id="${escHtml(u.id)}" data-username="${escHtml(u.username)}" onclick="signOutUserEverywhere(this.dataset.userId, this.dataset.username)">🚪 Αποσύνδεση παντού</button>`,
+      // your own password: changed with the current one (a temporary password for yourself signed you out at once,
+      // the new password gone with the page)
+      isMe
+        ? '<button type="button" class="btn btn-sm btn-secondary" onclick="closeUsersModal(); openAccountModal()">🔑 Αλλαγή κωδικού</button>'
+        : `<button type="button" class="btn btn-sm btn-secondary" data-user-id="${escHtml(u.id)}" data-username="${escHtml(u.username)}" onclick="resetUserPassword(this.dataset.userId, this.dataset.username)">🔑 Επαναφορά κωδικού</button>`,
+      `<button type="button" class="btn btn-sm btn-secondary" data-user-id="${escHtml(u.id)}" data-username="${escHtml(u.username)}" onclick="signOutUserEverywhere(this.dataset.userId, this.dataset.username)">${isMe ? '🚪 Αποσύνδεση από τις άλλες συσκευές' : '🚪 Αποσύνδεση παντού'}</button>`,
       isMe ? '' : `<button type="button" class="btn btn-sm btn-secondary" data-user-id="${escHtml(u.id)}" data-disabled="${u.disabled ? '0' : '1'}" onclick="toggleUserDisabled(this.dataset.userId, this.dataset.disabled)">${u.disabled ? '✅ Ενεργοποίηση' : '⏸️ Απενεργοποίηση'}</button>`,
       isMe ? '' : `<button type="button" class="btn btn-sm btn-secondary auth-danger" data-user-id="${escHtml(u.id)}" data-username="${escHtml(u.username)}" data-jobs="${Number(u.jobs) || 0}" onclick="askDeleteUser(this.dataset.userId, this.dataset.username, this.dataset.jobs)">🗑️ Διαγραφή</button>`,
     ].join('');

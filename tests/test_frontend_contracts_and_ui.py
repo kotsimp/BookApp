@@ -1149,7 +1149,8 @@ process.stdout.write('OK');
         self.assertGreaterEqual(el.count("<details>"), 10, "a useful number of questions")
         self.assertEqual(el.count("<details>"), en.count("<details>"), "the same questions in both languages")
         self.assertEqual(el.count("<h4>"), en.count("<h4>"), "the same guide sections in both languages")
-        self.assertIsNone(re.search(r"[A-Za-z]{4,} [a-z]{4,} [a-z]{4,}", re.sub(r"<[^>]+>", " ", el).replace("Graphic Novel", "")),
+        prose = re.sub(r"<code>.*?</code>", " ", el)  # a command to type is not prose (docker compose exec ...)
+        self.assertIsNone(re.search(r"[A-Za-z]{4,} [a-z]{4,} [a-z]{4,}", re.sub(r"<[^>]+>", " ", prose).replace("Graphic Novel", "")),
                           "the Greek block is in Greek")
         self.assertIsNone(re.search(r"[Ͱ-Ͽ]{3,}", re.sub(r"<[^>]+>", " ", en).replace("ΕΛ", "")), "the English block is in English")
         self.assertIn('html[lang="en"] .help-lang[lang="el"]', css)

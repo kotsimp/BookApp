@@ -1273,7 +1273,7 @@ Off by default. With `BOOKAPP_AUTH=1` everyone signs in with a username and pass
 **Administrators in the app:** the **👥 Χρήστες** button opens user management:
 * **Create:** username (2–32 Latin letters, digits, `.` `_` `-`) and role; leave the password empty to get a generated temporary one (shown once). Every new user must choose an own password at the first sign-in.
 * **⭐ Κάνε διαχειριστή / ⬇️ Αφαίρεση δικαιωμάτων:** a promoted user has exactly the administrators' rights.
-* **🔑 Επαναφορά κωδικού:** new temporary password; the user is signed out everywhere.
+* **🔑 Επαναφορά κωδικού:** new temporary password; the user is signed out everywhere. Never your own: your row offers **🔑 Αλλαγή κωδικού** (👤 My account, with the current password), and `POST /api/auth/users/{own id}/reset-password` answers 409 `own_password` (before, an administrator who pressed it on their own row was signed out at once, the temporary password gone with the page, and the next sign-in said "wrong password"; the way back is `reset-password` on the server). Your own **🚪 Αποσύνδεση από τις άλλες συσκευές** keeps the session you pressed it from (`sign_out_everywhere(keep_session_token=)`).
 * **⏸️ Απενεργοποίηση:** blocks sign-in and ends all sessions at once; **✅ Ενεργοποίηση** undoes it.
 * **🚪 Αποσύνδεση παντού** and **🗑️ Διαγραφή**. Deleting asks what happens to the user's jobs: transferred to you, or deleted with their files.
 * **Safeguards:** the last active administrator cannot be demoted, disabled or deleted, and you cannot disable or delete your own account. All these actions are recorded in **📜 Ιστορικό ενεργειών διαχείρισης** (last 2,000 entries).

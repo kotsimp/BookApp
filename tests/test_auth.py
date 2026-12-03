@@ -584,6 +584,26 @@ class TestAuthHttp(AuthBase):
         st, _, js = req("POST", f"/api/auth/users/{bob_id}/sign-out", cookie=admin_cookie)
         self.assertEqual(js["signed_out_sessions"], 1)
 
+        # the administrator's own row (a user's report: "I reset my password and now my password is wrong"): a
+        # temporary password for yourself signed you out at once, the new one gone with the page. Refused, with
+        # where to change it; nothing changed, still signed in, the password as it was
+        st, _, js = req("POST", f"/api/auth/users/{admin['id']}/reset-password", cookie=admin_cookie)
+        self.assertEqual(st, 409)
+        self.assertIn("👤 Ο λογαριασμός μου → Αλλαγή κωδικού", js["detail"])
+        self.assertEqual(req("GET", "/api/jobs", cookie=admin_cookie)[0], 200, "still signed in")
+        st, other_admin_cookie, _, _ = login(admin["username"])
+        self.assertEqual(st, 200, "the password as it was")
+        # your own 'sign out everywhere': your other devices, not this page
+        st, _, js = req("POST", f"/api/auth/users/{admin['id']}/sign-out", cookie=admin_cookie)
+        self.assertEqual((st, js["signed_out_sessions"]), (200, 1))
+        self.assertEqual(req("GET", "/api/jobs", cookie=admin_cookie)[0], 200, "this page stays signed in")
+        self.assertEqual(req("GET", "/api/jobs", cookie=other_admin_cookie)[0], 401, "the other device signed out")
+        page = Path("frontend/auth.js").read_text(encoding="utf-8")
+        row = page[page.index("const actions = ["):page.index("].join('')", page.index("const actions = ["))]
+        self.assertIn("isMe\n        ? '<button type=\"button\" class=\"btn btn-sm btn-secondary\" onclick=\"closeUsersModal(); "
+                      "openAccountModal()\">🔑 Αλλαγή κωδικού</button>'", row, "your row: change, not reset")
+        self.assertIn("isMe ? '🚪 Αποσύνδεση από τις άλλες συσκευές' : '🚪 Αποσύνδεση παντού'", row)
+
         # the admin cannot lock everyone out
         st, _, js = req("POST", f"/api/auth/users/{admin['id']}/role", cookie=admin_cookie, body={"role": "user"})
         self.assertEqual(st, 409)

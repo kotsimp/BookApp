@@ -272,9 +272,11 @@ async def auth_reset_password(user_id: str, request: Request):
 
 @router.post("/api/auth/users/{user_id}/sign-out")
 async def auth_sign_out_everywhere(user_id: str, request: Request):
+    """Ends a user's sessions; the administrator's own: every other device, this page stays signed in."""
     me = _admin()
     try:
-        n = await asyncio.to_thread(auth.sign_out_everywhere, me, user_id, _ip(request))
+        n = await asyncio.to_thread(auth.sign_out_everywhere, me, user_id, _ip(request),
+                                    request.cookies.get(auth.SESSION_COOKIE))
     except auth.AuthError as e:
         raise _err(e)
     return {"signed_out_sessions": n}

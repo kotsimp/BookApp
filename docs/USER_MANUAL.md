@@ -148,9 +148,9 @@ If your administrator has switched on user accounts, BookApp first shows a sign-
 Administrators see the **👥 Χρήστες** button next to their name:
 * **Create a user:** type a username, choose *Χρήστης* or *Διαχειριστής* and press **➕ Δημιουργία**. Leave the password field empty to get a temporary password, shown once with a **📋 Αντιγραφή κωδικού** button. Give it to the person; they choose their own at the first sign-in. The button copies also when BookApp is opened over plain `http://` (for example `http://192.168.1.10:8000`), where browsers offer no clipboard to web pages; if a browser still refuses, the password is selected so that Ctrl+C (or a long press) copies it.
 * **⭐ Κάνε διαχειριστή:** the user gets exactly your rights (users, settings, all jobs). Gemini API keys are not among them: every user, administrators too, has their own, and nobody sees another person's keys. **⬇️ Αφαίρεση δικαιωμάτων διαχειριστή** turns an administrator back into a user.
-* **🔑 Επαναφορά κωδικού:** a new temporary password; the user is signed out everywhere.
+* **🔑 Επαναφορά κωδικού:** a new temporary password; the user is signed out everywhere. On your own row it is **🔑 Αλλαγή κωδικού** instead, which opens **👤 Ο λογαριασμός μου** (a temporary password for yourself signed you out at once, and the new password was gone with the page).
 * **⏸️ Απενεργοποίηση / ✅ Ενεργοποίηση:** blocks or restores sign-in; disabling signs the user out at once.
-* **🚪 Αποσύνδεση παντού:** ends all of the user's sessions (for example, a lost phone).
+* **🚪 Αποσύνδεση παντού:** ends all of the user's sessions (for example, a lost phone). On your own row: **🚪 Αποσύνδεση από τις άλλες συσκευές**, which keeps the page you are on.
 * **🗑️ Διαγραφή:** you choose whether the user's jobs are transferred to you or deleted with their files.
 * There is always at least one active administrator: the app refuses to demote, disable or delete the last one, and you cannot disable or delete your own account.
 * **Session History** has a filter for administrators: *Οι εργασίες μου* (default, including jobs from before accounts were switched on), *Όλοι οι χρήστες*, or one user. With the filter on someone else's jobs, **🗑️ Clear All** deletes only those.

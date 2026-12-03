@@ -10,7 +10,7 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <link rel="stylesheet" href="style.css?v=2.48.0" />
-  <script src="i18n.js?v=1.46.0"></script>
+  <script src="i18n.js?v=1.47.0"></script>
   <script src="theme.js?v=1.0.0"></script>
   <!-- App icon: SVG for Chrome/Firefox/Edge, PNG/ICO for Safari, apple-touch-icon for the iPhone/iPad home screen -->
   <link rel="icon" href="favicon.ico" sizes="48x48" />
@@ -2246,7 +2246,7 @@
         <div class="help-faq">
           <details>
             <summary>Ξέχασα τον κωδικό μου.</summary>
-            <p>Ένας διαχειριστής πατά <strong>🔑 Επαναφορά κωδικού</strong> στο <strong>👥 Χρήστες</strong> και σας δίνει έναν προσωρινό κωδικό. Τον κωδικό σας τον αλλάζετε από το <strong>👤</strong> πάνω δεξιά.</p>
+            <p>Ένας διαχειριστής πατά <strong>🔑 Επαναφορά κωδικού</strong> στο <strong>👥 Χρήστες</strong> και σας δίνει έναν προσωρινό κωδικό. Τον κωδικό σας τον αλλάζετε από το <strong>👤</strong> πάνω δεξιά. Αν τον ξέχασε ο ίδιος ο διαχειριστής (ή ο μόνος διαχειριστής), στον διακομιστή: <code>docker compose exec -it bookapp python -m backend.auth reset-password ΟΝΟΜΑ</code>.</p>
           </details>
           <details>
             <summary>Μια κόκκινη ειδοποίηση λέει «🔇 Οι φωνές της Microsoft δεν απαντούν».</summary>
@@ -2476,7 +2476,7 @@
         <div class="help-faq">
           <details>
             <summary>I forgot my password.</summary>
-            <p>An administrator presses <strong>🔑 Reset password</strong> under <strong>👥 Users</strong> and gives you a temporary password. You change your password from the <strong>👤</strong> button at the top right.</p>
+            <p>An administrator presses <strong>🔑 Reset password</strong> under <strong>👥 Users</strong> and gives you a temporary password. You change your password from the <strong>👤</strong> button at the top right. If the administrator (or the only administrator) forgot theirs, on the server: <code>docker compose exec -it bookapp python -m backend.auth reset-password NAME</code>.</p>
           </details>
           <details>
             <summary>A red banner says "🔇 Microsoft's voices do not answer".</summary>
@@ -2565,7 +2565,7 @@
 <script src="insights_series.js?v=1.0.1"></script>
 <script src="library_books.js?v=1.4.0"></script>
 <script src="pairing.js?v=2.9.1"></script>
-<script src="auth.js?v=1.1.4"></script>
+<script src="auth.js?v=1.1.5"></script>
 <script src="ai_engine.js?v=1.2.0"></script>
 </body>
 </html>

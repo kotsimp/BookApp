@@ -88,6 +88,9 @@ _MESSAGES = {
     "not_found": (404, "Ο χρήστης δεν βρέθηκε."),
     "last_admin": (409, "Πρέπει να υπάρχει πάντα τουλάχιστον ένας ενεργός διαχειριστής."),
     "self_action": (409, "Δεν μπορείτε να απενεργοποιήσετε ή να διαγράψετε τον δικό σας λογαριασμό."),
+    # a temporary password for yourself signed you out at once, the new password gone with the page
+    "own_password": (409, "Τον δικό σας κωδικό τον αλλάζετε από το 👤 Ο λογαριασμός μου → Αλλαγή κωδικού "
+                          "(η επαναφορά δίνει προσωρινό κωδικό και σας αποσυνδέει αμέσως)."),
     "bad_role": (400, "Άγνωστος ρόλος (επιτρέπονται: admin, user)."),
     "setup_done": (409, "Η αρχική ρύθμιση έχει ήδη ολοκληρωθεί. Συνδεθείτε με τον λογαριασμό σας."),
     "bad_setup_code": (403, "Λάθος κωδικός ρύθμισης. Θα τον βρείτε στο αρχείο καταγραφής (log) του διακομιστή "
@@ -542,10 +545,15 @@ def set_password(user_id: str, new_password: str, must_change: bool = False,
 
 
 def admin_reset_password(actor: Actor, user_id: str, ip: str = "") -> str:
-    """A new temporary password (shown once to the admin); the user must change it at the next sign-in."""
+    """A new temporary password (shown once to the admin); the user must change it at the next sign-in.
+    Never the administrator's own: it signed them out at once (every session ends) and the temporary password was
+    gone with the page, so the next sign-in failed with "wrong password". Their own goes through change_own_password;
+    a forgotten one through the server's `python -m backend.auth reset-password`."""
     user = get_user(user_id)
     if not user:
         raise AuthError("not_found")
+    if isinstance(actor, dict) and actor.get("id") == user_id:
+        raise AuthError("own_password")
     temp = generate_temporary_password()
     set_password(user_id, temp, must_change=True)
     audit(actor, "password_reset", user["username"], "", ip)
@@ -570,12 +578,16 @@ def change_own_password(user: Dict[str, Any], current_password: str, new_passwor
     audit(user, "password_changed", user["username"], "", ip)
 
 
-def sign_out_everywhere(actor: Actor, user_id: str, ip: str = "") -> int:
+def sign_out_everywhere(actor: Actor, user_id: str, ip: str = "", keep_session_token: Optional[str] = None) -> int:
+    """Ends a user's sessions. The administrator's own: every other device, not the page they pressed it on
+    (`keep_session_token`, their current session)."""
     user = get_user(user_id)
     if not user:
         raise AuthError("not_found")
+    own = isinstance(actor, dict) and actor.get("id") == user_id
+    keep = _token_hash(keep_session_token) if keep_session_token and own else ""
     with _db() as c:
-        n = c.execute("DELETE FROM sessions WHERE user_id = ?", (user_id,)).rowcount
+        n = c.execute("DELETE FROM sessions WHERE user_id = ? AND token_hash != ?", (user_id, keep)).rowcount
     audit(actor, "signed_out_everywhere", user["username"], f"{n} sessions", ip)
     return n
 
