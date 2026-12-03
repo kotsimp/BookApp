@@ -653,6 +653,43 @@ class ModuleTests(unittest.TestCase):
         with self.assertRaises(bi.InsightsError):
             self.make("recap", until=0)
 
+    def test_a_page_before_the_text_says_where_it_begins(self):
+        """Blindsight's text begins on page 4 (pages 1-3 are its cover and blank pages): a question "up to page 3"
+        answered only "Invalid choice." Now: from which page (an EPUB: chapter) the book's text begins."""
+        pages, _ = im.extract_pages(str(self.book), "txt")
+        later = [(n + 3, t) for n, t in pages]  # text from page 4
+        want = "Το κείμενο του βιβλίου αρχίζει από τη σελίδα 4: διαλέξτε αυτή ή μεγαλύτερη σελίδα."
+        with mock.patch.object(im, "extract_pages", return_value=(later, "page")):
+            with self.assertRaises(bi.InsightsError) as cm:
+                run(im.ask_book(str(self.book), "txt", "Who is the narrator?", "greek", "fake-key", until=3))
+            self.assertEqual((cm.exception.code, cm.exception.user_message, cm.exception.http_status),
+                             ("before_text", want, 400))
+            self.assertEqual(cm.exception.to_dict(), {"code": "before_text", "message": want}, "what the page shows")
+            for kind in ("recap", "characters_so_far", "relations"):
+                with self.assertRaises(bi.InsightsError) as cm:
+                    self.make(kind, until=2)
+                self.assertEqual(cm.exception.user_message, want, kind)
+            with self.assertRaises(bi.InsightsError) as cm:
+                self.make("recap", until=None)
+            self.assertEqual(cm.exception.code, "invalid_request", "no page chosen at all: as before")
+            self.assertEqual(FAKE.calls, [], "refused before asking Gemini")
+            rec = run(im.ask_book(str(self.book), "txt", "Who is the narrator?", "greek", "fake-key", until=4,
+                                  job_output_dir=self.out))
+            self.assertTrue(rec["answer"], "from page 4: answered")
+        with mock.patch.object(im, "extract_pages", return_value=([(2, t) for _, t in pages[:1]], "chapter")):
+            with self.assertRaises(bi.InsightsError) as cm:
+                run(im.ask_book(str(self.book), "epub", "Who is the narrator?", "greek", "fake-key", until=1))
+        self.assertEqual(cm.exception.user_message,
+                         "Το κείμενο του βιβλίου αρχίζει από το κεφάλαιο 2: διαλέξτε αυτό ή μεγαλύτερο κεφάλαιο.")
+        with mock.patch.object(im, "extract_pages", return_value=([], "page")):
+            with self.assertRaises(bi.InsightsError) as cm:
+                run(im.ask_book(str(self.book), "txt", "Who is the narrator?", "greek", "fake-key", until=3))
+        self.assertEqual((cm.exception.code, cm.exception.http_status), ("insufficient_text", 422), "no text at all")
+        # the whole series' questions say the same for the book chosen
+        src = Path("backend/series_insights.py").read_text(encoding="utf-8")
+        self.assertIn("raise bi.page_limit_error(pages, until, unit)", src)
+        self.assertNotIn("a question up to a page needs a page from", src)
+
     def test_blurb_and_the_catalogue_description(self):
         rec = self.make("blurb")
         self.assertGreater(bi.count_words(rec["text"]), 40)

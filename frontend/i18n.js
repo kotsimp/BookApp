@@ -1398,6 +1398,10 @@ const I18N_PAIRS = [
   ['Ο χάρτης σχέσεων χρειάζεται τουλάχιστον δύο πρόσωπα με όνομα, και ο κατάλογος προσώπων αυτού του βιβλίου έχει λιγότερα.',
    'The relations map needs at least two named people, and the list of people of this book has fewer.'],
   ['Μη έγκυρη επιλογή.', 'Invalid choice.'],
+  // a question or a text "up to page N" before the book's text begins: from where it begins
+  ['Το κείμενο του βιβλίου αρχίζει από τη σελίδα {#n}: διαλέξτε αυτή ή μεγαλύτερη σελίδα.', 'The book\'s text begins on page {#n}: choose that page or a later one.'],
+  ['Το κείμενο του βιβλίου αρχίζει από το κεφάλαιο {#n}: διαλέξτε αυτό ή μεγαλύτερο κεφάλαιο.', 'The book\'s text begins at chapter {#n}: choose that chapter or a later one.'],
+  ['Το κείμενο του βιβλίου αρχίζει μετά από τη σελίδα που διαλέξατε: διαλέξτε μεγαλύτερη σελίδα.', 'The book\'s text begins after the page you chose: choose a later page.'],
   ['Το έγγραφο δεν βρέθηκε. Ανεβάστε το ξανά.', 'The document was not found. Upload it again.'],
   ['Η εργασία δεν βρέθηκε.', 'The job was not found.'],
   ['Η εργασία δεν βρέθηκε (ίσως έγινε επανεκκίνηση του διακομιστή). Δοκιμάστε ξανά.', 'The job was not found (the server may have restarted). Try again.'],

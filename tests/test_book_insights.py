@@ -905,6 +905,36 @@ process.stdout.write(JSON.stringify(texts.map((t) => [ctx.I18N.text(t, 'en'), ct
             self.assertFalse(re.search(r"[Ͱ-Ͽ]", english.replace(names, "")), f"{greek} -> {english}")
             self.assertEqual(back, greek)
 
+    def test_every_message_reads_in_english_too(self):
+        """Each Book Insights error, and where a book's text begins when a page before it is chosen, in English."""
+        import shutil, subprocess
+        from backend import book_insights
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node.js not available in PATH")
+        texts = list(book_insights.InsightsError.MESSAGES.values()) + [
+            book_insights.page_limit_error([(4, "text")], 3, "page").user_message,
+            book_insights.page_limit_error([(2, "text")], 1, "chapter").user_message]
+        harness = r"""
+const fs = require('fs'); const vm = require('vm');
+const ctx = vm.createContext({ console, MutationObserver: class { observe() {} }, CustomEvent: class {},
+  localStorage: { getItem: () => null, setItem() {} }, navigator: { language: 'el-GR' },
+  document: { documentElement: {}, addEventListener() {}, querySelectorAll: () => [], dispatchEvent() {} },
+  window: { alert() {}, confirm() { return true; }, prompt() {} }, NodeFilter: {} });
+vm.runInContext(fs.readFileSync('frontend/i18n.js', 'utf8') + ';globalThis.I18N = I18N;', ctx);
+const texts = JSON.parse(fs.readFileSync(0, 'utf8'));
+process.stdout.write(JSON.stringify(texts.map((t) => [ctx.I18N.text(t, 'en'), ctx.I18N.text(ctx.I18N.text(t, 'en'), 'el')])));
+"""
+        res = subprocess.run([node, "-e", harness], input=json.dumps(texts), capture_output=True, text=True,
+                             encoding="utf-8", timeout=30, cwd=str(Path(__file__).resolve().parent.parent))
+        self.assertEqual(res.returncode, 0, res.stderr)
+        got = json.loads(res.stdout)
+        untranslated = [g for g, (en, _) in zip(texts, got) if re.search(r"[Ͱ-Ͽ]", en)]
+        self.assertEqual(untranslated, [], "every message has its English")
+        self.assertEqual([back for _, back in got], texts, "and switches back to the same Greek")
+        self.assertEqual(got[-2][0], "The book's text begins on page 4: choose that page or a later one.")
+        self.assertEqual(got[-1][0], "The book's text begins at chapter 2: choose that chapter or a later one.")
+
     def test_only_meta_lines_are_dropped(self):
         from backend import book_insights
         for line, language in (("Ακολουθεί η εξέγερση των εργατών και η ήττα τους.", "greek"),

@@ -1443,8 +1443,10 @@ async def generate_extra(
         raise InsightsError("invalid_request", f"unknown type {insight_type}")
     pages, unit = extract_pages(file_path, file_type)
     if insight_type in UNTIL_TYPES or (insight_type == "relations" and until is not None):
-        if not pages or until is None or until < pages[0][0]:
-            raise InsightsError("invalid_request", f"{insight_type} needs a page from {pages[0][0] if pages else 1}")
+        if until is None:
+            raise InsightsError("invalid_request", f"{insight_type} needs a page")
+        if not pages or until < pages[0][0]:
+            raise bi.page_limit_error(pages, until, unit)  # where the text begins, not a bare "invalid choice"
         pages = [p for p in pages if p[0] <= until]
     full = "\n\n".join(t for _, t in pages)
     info = bi.analyze_text(full)
@@ -1849,8 +1851,7 @@ async def ask_book(
     pages, unit = extract_pages(file_path, file_type)
     if until is not None:
         if not pages or until < pages[0][0]:
-            raise InsightsError("invalid_request", f"a question up to a page needs a page from "
-                                                   f"{pages[0][0] if pages else 1}")
+            raise bi.page_limit_error(pages, until, unit)  # where the text begins, not a bare "invalid choice"
         pages = [p for p in pages if p[0] <= until]
     info = bi.analyze_text("\n\n".join(t for _, t in pages))
     if not info["can_summary"]:

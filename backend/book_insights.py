@@ -99,6 +99,7 @@ class InsightsError(Exception):
         "too_few_people": "Ο χάρτης σχέσεων χρειάζεται τουλάχιστον δύο πρόσωπα με όνομα, και ο κατάλογος προσώπων αυτού του βιβλίου έχει λιγότερα.",
         "series_empty": "Κανένα βιβλίο της σειράς δεν έδωσε κείμενο για αυτό (τα κόμικ και τα αρχεία χωρίς κείμενο μένουν έξω).",
         "invalid_request": "Μη έγκυρη επιλογή.",
+        "before_text": "Το κείμενο του βιβλίου αρχίζει μετά από τη σελίδα που διαλέξατε: διαλέξτε μεγαλύτερη σελίδα.",
     }
 
     def __init__(self, code: str, detail: str = "", http_status: int = 400):
@@ -117,6 +118,20 @@ class InsightsError(Exception):
             if reasons:
                 out["reasons"] = reasons
         return out
+
+
+def page_limit_error(pages: List[Tuple[int, str]], until: int, unit: str = "page") -> InsightsError:
+    """A question or a text "up to page N" whose N comes before the book's text: from where the text begins, in
+    words (an EPUB counts chapters), instead of a bare "invalid choice". No text at all: not enough text."""
+    if not pages:
+        return InsightsError("insufficient_text", "no page with text", http_status=422)
+    first = int(pages[0][0])
+    err = InsightsError("before_text", f"{unit} {until} comes before the text, which begins at {unit} {first}")
+    err.user_message = (
+        f"Το κείμενο του βιβλίου αρχίζει από το κεφάλαιο {first}: διαλέξτε αυτό ή μεγαλύτερο κεφάλαιο."
+        if unit == "chapter" else
+        f"Το κείμενο του βιβλίου αρχίζει από τη σελίδα {first}: διαλέξτε αυτή ή μεγαλύτερη σελίδα.")
+    return err
 
 
 # Why a text was not shown, in words for the reader: one sentence per check that failed; unknown details are left out

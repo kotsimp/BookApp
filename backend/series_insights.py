@@ -796,8 +796,7 @@ async def ask_series(
             continue
         if book["n"] == until_book and until is not None:
             if not pages or until < pages[0][0]:
-                raise InsightsError("invalid_request", f"a question up to a page needs a page from "
-                                                       f"{pages[0][0] if pages else 1}")
+                raise bi.page_limit_error(pages, until, unit)  # where that book's text begins
             pages = [p for p in pages if p[0] <= until]
         if pages:
             per_book.append((book, pages, unit))
