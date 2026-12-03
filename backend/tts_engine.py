@@ -658,8 +658,11 @@ async def generate_audiobook(
     effective_pitch = pitch if pitch else DEFAULT_PITCHES.get(style, "-1Hz")
     effective_volume = volume if volume else ("+5%" if style == "poetry" else "+0%")
 
+    # What AI Polish for spoken audio left as written, and why: the finished audiobook says so (never silently)
+    polish_report: dict = {}
+    polish_notices: list[str] = []
     if ai_polish:
-        from backend.ai_polisher import polish_text_with_gemini
+        from backend.ai_polisher import polish_text_with_gemini, outage_step
         from backend.gemini_key_pool import resolve_gemini_api_key
 
         resolved_key = resolve_gemini_api_key(api_key)
@@ -668,6 +671,8 @@ async def generate_audiobook(
             if quota_behavior == "fallback":
                 logger.info(f"[{job_id}] No Gemini API key provided -> Defaulting to free neural TTS without Gemini polish.")
                 update_job(job_id, current_step="ℹ️ Δωρεάν μοντέλο: Εκφώνηση με νευρωνικές φωνές Edge-TTS...")
+                polish_notices.append("AI Polish for spoken audio was on, but there was no Gemini key: "
+                                      "the text is read as written")
                 if lang_norm == "greek":
                     from backend.typography import format_greek_typography
                     from backend.glossary import apply_glossary
@@ -684,6 +689,8 @@ async def generate_audiobook(
                 update_job(job_id, current_step=f"✨ AI polishing audio script ({cur}/{tot})...", progress=pct)
 
             try:
+                # Gemini not answering now is waited out as in the translations ('wait': hours, then a resumable
+                # stop; 'fallback': briefly, then the part is read as written); what is left as written is counted
                 raw_text = await polish_text_with_gemini(
                     raw_text,
                     api_key=resolved_key,
@@ -692,12 +699,18 @@ async def generate_audiobook(
                     progress_callback=_polish_prog,
                     target_lang=lang_norm,
                     quota_behavior=quota_behavior,
+                    report=polish_report,
+                    wait_out_outages=True,
+                    on_wait=lambda seconds: update_job(job_id, current_step=outage_step(seconds, quota_behavior)),
                 )
             except Exception as p_err:
-                from backend.ai_polisher import DailyQuotaExhaustedError
+                from backend.ai_polisher import DailyQuotaExhaustedError, record_free_engine
                 if isinstance(p_err, DailyQuotaExhaustedError) and quota_behavior == "fallback":
                     logger.warning(f"[{job_id}] Gemini quota exhausted during audiobook script polish. Proceeding with unpolished text (fallback)...")
                     update_job(job_id, current_step="⚠️ Όριο Gemini: Συνέχιση εκφώνησης με αρχικό κείμενο...")
+                    polish_report.clear()
+                    polish_report["chars"] = len(raw_text)
+                    record_free_engine(polish_report, len(raw_text), "quota")
                 else:
                     raise
 
@@ -985,7 +998,8 @@ async def generate_audiobook(
 
     shutil.rmtree(parts_dir, ignore_errors=True)  # the book is complete
     final_step = "Audiobook ready!"
-    notices = list(retired_notices)
+    from backend.ai_polisher import polish_notes
+    notices = list(retired_notices) + polish_notices + polish_notes(polish_report)  # what was read as written, why
     unreadable = sum(1 for text, code in voice_segments
                      if any(ch.isalpha() for ch in text) and not is_speakable(text, code))
     if unreadable:

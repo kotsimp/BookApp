@@ -1505,6 +1505,8 @@ async def _run_translation(job_id, file_path, file_type, source_lang, target_lan
 
         # Mark job complete (preserve real batch/page totals)
         warnings.extend(free_engine_notes(ai_report))  # an AI translation's text the free engine translated
+        if ai_polish and not resolved_key and not is_comic_flow:  # AI asked for, no Gemini key: the free engine's
+            warnings.append("AI Polish was on, but there was no Gemini key: the free engine (Google) translated it.")
         if not ai_polish and "gemini" in engines:
             warnings.append("Google's free translation refused the requests, so Gemini translated (this uses your Gemini allowance).")
         if "mymemory" in engines:

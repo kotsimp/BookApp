@@ -22,7 +22,7 @@ import uuid
 import logging
 import asyncio
 from pathlib import Path
-from typing import Optional, Dict, Any, List, NamedTuple, Tuple
+from typing import Optional, Dict, Any, Callable, List, NamedTuple, Tuple
 
 import pymupdf as fitz
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageStat
@@ -679,21 +679,34 @@ async def _ai_polish_comic_balloons(
     api_key: str,
     target_lang: str = "greek",
     quota_behavior: str = "wait",
+    report: Optional[dict] = None,
+    on_wait: Optional[Callable[[int], None]] = None,
 ) -> List[str]:
     """
     Polishes speech balloon dialogue using Gemini API specifically for Graphic Novels / Comics.
     Produces concise, natural, colloquial dialogue in target_lang tailored for comic balloons.
+    The drafts are the free engine's: a balloon Gemini does not polish keeps that draft, and `report` counts it with
+    its reason (the finished job says so). Gemini not answering now is waited out as in the books
+    (wait_out_gemini_outage): with 'wait' never left as the free engine's draft.
     """
     if not balloons or not api_key:
         return [b["draft"] for b in balloons]
 
-    from backend.ai_polisher import is_gemini_quota_exhausted, DailyQuotaExhaustedError
+    from backend.ai_polisher import (DailyQuotaExhaustedError, GeminiUnavailableError, free_engine_reason,
+                                     is_gemini_quota_exhausted, record_free_engine, wait_out_gemini_outage)
+
+    def _kept_as_draft(indices, why: str) -> None:
+        for i in indices:
+            if (balloons[i].get("draft") or "").strip():
+                record_free_engine(report, len(str(balloons[i].get("source") or balloons[i]["draft"])), why)
+
     if is_gemini_quota_exhausted() and not (api_key.startswith("AQ.Test") or api_key.startswith("AIzaTest")):
         if quota_behavior == "wait":
             raise DailyQuotaExhaustedError(
                 "Εξαντλήθηκε το ημερήσιο όριο του Gemini API κατά το Comic AI Polish. Η εργασία σταμάτησε σε αναμονή ανανέωσης ορίου (quota_behavior='wait')."
             )
         logger.info("Gemini daily quota exhausted; using standard translated text for comic balloons without AI polish.")
+        _kept_as_draft(range(len(balloons)), "quota")
         return [sanitize_comic_dialogue(b["draft"], target_lang) for b in balloons]
 
     lang_norm = (target_lang or "greek").strip().lower()
@@ -746,19 +759,24 @@ async def _ai_polish_comic_balloons(
     content = f"<SOURCE_REFERENCE>\n{sources}\n</SOURCE_REFERENCE>\n\n<DRAFT_TO_POLISH>\n{drafts}\n</DRAFT_TO_POLISH>"
     kept = [sanitize_comic_dialogue(b["draft"], target_lang, source_text=b.get("source", "")) for b in balloons]
     try:
-        # the shared client: pool rotation, rate limits, cache, and only complete answers
-        out = await _call_gemini_api(content, api_key, prompt, temperature=0.3,
-                                     cache_gate=lambda o: len(parse_segments(o, ids)) == len(ids))
+        # the shared client: pool rotation, rate limits, cache, and only complete answers; Gemini not answering now
+        # is asked again after a pause ('wait': hours, then a resumable stop; never the free engine's draft)
+        out = await wait_out_gemini_outage(
+            lambda: _call_gemini_api(content, api_key, prompt, temperature=0.3,
+                                     cache_gate=lambda o: len(parse_segments(o, ids)) == len(ids)),
+            quota_behavior, on_wait)
     except DailyQuotaExhaustedError:
         if quota_behavior == "wait":
             raise DailyQuotaExhaustedError(
                 "Εξαντλήθηκε το ημερήσιο όριο του Gemini API κατά το Comic AI Polish. Η εργασία σταμάτησε σε αναμονή ανανέωσης ορίου (quota_behavior='wait')."
             )
+        _kept_as_draft(range(len(balloons)), "quota")
         return kept
-    except PermissionError:
+    except (PermissionError, GeminiUnavailableError):
         raise
     except Exception as ex:
         logger.warning(f"Comic AI polish skipped for this page: {ex}")
+        _kept_as_draft(range(len(balloons)), free_engine_reason(ex))
         return kept
 
     polished = parse_segments(out, ids)
@@ -769,6 +787,7 @@ async def _ai_polish_comic_balloons(
             line = sanitize_comic_dialogue(line, target_lang, source_text=b.get("source", ""))
         else:
             line = ""
+            _kept_as_draft([i], "answers")  # Gemini left it out or its line was unusable: the draft stays
         results.append(line or kept[i])
     return results
 
@@ -781,12 +800,17 @@ async def _translate_page_vector(
     font_path: str,
     api_key: Optional[str] = None,
     quota_behavior: str = "wait",
+    report: Optional[dict] = None,
+    on_wait: Optional[Callable[[int], None]] = None,
 ) -> List[str]:
     """
     Translates detected speech balloons on a digital PDF page,
     redacts the original text while preserving images, and typesets Greek dialogue.
+    With a key, `report` counts the page's text and what kept the free engine's draft (see _ai_polish_comic_balloons).
     """
     page_dialogues = []
+    if api_key and report is not None:
+        report["chars"] = int(report.get("chars", 0)) + sum(len(c["text"]) for c in clusters if c["text"])
 
     # 1. Translate all balloon texts asynchronously
     translated_balloons = []
@@ -820,17 +844,23 @@ async def _translate_page_vector(
 
     # 1b. AI Polish comic dialogue with Gemini if API key available
     if api_key and translated_balloons:
-        from backend.ai_polisher import DailyQuotaExhaustedError
+        from backend.ai_polisher import (DailyQuotaExhaustedError, GeminiUnavailableError, free_engine_reason,
+                                         record_free_engine)
+        balloons_data = [{"source": c["text"], "draft": translated_balloons[i]} for i, c in enumerate(clusters)]
         try:
-            balloons_data = [{"source": c["text"], "draft": translated_balloons[i]} for i, c in enumerate(clusters)]
-            polished_texts = await _ai_polish_comic_balloons(balloons_data, api_key, target_lang=target_lang, quota_behavior=quota_behavior)
+            polished_texts = await _ai_polish_comic_balloons(balloons_data, api_key, target_lang=target_lang,
+                                                             quota_behavior=quota_behavior, report=report,
+                                                             on_wait=on_wait)
             if polished_texts and len(polished_texts) == len(translated_balloons):
                 translated_balloons = polished_texts
                 page_dialogues = [t for t in translated_balloons if t.strip()]
-        except DailyQuotaExhaustedError:
-            raise
+        except (DailyQuotaExhaustedError, GeminiUnavailableError):
+            raise  # 'wait': the job stops (daily limit, or Gemini silent for hours), resumable
         except Exception as ex:
             logger.warning(f"AI Polish on comic page skipped: {ex}")
+            for b in balloons_data:  # the page keeps the free engine's drafts: the finished job says so
+                if (b["draft"] or "").strip():
+                    record_free_engine(report, len(b["source"] or b["draft"]), free_engine_reason(ex))
 
     # 2. Redact original text in balloons with matching background fill
     bg_colors = []
@@ -1842,6 +1872,12 @@ async def translate_comic_document(
     preserving 100% of the artwork, and outputs a translated PDF and dialogue text file.
     """
     update_job(job_id, status="running", current_step="Opening graphic novel...", progress=2)
+    # digital pages: balloons whose free-engine draft Gemini did not polish, and why (the finished job says so)
+    from backend.ai_polisher import free_engine_notes, outage_step
+    polish_report: dict = {}
+
+    def _waiting(seconds: int) -> None:
+        update_job(job_id, current_step=outage_step(seconds, quota_behavior))
     from backend import languages
     if languages.involves_new(source_lang, target_lang):  # a Russian balloon is no stray Cyrillic (ai_polisher)
         from backend.ai_polisher import set_language_pair
@@ -1955,7 +1991,8 @@ async def translate_comic_document(
                 clusters = _cluster_text_into_balloons(text_blocks, reading_direction=reading_direction)
                 logger.info(f"[{job_id}] Page {page_idx + 1}: found {len(clusters)} speech balloons (dir={reading_direction}).")
                 page_dialogues = await _translate_page_vector(
-                    page, clusters, source_lang, target_lang, font_path, api_key=resolved_api_key, quota_behavior=quota_behavior
+                    page, clusters, source_lang, target_lang, font_path, api_key=resolved_api_key,
+                    quota_behavior=quota_behavior, report=polish_report, on_wait=_waiting,
                 )
                 all_document_dialogues[page_idx] = (page_idx + 1, page_dialogues)
                 completed_count += 1
@@ -2212,6 +2249,8 @@ async def translate_comic_document(
         shown = ", ".join(map(str, blank_pages[:10])) + (" …" if len(blank_pages) > 10 else "")
         notes.append(f"No text found on {len(blank_pages)} page(s) ({shown}): artwork only? "
                       f"If one of them has balloons, translate again to retry it.")
+    if notes is not None:
+        notes.extend(free_engine_notes(polish_report))  # balloons left as the free engine's draft, and why
 
     update_job(
         job_id,

@@ -297,6 +297,30 @@ FREE_ENGINE_WHY = {
 }
 
 
+def _share(part: int, total: int) -> str:
+    pct = 100.0 * part / max(total, part, 1)
+    return f"{max(pct, 0.1):.1f}" if pct < 10 else f"{pct:.0f}"
+
+
+# Why AI Polish for spoken audio left text as it was (parts of the audiobook's last step, joined with ';'; each ends in
+# words of its own, so the page can tell the parts apart and show them in Greek or English)
+POLISH_WHY = {
+    "quota": "because the Gemini keys reached their daily limit",
+    "unavailable": "because Gemini was not answering",
+    "answers": "because Gemini's answers were unusable",
+}
+
+
+def polish_notes(report: Optional[dict]) -> list[str]:
+    """The finished audiobook's notes about text read as it was written, without AI Polish for spoken audio: one per
+    reason, with its share of the text (none: [])."""
+    report = report or {}
+    reasons = report.get("reasons") or {}
+    total = int(report.get("chars", 0) or 0)
+    return [f"{_share(int(reasons[why]), total)}% of the text is read as written, without AI Polish for spoken audio, "
+            f"{POLISH_WHY[why]}" for why in ("quota", "unavailable", "answers") if int(reasons.get(why, 0) or 0) > 0]
+
+
 def free_engine_reason(error: Optional[BaseException]) -> str:
     """'quota', 'unavailable' or 'answers': why a Gemini request's text went to the free engine."""
     if isinstance(error, DailyQuotaExhaustedError):
@@ -1635,6 +1659,9 @@ async def polish_text_with_gemini(
     quota_behavior: str = "wait",
     system_prompt_override: Optional[str] = None,
     temperature_override: Optional[float] = None,
+    report: Optional[dict] = None,
+    wait_out_outages: bool = False,
+    on_wait: Optional[Callable[[int], None]] = None,
 ) -> str:
     """
     Polishes and proofreads translated text using Google's Gemini API.
@@ -1642,6 +1669,11 @@ async def polish_text_with_gemini(
     dossier, checkpoint and quality-gate machinery with a different task (e.g. the maximum-quality revision pass).
     Supports multi-page smart batching, bilingual source-anchored verification,
     character consistency dossier, rolling narrative context, and disk checkpointing.
+
+    ``report`` (a dict) receives the characters polished and those left as they were, with why (record_free_engine:
+    'quota', 'unavailable', 'answers'; polish_notes() words them). ``wait_out_outages`` (the audiobook): Gemini not
+    answering now is waited out as in the translations (wait_out_gemini_outage, on_wait(seconds) before each pause),
+    and with 'fallback' a Gemini that stays silent leaves the text as it was instead of failing the work.
     """
     if not text or not str(text).strip():
         return text or ""
@@ -1669,6 +1701,40 @@ async def polish_text_with_gemini(
             logger.info(f"[{job_id or 'direct'}] No Gemini API key provided and quota_behavior='fallback' -> Applying free rule-based typography and glossary polish.")
             return _postprocess(text)
         raise ValueError("Missing Gemini API Key. Please provide a key in settings or select free models (fallback).")
+
+    if report is not None:
+        report["chars"] = int(report.get("chars", 0)) + len(text)
+
+    def _passes_up(err: BaseException) -> bool:
+        """An error a split half must not swallow (keeping that half as it was): the daily limit, Gemini silent for
+        hours, and, when the caller waits for Gemini (the audiobook) with 'wait', Gemini not answering now."""
+        return isinstance(err, (DailyQuotaExhaustedError, GeminiUnavailableError)) or (
+            wait_out_outages and quota_behavior != "fallback" and gemini_outage(err))
+
+    async def _ask(call):
+        """One polish request: waited out like the translations (wait_out_outages), or as before: once more after a
+        short pause when the first answer was a passing error."""
+        if wait_out_outages:
+            return await wait_out_gemini_outage(call, quota_behavior, on_wait)
+        for retry_round in range(2):
+            try:
+                return await call()
+            except (PermissionError, DailyQuotaExhaustedError):
+                raise
+            except Exception as ex:
+                if retry_round == 0 and any(k in str(ex) for k in ("429", "503", "500", "502", "504", "timed out")):
+                    await asyncio.sleep(_TRANSIENT_RETRY_DELAY)
+                    continue
+                raise
+
+    def _gives_up_quietly(err: Optional[BaseException]) -> bool:
+        """Every part failed: the text stays as it was (a bad answer; the daily limit or, waiting for Gemini, Gemini
+        silent, with 'fallback'), rather than failing the work."""
+        if isinstance(err, _BadAnswerError):
+            return True
+        if quota_behavior != "fallback" or err is None:
+            return False
+        return isinstance(err, DailyQuotaExhaustedError) or (wait_out_outages and gemini_outage(err))
 
     base_system_instruction = system_prompt_override or build_polish_prompt(style, target_lang)
     from backend.gemini_key_pool import parallel_requests
@@ -1699,6 +1765,9 @@ async def polish_text_with_gemini(
                             checkpoint_data["chunks"] = loaded["chunks"]
                         if isinstance(loaded.get("entity_dossier"), str):
                             checkpoint_data["entity_dossier"] = loaded["entity_dossier"]
+                        for kept_key in ("unpolished", "unpolished_chunks"):  # parts left as they were, and why
+                            if isinstance(loaded.get(kept_key), dict):
+                                checkpoint_data[kept_key] = loaded[kept_key]
                         logger.info(f"Loaded existing polish checkpoint with {len(checkpoint_data['batches'])} batches / {len(checkpoint_data['chunks'])} chunks")
                 except Exception as ex:
                     logger.warning(f"Could not load polish checkpoint: {ex}")
@@ -1853,6 +1922,7 @@ async def polish_text_with_gemini(
                 batch_items: list[tuple[str, str]],
                 prev_snippet: str = "",
                 depth: int = 0,
+                kept: Optional[dict] = None,
             ) -> tuple[str, bool]:
                 """
                 Polishes a list of (page_marker, page_text) items with:
@@ -1922,22 +1992,31 @@ async def polish_text_with_gemini(
                         left_err: Optional[Exception] = None
                         right_err: Optional[Exception] = None
                         try:
-                            left_txt, left_ok = await _polish_items_reliably(batch_items[:mid], prev_snippet, depth + 1)
-                        except (PermissionError, DailyQuotaExhaustedError):
+                            left_txt, left_ok = await _polish_items_reliably(batch_items[:mid], prev_snippet, depth + 1, kept)
+                        except PermissionError:
                             raise
                         except Exception as ex_l:
+                            if _passes_up(ex_l):
+                                raise
                             left_err = ex_l
                             left_txt = "\n\n".join(f"{m}\n\n{c}" if m else c for m, c in batch_items[:mid])
                         right_prev = _extract_clean_tail_context(left_txt if left_ok else batch_items[mid - 1][1])
                         try:
-                            right_txt, right_ok = await _polish_items_reliably(batch_items[mid:], right_prev, depth + 1)
-                        except (PermissionError, DailyQuotaExhaustedError):
+                            right_txt, right_ok = await _polish_items_reliably(batch_items[mid:], right_prev, depth + 1, kept)
+                        except PermissionError:
                             raise
                         except Exception as ex_r:
+                            if _passes_up(ex_r):
+                                raise
                             right_err = ex_r
                             right_txt = "\n\n".join(f"{m}\n\n{c}" if m else c for m, c in batch_items[mid:])
                         if not left_txt.strip() and not right_txt.strip():
                             raise (left_err or right_err or RuntimeError(reason_label))
+                        if left_err is not None:  # that half stays as it was: said at the end of the work
+                            record_free_engine(kept, len(left_txt), free_engine_reason(left_err), parts=mid)
+                        if right_err is not None:
+                            record_free_engine(kept, len(right_txt), free_engine_reason(right_err),
+                                               parts=len(batch_items) - mid)
                         right_first_pg = None
                         pm_r = re.match(r"^={3,}\s*PAGE\s+(\d+)\s*={3,}$", batch_items[mid][0])
                         if pm_r:
@@ -1961,22 +2040,32 @@ async def polish_text_with_gemini(
                             left_err = None
                             right_err = None
                             try:
-                                left_txt, left_ok = await _polish_items_reliably([(only_marker, l_para)], prev_snippet, depth + 1)
+                                left_txt, left_ok = await _polish_items_reliably([(only_marker, l_para)], prev_snippet,
+                                                                                 depth + 1, kept)
                             except PermissionError:
                                 raise
                             except Exception as ex_l:
+                                if _passes_up(ex_l):  # (the daily limit was swallowed here, even with 'wait')
+                                    raise
                                 left_err = ex_l
                                 left_txt = f"{only_marker}\n\n{l_para}" if only_marker else l_para
                             right_prev = _extract_clean_tail_context(left_txt if left_ok else l_para)
                             try:
-                                right_txt, right_ok = await _polish_items_reliably([("", r_para)], right_prev, depth + 1)
+                                right_txt, right_ok = await _polish_items_reliably([("", r_para)], right_prev, depth + 1,
+                                                                                   kept)
                             except PermissionError:
                                 raise
                             except Exception as ex_r:
+                                if _passes_up(ex_r):
+                                    raise
                                 right_err = ex_r
                                 right_txt = r_para
                             if not left_ok and not right_ok:
                                 raise (left_err or right_err or RuntimeError(reason_label))
+                            if left_err is not None:
+                                record_free_engine(kept, len(l_para), free_engine_reason(left_err))
+                            if right_err is not None:
+                                record_free_engine(kept, len(r_para), free_engine_reason(right_err))
                             right_clean = _deduplicate_batch_boundary(
                                 left_txt, right_txt, expected_first_page=None, source_prev=l_para, source_curr=r_para)
                             return f"{left_txt.strip()}\n\n{right_clean.strip()}".strip(), True
@@ -2092,31 +2181,32 @@ async def polish_text_with_gemini(
                 async with sem:
                     last_ex: Optional[Exception] = None
                     polished_res = ""
-                    for retry_round in range(2):
-                        try:
-                            polished_res, _ = await _polish_items_reliably(batch_items, prev_snippet=prev_snippet)
-                            last_ex = None
-                            break
-                        except (PermissionError, DailyQuotaExhaustedError) as p_or_q:
-                            if isinstance(p_or_q, DailyQuotaExhaustedError) and quota_behavior == "fallback":
-                                logger.warning(
-                                    f"Gemini Daily Quota exhausted during polish (batch {b_idx + 1}/{total_batches}). "
-                                    f"quota_behavior='fallback' -> keeping draft text..."
-                                )
-                                last_ex = p_or_q
-                                break
+                    batch_kept: dict = {}  # parts of this batch left as they were (the answering attempt's)
+
+                    async def _attempt():
+                        batch_kept.clear()
+                        return await _polish_items_reliably(batch_items, prev_snippet=prev_snippet, kept=batch_kept)
+                    try:
+                        polished_res, _ = await _ask(_attempt)
+                    except GeminiUnavailableError:
+                        raise  # waiting for Gemini, silent for hours: the work stops, resumable
+                    except (PermissionError, DailyQuotaExhaustedError) as p_or_q:
+                        if isinstance(p_or_q, DailyQuotaExhaustedError) and quota_behavior == "fallback":
+                            logger.warning(
+                                f"Gemini Daily Quota exhausted during polish (batch {b_idx + 1}/{total_batches}). "
+                                f"quota_behavior='fallback' -> keeping draft text..."
+                            )
+                            last_ex = p_or_q
+                        else:
                             raise
-                        except Exception as ex:
-                            last_ex = ex
-                            if retry_round == 0 and any(k in str(ex) for k in ("429", "503", "500", "502", "504", "timed out")):
-                                logger.info(f"Batch {b_idx + 1}/{total_batches} transient error, cooling down before retry: {ex}")
-                                await asyncio.sleep(_TRANSIENT_RETRY_DELAY)
-                                continue
-                            break
+                    except Exception as ex:
+                        last_ex = ex
 
                     if last_ex is None and polished_res:
                         polished_batches[b_idx] = polished_res
                         checkpoint_data["batches"][str(b_idx)] = polished_res
+                        if batch_kept.get("free_chars"):  # a resumed polish still says it
+                            checkpoint_data.setdefault("unpolished", {})[str(b_idx)] = dict(batch_kept)
                         _save_checkpoint()
                     else:
                         if first_error is None:
@@ -2124,23 +2214,32 @@ async def polish_text_with_gemini(
                         batch_failed[b_idx] = True
                         logger.warning(f"Batch {b_idx + 1}/{total_batches} polish failed (keeping original text): {last_ex}")
                         polished_batches[b_idx] = draft_batch_text
+                        batch_kept.clear()
+                        record_free_engine(batch_kept, len(draft_batch_text), free_engine_reason(last_ex),
+                                           parts=len(batch_items))
+                    for why, chars in (batch_kept.get("reasons") or {}).items():
+                        record_free_engine(report, int(chars), why, parts=0)
+                    if report is not None and batch_kept.get("free_parts"):
+                        report["free_parts"] = int(report.get("free_parts", 0)) + int(batch_kept["free_parts"])
 
                 completed += 1
                 await _run_progress(completed, total_batches)
 
             # Process remaining batches
             pending_batches = [(i, b) for i, b in enumerate(batches) if not polished_batches[i]]
+            for i, p in enumerate(polished_batches):  # restored from the checkpoint: what it left as it was still counts
+                earlier = (checkpoint_data.get("unpolished") or {}).get(str(i)) if p else None
+                if isinstance(earlier, dict):
+                    for why, chars in (earlier.get("reasons") or {}).items():
+                        record_free_engine(report, int(chars or 0), why, parts=0)
+                    if report is not None:
+                        report["free_parts"] = int(report.get("free_parts", 0)) + int(earlier.get("free_parts", 0) or 0)
             if pending_batches:
                 await gather_or_cancel(_polish_batch(i, b) for i, b in pending_batches)
 
             if (all(batch_failed) or all(not p for p in polished_batches)) and first_error is not None:
-                if isinstance(first_error, _BadAnswerError):
-                    logger.warning(f"Every polish answer was unusable ({first_error}): the text stays as it was.")
-                elif isinstance(first_error, DailyQuotaExhaustedError) and quota_behavior == "fallback":
-                    logger.warning(
-                        "All batches failed due to DailyQuotaExhaustedError but quota_behavior='fallback'. "
-                        "Proceeding with unpolished original text."
-                    )
+                if _gives_up_quietly(first_error):
+                    logger.warning(f"Every polish batch failed ({first_error}): the text stays as it was.")
                 else:
                     raise first_error
 
@@ -2196,7 +2295,8 @@ async def polish_text_with_gemini(
             if completed > 0:
                 await _run_progress(completed, total_chunks)
 
-            async def _polish_chunk_reliably(c_text: str, prev_snippet: str = "", depth: int = 0) -> tuple[str, bool]:
+            async def _polish_chunk_reliably(c_text: str, prev_snippet: str = "", depth: int = 0,
+                                             kept: Optional[dict] = None) -> tuple[str, bool]:
                 if prev_snippet:
                     chunk_content = (
                         f"<PREVIOUS_CONTEXT_DO_NOT_REPEAT>\n{prev_snippet}\n</PREVIOUS_CONTEXT_DO_NOT_REPEAT>\n\n"
@@ -2235,19 +2335,28 @@ async def polish_text_with_gemini(
                             l_err: Optional[Exception] = None
                             r_err: Optional[Exception] = None
                             try:
-                                l_out, l_ok = await _polish_chunk_reliably(l_txt, prev_snippet, depth + 1)
+                                l_out, l_ok = await _polish_chunk_reliably(l_txt, prev_snippet, depth + 1, kept)
                             except PermissionError:
                                 raise
                             except Exception as ex_l:
+                                if _passes_up(ex_l):  # (the daily limit was swallowed here, even with 'wait')
+                                    raise
                                 l_err = ex_l
                             try:
-                                r_out, r_ok = await _polish_chunk_reliably(r_txt, _extract_clean_tail_context(l_out if l_ok else l_txt), depth + 1)
+                                r_out, r_ok = await _polish_chunk_reliably(
+                                    r_txt, _extract_clean_tail_context(l_out if l_ok else l_txt), depth + 1, kept)
                             except PermissionError:
                                 raise
                             except Exception as ex_r:
+                                if _passes_up(ex_r):
+                                    raise
                                 r_err = ex_r
                             if not l_ok and not r_ok:
                                 raise (l_err or r_err or ex)
+                            if l_err is not None:  # that half stays as it was: said at the end of the work
+                                record_free_engine(kept, len(l_txt), free_engine_reason(l_err))
+                            if r_err is not None:
+                                record_free_engine(kept, len(r_txt), free_engine_reason(r_err))
                             r_clean = _deduplicate_batch_boundary(l_out, r_out, source_prev=l_txt, source_curr=r_txt)
                             return f"{l_out.strip()}\n\n{r_clean.strip()}".strip(), True
                     raise
@@ -2262,50 +2371,60 @@ async def polish_text_with_gemini(
                 async with sem:
                     last_ex: Optional[Exception] = None
                     res_text = ""
-                    for retry_round in range(2):
-                        try:
-                            res_text, _ = await _polish_chunk_reliably(c_text, prev_snippet=prev_snippet)
-                            last_ex = None
-                            break
-                        except (PermissionError, DailyQuotaExhaustedError) as p_or_q:
-                            if isinstance(p_or_q, DailyQuotaExhaustedError) and quota_behavior == "fallback":
-                                logger.warning(
-                                    f"Gemini Daily Quota exhausted during chunk polish ({c_idx + 1}/{total_chunks}). "
-                                    f"quota_behavior='fallback' -> keeping draft text..."
-                                )
-                                last_ex = p_or_q
-                                break
+                    chunk_kept: dict = {}  # parts of this chunk left as they were (the answering attempt's)
+
+                    async def _attempt():
+                        chunk_kept.clear()
+                        return await _polish_chunk_reliably(c_text, prev_snippet=prev_snippet, kept=chunk_kept)
+                    try:
+                        res_text, _ = await _ask(_attempt)
+                    except GeminiUnavailableError:
+                        raise  # waiting for Gemini, silent for hours: the work stops, resumable
+                    except (PermissionError, DailyQuotaExhaustedError) as p_or_q:
+                        if isinstance(p_or_q, DailyQuotaExhaustedError) and quota_behavior == "fallback":
+                            logger.warning(
+                                f"Gemini Daily Quota exhausted during chunk polish ({c_idx + 1}/{total_chunks}). "
+                                f"quota_behavior='fallback' -> keeping draft text..."
+                            )
+                            last_ex = p_or_q
+                        else:
                             raise
-                        except Exception as ex:
-                            last_ex = ex
-                            if retry_round == 0 and any(k in str(ex) for k in ("429", "503", "500", "502", "504", "timed out")):
-                                await asyncio.sleep(_TRANSIENT_RETRY_DELAY)
-                                continue
-                            break
+                    except Exception as ex:
+                        last_ex = ex
                     if last_ex is None and res_text:
                         polished_chunks[c_idx] = res_text
                         checkpoint_data["chunks"][str(c_idx)] = res_text
+                        if chunk_kept.get("free_chars"):  # a resumed polish still says it
+                            checkpoint_data.setdefault("unpolished_chunks", {})[str(c_idx)] = dict(chunk_kept)
                         _save_checkpoint()
                         succeeded += 1
                     else:
                         if first_error is None:
                             first_error = last_ex
                         logger.warning(f"Chunk {c_idx + 1}/{total_chunks} polish failed (keeping original chunk): {last_ex}")
+                        chunk_kept.clear()
+                        record_free_engine(chunk_kept, len(c_text), free_engine_reason(last_ex))
+                    for why, chars in (chunk_kept.get("reasons") or {}).items():
+                        record_free_engine(report, int(chars), why, parts=0)
+                    if report is not None and chunk_kept.get("free_parts"):
+                        report["free_parts"] = int(report.get("free_parts", 0)) + int(chunk_kept["free_parts"])
                 completed += 1
                 await _run_progress(completed, total_chunks)
 
             pending_chunks = [(i, c) for i, c in enumerate(chunks) if str(i) not in cached_chunks]
+            for i in range(total_chunks):  # restored from the checkpoint: what it left as it was still counts
+                earlier = (checkpoint_data.get("unpolished_chunks") or {}).get(str(i)) if str(i) in cached_chunks else None
+                if isinstance(earlier, dict):
+                    for why, chars in (earlier.get("reasons") or {}).items():
+                        record_free_engine(report, int(chars or 0), why, parts=0)
+                    if report is not None:
+                        report["free_parts"] = int(report.get("free_parts", 0)) + int(earlier.get("free_parts", 0) or 0)
             if pending_chunks:
                 await gather_or_cancel(_polish_chunk(i, c) for i, c in pending_chunks)
 
             if succeeded == 0 and first_error is not None:
-                if isinstance(first_error, _BadAnswerError):
-                    logger.warning(f"Every polish answer was unusable ({first_error}): the text stays as it was.")
-                elif isinstance(first_error, DailyQuotaExhaustedError) and quota_behavior == "fallback":
-                    logger.warning(
-                        "All chunks failed due to DailyQuotaExhaustedError but quota_behavior='fallback'. "
-                        "Proceeding with unpolished original text."
-                    )
+                if _gives_up_quietly(first_error):
+                    logger.warning(f"Every polish chunk failed ({first_error}): the text stays as it was.")
                 else:
                     raise first_error
 
@@ -2334,16 +2453,24 @@ async def polish_text_with_gemini(
                 f"<DRAFT_TO_POLISH>\n{text}\n</DRAFT_TO_POLISH>"
             )
         try:
-            polished_single = await _call_gemini_api(
-                single_input, key, system_instruction, session=session, temperature=target_temp,
-                cache_gate=lambda out: not detect_greek_output_issues(out, source_text=text, greek_target=is_greek_target)
-                and not _answer_problem(out, text, is_greek_target),
-            )
+            if wait_out_outages:  # (otherwise as before: one request)
+                polished_single = await _ask(lambda: _call_gemini_api(
+                    single_input, key, system_instruction, session=session, temperature=target_temp,
+                    cache_gate=lambda out: not detect_greek_output_issues(out, source_text=text, greek_target=is_greek_target)
+                    and not _answer_problem(out, text, is_greek_target),
+                ))
+            else:
+                polished_single = await _call_gemini_api(
+                    single_input, key, system_instruction, session=session, temperature=target_temp,
+                    cache_gate=lambda out: not detect_greek_output_issues(out, source_text=text, greek_target=is_greek_target)
+                    and not _answer_problem(out, text, is_greek_target),
+                )
             if not key.startswith(("AQ.Test", "AIzaTest")):
                 problem = _answer_problem(polished_single, text, is_greek_target)
                 if problem:
                     logger.warning(f"Unusable polish answer ({problem}): the text stays as it was.")
                     polished_single = text
+                    record_free_engine(report, len(text), "answers")
         except DailyQuotaExhaustedError:
             if quota_behavior == "fallback":
                 logger.warning(
@@ -2351,8 +2478,17 @@ async def polish_text_with_gemini(
                     f"quota_behavior='fallback' -> keeping draft text..."
                 )
                 polished_single = text
+                record_free_engine(report, len(text), "quota")
             else:
                 raise
+        except (PermissionError, GeminiUnavailableError):
+            raise
+        except Exception as ex:
+            if not (_gives_up_quietly(ex) and wait_out_outages):
+                raise  # as before for the other callers
+            logger.warning(f"[{job_id or 'direct'}] Polish not answered ({ex}): the text stays as it was.")
+            polished_single = text
+            record_free_engine(report, len(text), free_engine_reason(ex))
         await _run_progress(1, 1)
         return _postprocess(polished_single)
 

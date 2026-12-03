@@ -298,14 +298,14 @@ const I18N_PAIRS = [
   ['Αυτόματη μετάβαση σε δωρεάν μοντέλο (Auto-Fallback)', 'Switch to the free model automatically (Auto-Fallback)', 'Αυτόματη μετάβαση σε Δωρεάν Μοντέλο (Auto-Fallback)'],
   ['Αναμονή:', 'Wait:'],
   ['Αν εξαντληθεί το ημερήσιο όριο, η εργασία σταματά με ασφάλεια στο checkpoint και περιμένει τον ζωντανό χρονοδιακόπτη ή νέο API Key· αν το Gemini απλώς δεν απαντά (όριο ανά λεπτό, υπερφόρτωση), ξαναρωτά μετά από λίγο. Η δωρεάν μηχανή μεταφράζει μόνο σπάνια κομμάτια που το Gemini δεν μπορεί να μεταφράσει, και το τέλος της εργασίας το αναφέρει.', 'If the daily limit runs out, the job stops safely at its checkpoint and waits for the live countdown or a new API key; if Gemini is just not answering (per-minute limit, overload), it asks again after a pause. The free engine translates only rare passages Gemini cannot translate, and the finished job says so.'],
-  ['Εάν εξαντληθεί το όριο Gemini, η διαδικασία σταματά και περιμένει την επαναφορά για μέγιστη ποιότητα.', 'If the Gemini limit runs out, the process stops and waits for the reset, for maximum quality.'],
+  ['Εάν εξαντληθεί το όριο Gemini, η διαδικασία σταματά και περιμένει την επαναφορά για μέγιστη ποιότητα· αν το Gemini απλώς δεν απαντά (όριο ανά λεπτό, υπερφόρτωση), ξαναρωτά μετά από λίγο.', 'If the Gemini limit runs out, the process stops and waits for the reset, for maximum quality; if Gemini is just not answering (per-minute limit, overload), it asks again after a pause.'],
   ['Σημείωση:', 'Note:'],
   ['Επιλέξατε Αναμονή για Gemini αλλά δεν έχει εισαχθεί API Key. Συνιστάται η επιλογή Δωρεάν Μοντέλου παρακάτω.', 'You chose to wait for Gemini, but no API key is set. The free model option below is recommended.'],
   ['Επιλέξατε Αναμονή για Gemini αλλά δεν έχει εισαχθεί API Key. Συνιστάται η επιλογή Δωρεάν Μοντέλου παρακάτω ή εισαγωγή κλειδιού στις Ρυθμίσεις.', 'You chose to wait for Gemini, but no API key is set. Choose the free model below or add a key in Settings.'],
   ['Δωρεάν μοντέλα (προεπιλογή):', 'Free models (default):', 'Δωρεάν Μοντέλα (Προεπιλογή):'],
   ['Χωρίς Gemini API Key, η εκφώνηση εκτελείται αυτόματα με το δωρεάν μοντέλο Edge-TTS χωρίς διακοπή και χωρίς όρια.', 'Without a Gemini API key, narration runs with the free Edge-TTS model, without stopping and without limits.'],
   ['Χωρίς Gemini API Key, χρησιμοποιείται η δωρεάν μηχανή. Οι δωρεάν υπηρεσίες έχουν όρια και συχνά αρνούνται αιτήματα: τότε η εργασία σταματά με μήνυμα.', 'Without a Gemini API key, the free engine is used. Free services have limits and often refuse requests: the job then stops with a message.'],
-  ['Εάν εξαντληθεί το όριο Gemini στο Script Polish, η εκφώνηση συνεχίζει άμεσα χωρίς διακοπή χρησιμοποιώντας το αρχικό κείμενο (δωρεάν Edge-TTS).', 'If the Gemini limit runs out during Script Polish, narration continues at once with the original text (free Edge-TTS).'],
+  ['Εάν εξαντληθεί το όριο Gemini στο Script Polish ή το Gemini δεν απαντά, η εκφώνηση συνεχίζει με το αρχικό κείμενο (δωρεάν Edge-TTS)· το τέλος της εργασίας λέει πόσο από το κείμενο διαβάστηκε όπως ήταν γραμμένο.', 'If the Gemini limit runs out during Script Polish or Gemini is not answering, narration continues with the original text (free Edge-TTS); the finished job says how much of the text was read as written.'],
   ['Αν εξαντληθεί το όριο Gemini ή το Gemini δεν απαντά, η εργασία συνεχίζει με τη δωρεάν μηχανή μετάφρασης (που έχει δικά της όρια)· το τέλος της εργασίας λέει πόσο από το κείμενο μετέφρασε εκείνη.', 'If the Gemini limit runs out or Gemini is not answering, the job continues with the free translation engine (which has limits of its own); the finished job says how much of the text it translated.'],
   ['Η δωρεάν μετάφραση δοκιμάζει την Google και μετά το MyMemory (μικρό ημερήσιο όριο). Η Google αρνείται συχνά: τότε χρειάζεται δωρεάν κλειδί Gemini, που χρησιμοποιείται αυτόματα. Μεγάλα έγγραφα (500+ σελίδες) μπορεί να χρειαστούν 10–60+ λεπτά. Η πρόοδος φαίνεται σε πραγματικό χρόνο.', 'Free translation tries Google, then MyMemory (a small daily limit). Google often refuses: a free Gemini key is then needed and used automatically. Large documents (500+ pages) may take 10–60+ minutes. Progress is shown in real time.'],
   ['🐢 Πολύ αργή διαδικασία.', '🐢 A very slow process.'],
@@ -1091,9 +1091,10 @@ const I18N_PAIRS = [
   ['Η δωρεάν μετάφραση της Google αρνήθηκε τα αιτήματα, οπότε μετέφρασε το Gemini (χρησιμοποιεί το όριο Gemini σας).', 'Google\'s free translation refused the requests, so Gemini translated (this uses your Gemini allowance).'],
   ['Μέρος του κειμένου μεταφράστηκε από το MyMemory, μια απλούστερη δωρεάν υπηρεσία, επειδή η Google αρνήθηκε: ελέγξτε το.', 'Some text was translated by MyMemory, a simpler free service, because Google refused: please check it.'],
   // an AI translation whose text the free engine translated in Gemini's place: how much, and why (never silently)
-  ['Η δωρεάν μηχανή (Google), όχι το Gemini, μετέφρασε το {p}% του κειμένου ({#n} κομμάτια).', 'The free engine (Google), not Gemini, translated {p}% of the text ({#n} passages).'],
+  ['Η δωρεάν μηχανή (Google), όχι το Gemini, μετέφρασε το {#p}% του κειμένου ({#n} κομμάτια).', 'The free engine (Google), not Gemini, translated {#p}% of the text ({#n} passages).'],
   ['Τα κλειδιά Gemini έφτασαν το ημερήσιο όριό τους και είχε επιλεγεί η συνέχιση με τη δωρεάν μηχανή.', 'The Gemini keys reached their daily limit, and continuing with the free engine was chosen.'],
   ['Το Gemini δεν απαντούσε (όριο ανά λεπτό, υπερφόρτωση ή σύνδεση).', 'Gemini was not answering (per-minute limit, overload or connection).'],
+  ['Το AI Polish ήταν επιλεγμένο, αλλά δεν υπήρχε κλειδί Gemini: τη μετάφραση την έκανε η δωρεάν μηχανή (Google).', 'AI Polish was on, but there was no Gemini key: the free engine (Google) translated it.'],
   ['Οι απαντήσεις του Gemini για κάποια κομμάτια δεν ήταν αξιοποιήσιμες (κομμένες, μπλοκαρισμένες ή ελλιπείς).', 'Gemini\'s answers for some passages were unusable (cut short, blocked or incomplete).'],
   ['⚠️ Το Gemini δεν μετέφρασε το batch {#c} από {#t}: το μετέφρασε η δωρεάν μηχανή.', '⚠️ Gemini did not translate batch {#c} of {#t}: the free engine translated it.'],
   // 'Wait': Gemini not answering now is asked again, never replaced by the free engine
@@ -1224,6 +1225,11 @@ const I18N_PAIRS = [
   ['⚠️ Το audiobook είναι έτοιμο! {n}.', '⚠️ Audiobook ready! {n}.'],
   ['{#n} τμήματα σε γραφή που δεν διαβάζει αυτή η φωνή παραλείφθηκαν', '{#n} part(s) in a script this voice cannot read were skipped'],
   ['{#n} τμήματα διαβάστηκαν από τη φωνή {a}, επειδή η {b} δεν έδωσε ήχο', '{#n} part(s) read by {a}, because {b} returned no audio'],
+  // what AI Polish for spoken audio left as written, and why (never silently)
+  ['{#p}% του κειμένου διαβάζεται όπως είναι γραμμένο, χωρίς AI Polish για εκφώνηση, επειδή τα κλειδιά Gemini έφτασαν το ημερήσιο όριό τους', '{#p}% of the text is read as written, without AI Polish for spoken audio, because the Gemini keys reached their daily limit'],
+  ['{#p}% του κειμένου διαβάζεται όπως είναι γραμμένο, χωρίς AI Polish για εκφώνηση, επειδή το Gemini δεν απαντούσε', '{#p}% of the text is read as written, without AI Polish for spoken audio, because Gemini was not answering'],
+  ['{#p}% του κειμένου διαβάζεται όπως είναι γραμμένο, χωρίς AI Polish για εκφώνηση, επειδή οι απαντήσεις του Gemini δεν ήταν αξιοποιήσιμες', '{#p}% of the text is read as written, without AI Polish for spoken audio, because Gemini\'s answers were unusable'],
+  ['Το AI Polish για εκφώνηση ήταν επιλεγμένο, αλλά δεν υπήρχε κλειδί Gemini: το κείμενο διαβάζεται όπως είναι γραμμένο', 'AI Polish for spoken audio was on, but there was no Gemini key: the text is read as written'],
   ['Δεν βρέθηκε κείμενο για μετατροπή σε ήχο.', 'No text found to convert to audio.'],
   ['Δεν υπάρχουν έγκυρα τμήματα ήχου για ένωση.', 'No valid audio chunks to concatenate.'],
 
@@ -1808,7 +1814,7 @@ const I18N = (() => {
             strict += '([\\d.,]+)';
             loose += '([\\d.,]+)';
           } else {
-            strict += '((?:(?![.!?…;] )[\\s\\S])*?)';  // within one sentence
+            strict += '((?:(?![.!?…;·] )[\\s\\S])*?)';  // within one sentence ('·': the Greek ';')
             loose += '([\\s\\S]*?)';
           }
         } else {
@@ -1832,8 +1838,9 @@ const I18N = (() => {
     let start = 0;
     for (let i = 0; i < key.length - 1; i++) {
       const ch = key[i];
-      if (key[i + 1] !== ' ' || !'.!?…;'.includes(ch)) continue;
-      out.push(ch === ';' ? [key.slice(start, i), ';'] : [key.slice(start, i + 1), '']);
+      // '·' is the Greek ';' (render writes it between joined notes): read back, it parts them the same way
+      if (key[i + 1] !== ' ' || !'.!?…;·'.includes(ch)) continue;
+      out.push(ch === ';' || ch === '·' ? [key.slice(start, i), ';'] : [key.slice(start, i + 1), '']);
       start = i + 2;
     }
     out.push([key.slice(start), '']);

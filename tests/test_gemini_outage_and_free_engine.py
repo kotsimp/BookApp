@@ -428,6 +428,30 @@ class TestTheFinishedJob(unittest.TestCase):
         self.assertTrue(is_resumable(j))
         print("   Stopped, resumable: OK")
 
+    def test_ai_polish_without_a_key_says_so(self):
+        print("-> AI Polish ticked, no Gemini key (Basic mode's default): the free engine translates and the book says so...")
+        import backend.main as main_mod
+        from backend.job_manager import create_job, get_job, update_job
+        job = create_job("", "test_no_key_book.epub", "epub")
+        src = self.dir / "test_no_key_book.epub"
+        self._epub(src)
+        out = str(main_mod._job_output_dir(job.job_id) / "test_no_key_book_translated_greek.txt")
+        update_job(job.job_id, output_format="epub", layout_mode="standard", status="running", mode="translate",
+                   quota_behavior="fallback")
+        free = FreeEngine()
+        with mock.patch("backend.format_preserver._translate_with_retry", new=free), \
+             mock.patch("backend.gemini_key_pool.resolve_gemini_api_key", return_value=None), \
+             mock.patch("backend.parsers.detect_is_graphic_novel", return_value={"is_comic": False, "is_scanned": False}), \
+             mock.patch("backend.main._start_suggestions_check"):
+            asyncio.run(main_mod._run_translation(job.job_id, str(src), "epub", "english", "greek", out, True, None,
+                                                  "fallback"))
+        j = get_job(job.job_id)
+        self.assertEqual(j.status, "done", j.error)
+        self.assertTrue(free.texts)
+        self.assertIn("AI Polish was on, but there was no Gemini key: the free engine (Google) translated it.",
+                      j.current_step)
+        print("   No key, said: OK")
+
     def test_gemini_answers_nothing_to_say(self):
         print("-> Gemini translated all of it: no note...")
         j, free = self._run("wait", Gemini())
@@ -437,6 +461,169 @@ class TestTheFinishedJob(unittest.TestCase):
         row = next(r for r in asyncio.run(main_mod.all_jobs(include_tests=True)) if r["job_id"] == j.job_id)
         self.assertEqual(row["note"], "")
         print("   No note: OK")
+
+def _balloons_answer(content):
+    drafts = content.split("<DRAFT_TO_POLISH>")[-1]
+    return "\n\n".join(f"⟦{n}⟧ Ωραία: {t.strip()}" for n, t in re.findall(r"⟦(\d+)⟧ (.*?)(?=\n\n⟦|\n</DRAFT_TO_POLISH>)",
+                                                                       drafts, re.S))
+
+
+class TestComics(unittest.TestCase):
+    """A digital comic's balloons: the free engine writes a draft and Gemini polishes it. A page Gemini did not polish
+    kept the draft without a word, also with 'wait'."""
+    KEY = "AQ.Ab8RealKeyExample"
+    BALLOONS = [{"source": "Look out!", "draft": "Πρόσεχε!"}, {"source": "Run!", "draft": "Τρέξε!"}]
+
+    def polish(self, gemini, behavior, **kw):
+        import backend.comic_translator as ct
+        report = {}
+        with mock.patch("backend.ai_polisher._call_gemini_api", new=gemini), \
+             mock.patch.object(ap, "is_gemini_quota_exhausted", return_value=False), \
+             mock.patch.object(ap, "GEMINI_OUTAGE_WAITS", SHORT), mock.patch.object(ap, "GEMINI_OUTAGE_WAITS_FALLBACK", (0.01,)):
+            out = asyncio.run(ct._ai_polish_comic_balloons([dict(b) for b in self.BALLOONS], self.KEY, "greek", behavior,
+                                                           report=report, **kw))
+        return out, report
+
+    def test_the_polish_waits_and_says_what_kept_the_draft(self):
+        print("-> Comics: Gemini overloaded waits ('wait'), keeps the drafts and says so ('fallback')...")
+        told = []
+        out, report = self.polish(Gemini(fail=lambda n, c: RuntimeError(OVERLOADED) if n <= 2 else None,
+                                         answer=_balloons_answer), "wait", on_wait=told.append)
+        self.assertEqual(out, ["Ωραία: Πρόσεχε!", "Ωραία: Τρέξε!"])
+        self.assertEqual((len(told), free_engine_notes(report)), (2, []), "waited twice, then Gemini's")
+        with self.assertRaises(GeminiUnavailableError):
+            self.polish(Gemini(fail=lambda n, c: RuntimeError(OVERLOADED)), "wait")
+        out, report = self.polish(Gemini(fail=lambda n, c: RuntimeError(OVERLOADED)), "fallback")
+        self.assertEqual(out, ["Πρόσεχε!", "Τρέξε!"], "the free engine's drafts")
+        self.assertEqual(report["reasons"], {"unavailable": len("Look out!") + len("Run!")})
+        # one balloon left out of Gemini's answer: that one keeps its draft, in 'wait' too, and it is said
+        out, report = self.polish(Gemini(answer=lambda c: _balloons_answer(c).split("\n\n")[0]), "wait")
+        self.assertEqual(out, ["Ωραία: Πρόσεχε!", "Τρέξε!"])
+        self.assertEqual(report["reasons"], {"answers": len("Run!")})
+        print("   Comic polish: OK")
+
+    def test_a_page_keeps_its_drafts_only_with_a_note(self):
+        print("-> Comics: a page the polish failed on keeps the drafts, the report says so; 'wait' stops the job...")
+        import pymupdf
+        import backend.comic_translator as ct
+        greek = {"Look out!": "Πρόσεχε!", "Run!": "Τρέξε!"}
+
+        async def free(text, *_a, **_k):
+            return greek[text]
+
+        def page_run(polish):
+            doc = pymupdf.open()
+            page = doc.new_page(width=400, height=300)
+            clusters = [{"text": t, "rect": pymupdf.Rect(20, 20 + 80 * i, 200, 70 + 80 * i),
+                         "original_boxes": [pymupdf.Rect(20, 20 + 80 * i, 200, 70 + 80 * i)]}
+                        for i, t in enumerate(greek)]
+            report = {}
+            with mock.patch.object(ct, "_translate_with_retry", free), \
+                 mock.patch.object(ct._translator, "google_is_refusing", lambda: False), \
+                 mock.patch.object(ct, "_ai_polish_comic_balloons", polish):
+                out = asyncio.run(ct._translate_page_vector(page, clusters, "english", "greek",
+                                                            ct._get_comic_font_path(), api_key=self.KEY, report=report))
+            return out, report
+        out, report = page_run(mock.AsyncMock(side_effect=ap._ContentBlockedError("SAFETY")))
+        self.assertEqual(out, ["Πρόσεχε!", "Τρέξε!"])
+        self.assertEqual(report, {"chars": 13, "free_chars": 13, "free_parts": 2, "reasons": {"answers": 13}})
+        self.assertIn("translated 100% of the text (2 passages)", free_engine_notes(report)[0])
+        with self.assertRaises(GeminiUnavailableError):
+            page_run(mock.AsyncMock(side_effect=GeminiUnavailableError("silent for hours")))
+        out, report = page_run(mock.AsyncMock(return_value=["Ωραία: Πρόσεχε!", "Ωραία: Τρέξε!"]))
+        self.assertEqual((out, free_engine_notes(report)), (["Ωραία: Πρόσεχε!", "Ωραία: Τρέξε!"], []))
+        src = Path("backend/comic_translator.py").read_text(encoding="utf-8")
+        self.assertIn("notes.extend(free_engine_notes(polish_report))", src, "the finished comic says it")
+        self.assertIn("quota_behavior=quota_behavior, report=polish_report, on_wait=_waiting", src)
+        print("   Comic pages: OK")
+
+
+PARAGRAPH = ("Ο φύλακας του φάρου ανέβαινε κάθε βράδυ τις στενές σκάλες πριν δύσει ο ήλιος, και από την κορυφή "
+             "έβλεπε τις βάρκες των ψαράδων να γυρίζουν μία μία στο γκρίζο νερό. ")
+
+
+def _polish_answer(content):
+    body = content.split("<TEXT_TO_POLISH>")[-1].split("</TEXT_TO_POLISH>")[0]
+    body = body.split("<DRAFT_TO_POLISH>")[-1].split("</DRAFT_TO_POLISH>")[0] if "<DRAFT_TO_POLISH>" in body else body
+    return "ΕΠΙΜΕΛΗΜΕΝΟ " + body.strip()
+
+
+class TestAudiobookPolish(unittest.TestCase):
+    """AI Polish for spoken audio (numbers in words, foreign names in Greek letters): when Gemini did not answer, a part
+    was read as written without a word, also with 'wait'; a daily limit inside a split half was swallowed."""
+    LONG = "\n\n".join([PARAGRAPH * 3] * 12)  # unpaginated, over 4,000 characters: the chunk path
+    SHORT = PARAGRAPH * 2                       # the one-request path
+
+    def polish(self, text, gemini, behavior, waits=True):
+        report = {}
+        with mock.patch("backend.ai_polisher._call_gemini_api", new=gemini), \
+             mock.patch.object(ap, "GEMINI_OUTAGE_WAITS", SHORT), mock.patch.object(ap, "GEMINI_OUTAGE_WAITS_FALLBACK", (0.01,)), \
+             mock.patch.object(ap, "_TRANSIENT_RETRY_DELAY", 0.01):
+            out = asyncio.run(ap.polish_text_with_gemini(text, api_key="AQ.TestKey", style="audiobook",
+                                                         quota_behavior=behavior, report=report,
+                                                         wait_out_outages=waits))
+        return out, report
+
+    def test_wait_waits_and_fallback_says_what_is_read_as_written(self):
+        print("-> Audiobook polish: 'wait' waits for Gemini; 'fallback' reads as written and says so...")
+        for text in (self.LONG, self.SHORT):
+            out, report = self.polish(text, Gemini(fail=lambda n, c: RuntimeError(OVERLOADED) if n <= 2 else None,
+                                                   answer=_polish_answer), "wait")
+            self.assertIn("ΕΠΙΜΕΛΗΜΕΝΟ", out, "waited, then Gemini's")
+            self.assertEqual(ap.polish_notes(report), [])
+            with self.assertRaises(GeminiUnavailableError):
+                self.polish(text, Gemini(fail=lambda n, c: RuntimeError(OVERLOADED)), "wait")
+            out, report = self.polish(text, Gemini(fail=lambda n, c: RuntimeError(OVERLOADED)), "fallback")
+            self.assertNotIn("ΕΠΙΜΕΛΗΜΕΝΟ", out, "read as written (it failed the audiobook before)")
+            self.assertEqual(ap.polish_notes(report), [
+                "100% of the text is read as written, without AI Polish for spoken audio, because Gemini was not answering"])
+        print("   Waited / read as written, said: OK")
+
+    def test_a_split_half_never_hides_the_daily_limit(self):
+        print("-> Audiobook polish: a half that met the daily limit stops 'wait' (it was kept as written)...")
+        def fail(n, content):
+            if n == 1:
+                return ap._ContentBlockedError("SAFETY")  # the chunk blocked: asked again in halves
+            return DailyQuotaExhaustedError("quota") if n == 2 else None
+        with self.assertRaises(DailyQuotaExhaustedError):
+            self.polish(self.LONG, Gemini(fail=fail, answer=_polish_answer), "wait")
+        # one paragraph Gemini blocks whenever it is sent: the pieces around it are polished (it is asked in smaller and
+        # smaller halves), that one is read as written and counted
+        text = "\n\n".join([PARAGRAPH * 3] * 6 + ["Ο ΜΠΛΟΚ φύλακας μιλούσε στη θάλασσα όλη τη νύχτα."] + [PARAGRAPH * 3] * 6)
+        out, report = self.polish(text, Gemini(fail=lambda n, c: ap._ContentBlockedError("SAFETY") if "ΜΠΛΟΚ" in c
+                                               else None, answer=_polish_answer), "wait")
+        self.assertIn("ΕΠΙΜΕΛΗΜΕΝΟ", out)
+        notes = ap.polish_notes(report)
+        self.assertEqual(len(notes), 1)
+        self.assertTrue(notes[0].endswith("% of the text is read as written, without AI Polish for spoken audio, "
+                                          "because Gemini's answers were unusable"), notes)
+        print("   Halves: OK")
+
+    def test_the_other_callers_as_before(self):
+        print("-> The editor's polish and the 2nd pass: as before (one more try, no hours of waiting)...")
+        gemini = Gemini(fail=lambda n, c: RuntimeError(OVERLOADED))
+        with self.assertRaises(RuntimeError) as cm:
+            self.polish(self.LONG, gemini, "wait", waits=False)
+        self.assertNotIsInstance(cm.exception, GeminiUnavailableError)
+        self.assertEqual(gemini.calls, 2, "one more try after a short pause, as before")
+
+    def test_the_audiobook_reads_the_report(self):
+        print("-> The audiobook: waits for Gemini, its last step says what was read as written...")
+        src = Path("backend/tts_engine.py").read_text(encoding="utf-8")
+        call = src[src.index("raw_text = await polish_text_with_gemini("):]
+        call = call[:call.index("\n            )")]
+        for part in ("report=polish_report", "wait_out_outages=True", "on_wait=lambda seconds"):
+            self.assertIn(part, call)
+        self.assertIn("notices = list(retired_notices) + polish_notices + polish_notes(polish_report)", src)
+        self.assertIn('"AI Polish for spoken audio was on, but there was no Gemini key: "', src)
+        report = {"chars": 1000}
+        record_free_engine(report, 63, "quota")
+        record_free_engine(report, 7, "answers")
+        self.assertEqual(ap.polish_notes(report), [
+            "6.3% of the text is read as written, without AI Polish for spoken audio, because the Gemini keys reached their daily limit",
+            "0.7% of the text is read as written, without AI Polish for spoken audio, because Gemini's answers were unusable"])
+        print("   The audiobook: OK")
+
 
 class TestThePage(unittest.TestCase):
 
@@ -495,6 +682,11 @@ const en = (t) => i18n.I18N.text(t, 'en');
 assert.strictEqual(el(note), '⚠️ Η δωρεάν μηχανή (Google), όχι το Gemini, μετέφρασε το 6.3% του κειμένου (12 κομμάτια). Το Gemini δεν απαντούσε (όριο ανά λεπτό, υπερφόρτωση ή σύνδεση).');
 assert.strictEqual(en(el(note)), note);
 for (const s of ['The Gemini keys reached their daily limit, and continuing with the free engine was chosen.',
+  'AI Polish was on, but there was no Gemini key: the free engine (Google) translated it.',
+  '⚠️ Audiobook ready! 6.3% of the text is read as written, without AI Polish for spoken audio, because the Gemini keys reached their daily limit; 0.7% of the text is read as written, without AI Polish for spoken audio, because Gemini\'s answers were unusable.',
+  '⚠️ Audiobook ready! 6.3% of the text is read as written, without AI Polish for spoken audio, because Gemini was not answering; 2 part(s) in a script this voice cannot read were skipped.',
+  '⚠️ Audiobook ready! 100% of the text is read as written, without AI Polish for spoken audio, because Gemini was not answering.',
+  '⚠️ Audiobook ready! AI Polish for spoken audio was on, but there was no Gemini key: the text is read as written.',
   'Gemini\'s answers for some passages were unusable (cut short, blocked or incomplete).',
   '⏳ Gemini is not answering right now (per-minute limit, overload or connection): asking again in 120 s. Nothing is given to the free engine.',
   '⏳ Gemini is not answering right now: asking again in 15 s, then the free engine translates this part.',
