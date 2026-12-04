@@ -116,10 +116,12 @@ class TestSlowModelMemory(unittest.TestCase):
         ap._MODEL_SLOW_UNTIL.clear()
 
 
-def _fake_gemini_translator(drop=None):
+def _fake_gemini_translator(drop=None, drop_text=None):
+    """drop: the markers left out of each answer; drop_text: segments left out whenever they are asked."""
     async def fake(content, api_key, system, session=None, temperature=0.25, **kw):
         blocks = re.findall(r"⟦(\d+)⟧ (.*?)(?=\n\n⟦|\n</TEXT_TO_TRANSLATE>)", content, re.S)
-        return "\n\n".join(f"⟦{n}⟧ ΕΛ[{t}]" for n, t in blocks if not (drop and int(n) in drop))
+        return "\n\n".join(f"⟦{n}⟧ ΕΛ[{t}]" for n, t in blocks
+                           if not (drop and int(n) in drop) and not (drop_text and t in drop_text))
     return fake
 
 
@@ -136,12 +138,19 @@ class TestFormatPreservingAI(unittest.TestCase):
 
         async def fb(t):
             return f"FREE[{t}]"
+        # a segment Gemini leaves out once is asked again on its own (the second chance) and is Gemini's
         with mock.patch("backend.ai_polisher._call_gemini_api", new=_fake_gemini_translator(drop={2})):
             out = asyncio.run(st.translate_segments_with_gemini(segs, "english", "greek", "k", fallback_translate=fb))
         self.assertEqual(out[0], "ΕΛ[Chapter One]")
         self.assertEqual(out[1], "")
-        self.assertEqual(out[2], "FREE[The bold part]", "dropped segment falls back individually")
+        self.assertEqual(out[2], "ΕΛ[The bold part]", "dropped once, asked again, translated by Gemini")
         self.assertEqual(len(out), len(segs))
+        # one Gemini leaves out also when asked again falls back individually
+        with mock.patch("backend.ai_polisher._call_gemini_api",
+                        new=_fake_gemini_translator(drop_text={"The bold part"})):
+            out = asyncio.run(st.translate_segments_with_gemini(segs, "english", "greek", "k", fallback_translate=fb))
+        self.assertEqual(out[2], "FREE[The bold part]", "dropped segment falls back individually")
+        self.assertEqual((out[0], out[1], len(out)), ("ΕΛ[Chapter One]", "", len(segs)))
 
     def test_quota_fallback_vs_wait(self):
         import backend.ai_segment_translator as st

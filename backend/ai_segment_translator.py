@@ -26,6 +26,12 @@ logger = logging.getLogger(__name__)
 
 MAX_BATCH_CHARS = 4000
 MAX_BATCH_SEGMENTS = 60
+SECOND_CHANCE_GROUP = 5  # the segments Gemini did not translate, asked again a few at a time before the free engine
+SECOND_CHANCE_MAX = 300  # at most so many: a book Gemini mostly refused is not asked again passage by passage
+_SECOND_TRY_EL = ("\nΔΕΥΤΕΡΗ ΠΡΟΣΠΑΘΕΙΑ: αυτά τα τμήματα δεν μεταφράστηκαν σε προηγούμενη προσπάθεια. Μετάφρασε κάθε "
+                  "τμήμα ολόκληρο και επίστρεψε όλους τους δείκτες ⟦n⟧.\n")
+_SECOND_TRY_EN = ("\nSECOND ATTEMPT: these segments were not translated in an earlier attempt. Translate each segment in "
+                  "full and return every ⟦n⟧ marker.\n")
 _MARKER_RE = re.compile(r"⟦(\d{1,5})⟧")
 
 _SEGMENT_PROTOCOL_EL = (
@@ -152,6 +158,23 @@ async def translate_segments_with_gemini(
         # batch over the non-empty segments only; _batches returns positions in `todo`
         batches = [[todo[k] for k in b] for b in _batches([segments[i] for i in todo], max_batch_chars)]
 
+        def _translated_only(got: Dict[int, str]) -> Dict[int, str]:
+            """The answers really in the target language: a segment left in another alphabet is not translated."""
+            if new_pair:  # a segment in another alphabet than the target's was not translated
+                target_script = _languages.script(target_lang)
+                for k, value in list(got.items()):
+                    counts = _languages.script_counts(value)
+                    main = max(counts, key=counts.get)
+                    if (counts[main] >= 20 and main != target_script) or _languages.reads_as(value, source_lang,
+                                                                                               target_lang):
+                        del got[k]
+            elif not greek:  # a segment left in Greek is not an English translation
+                for k, value in list(got.items()):
+                    in_greek, in_latin = _script_counts(value)
+                    if in_greek >= 20 and in_greek > in_latin:
+                        del got[k]
+            return got
+
         async def _translate_batch(ids: List[int], depth: int = 0):
             nonlocal quota_hit
             if quota_hit:
@@ -182,20 +205,7 @@ async def translate_segments_with_gemini(
                 logger.warning(f"AI segment batch failed ({e}); falling back for {len(ids)} segments.")
                 why.update((i, free_engine_reason(e)) for i in ids)
                 return
-            got = parse_segments(out, list(range(1, len(ids) + 1)))
-            if new_pair:  # a segment in another alphabet than the target's was not translated
-                target_script = _languages.script(target_lang)
-                for k, value in list(got.items()):
-                    counts = _languages.script_counts(value)
-                    main = max(counts, key=counts.get)
-                    if (counts[main] >= 20 and main != target_script) or _languages.reads_as(value, source_lang,
-                                                                                               target_lang):
-                        del got[k]
-            elif not greek:  # a segment left in Greek is not an English translation
-                for k, value in list(got.items()):
-                    in_greek, in_latin = _script_counts(value)
-                    if in_greek >= 20 and in_greek > in_latin:
-                        del got[k]
+            got = _translated_only(parse_segments(out, list(range(1, len(ids) + 1))))
             missing = [k for k in range(1, len(ids) + 1) if k not in got]
             if len(missing) > max(2, len(ids) // 4) and len(ids) > 1 and depth < 2:
                 mid = len(ids) // 2
@@ -230,6 +240,44 @@ async def translate_segments_with_gemini(
                                             session=session)
             for n, new in fixed.items():
                 results[again[n]] = new
+
+        # A second chance before the free engine takes a passage: what Gemini left out or answered unusably (with
+        # 'fallback', also what it did not answer), asked again in small groups with a rule for a second attempt (so
+        # not the cache's answer). The daily limit's passages are not asked again; a passage it still leaves goes to
+        # the free engine as before, and the finished job says so.
+        retry = [i for i in todo if not (results[i] or "").strip()
+                 and why.get(i, "answers") != "quota"][:SECOND_CHANCE_MAX]
+        if retry and not quota_hit:
+            system2 = system + (_SECOND_TRY_EL if greek else _SECOND_TRY_EN)
+            saved = 0
+            stopped = False
+
+            async def _second(ids: List[int]):
+                nonlocal saved, stopped
+                async with sem:
+                    if stopped:
+                        return
+                    numbered = "\n\n".join(f"⟦{k + 1}⟧ {segments[i]}" for k, i in enumerate(ids))
+                    try:
+                        out = await _call_gemini_api(f"<TEXT_TO_TRANSLATE>\n{numbered}\n</TEXT_TO_TRANSLATE>", api_key,
+                                                     system2, session=session, temperature=0.4,
+                                                     cache_gate=lambda o: bool(_MARKER_RE.search(o or "")))
+                    except Exception as e:  # a second chance only: what it cannot do, the free engine does as before
+                        if isinstance(e, (PermissionError, DailyQuotaExhaustedError, GeminiUnavailableError)) \
+                                or gemini_outage(e):
+                            stopped = True  # Gemini not answering now: not one request per group against it
+                        logger.info(f"Second chance of {len(ids)} segment(s) not answered ({type(e).__name__}: {e}).")
+                        return
+                got = _translated_only(parse_segments(out, list(range(1, len(ids) + 1))))
+                for k, i in enumerate(ids, start=1):
+                    if k in got and not copied_segment(got[k], segments[i]):
+                        results[i] = got[k]
+                        why.pop(i, None)
+                        saved += 1
+
+            await gather_or_cancel(_second(retry[s:s + SECOND_CHANCE_GROUP])
+                                   for s in range(0, len(retry), SECOND_CHANCE_GROUP))
+            logger.info(f"AI segment translation: second chance translated {saved} of {len(retry)} segment(s).")
 
     fallbacks = [i for i in todo if not (results[i] or "").strip()]
     if report is not None:

@@ -231,8 +231,9 @@ class TestBooksKeptAsTheyAre(unittest.TestCase):
         out, free, report = self.run_segments(["One.", "Two.", "Three.", "Four."], blocked_once, "wait")
         self.assertEqual(out, ["ΕΛ[One.]", "ΕΛ[Two.]", "ΕΛ[Three.]", "ΕΛ[Four.]"])
         self.assertEqual((free.texts, blocked_once.calls), ([], 3), "two halves, nothing handed over")
-        # one passage left out of Gemini's answer: that one alone, in 'wait' too, and the job says so
-        drops_two = Gemini(answer=lambda c: _segments_answer(c).replace("⟦2⟧ ΕΛ[Two.]", ""))
+        # one passage Gemini leaves out of its answer, also when asked again: that one alone, in 'wait' too, and the
+        # job says so
+        drops_two = Gemini(answer=lambda c: re.sub(r"⟦\d+⟧ ΕΛ\[Two\.\]", "", _segments_answer(c)))
         out, free, report = self.run_segments(["One.", "Two.", "Three."], drops_two, "wait")
         self.assertEqual(out, ["ΕΛ[One.]", "FREE[Two.]", "ΕΛ[Three.]"])
         self.assertEqual(report["reasons"], {"answers": 4})
@@ -748,6 +749,204 @@ class TestScannedImages(unittest.TestCase):
         self.assertEqual(len(calls), 4)
         self.assertTrue(any("1 page(s) left untranslated" in n for n in notes), notes)
         print("   Scanned comic: OK")
+
+
+class Asked:
+    """A stand-in for _call_gemini_api that sees the instructions too: answer(content, system) -> text, or an error."""
+
+    def __init__(self, answer):
+        self.answer = answer
+        self.asked = []  # (content, system)
+
+    async def __call__(self, content, api_key, system, session=None, temperature=0.25, **kw):
+        self.asked.append((content, system))
+        out = self.answer(content, system)
+        if isinstance(out, Exception):
+            raise out
+        return out
+
+    def again(self):
+        """The requests of the second chance."""
+        return [c for c, s in self.asked if _second_try(s)]
+
+
+def _second_try(system):
+    return "ΔΕΥΤΕΡΗ ΠΡΟΣΠΑΘΕΙΑ" in system or "SECOND ATTEMPT" in system
+
+
+STORY = ("This is page {n} of the story, where the keeper climbed the narrow stairs of the old lighthouse every evening "
+         "before the sun went down, and from the top he watched the fishing boats come home across the grey water.")
+GREEK = ("Αυτή είναι η σελίδα {n} της ιστορίας, όπου ο φύλακας ανέβαινε κάθε βράδυ τις στενές σκάλες του παλιού φάρου "
+         "πριν δύσει ο ήλιος, και από την κορυφή έβλεπε τις ψαρόβαρκες να γυρίζουν πάνω από το γκρίζο νερό.")
+
+
+def _greek_pages(content, copy=()):
+    """Gemini's answer for the pages asked: in Greek, but the pages in `copy` left in English."""
+    body = content.split("<TEXT_TO_TRANSLATE>")[-1].split("</TEXT_TO_TRANSLATE>")[0]
+    return "\n\n".join(f"=== PAGE {n} ===\n" + (STORY if int(n) in copy else GREEK).format(n=n)
+                       for n in re.findall(r"=== PAGE (\d+) ===", body))
+
+
+class TestTheSecondChance(unittest.TestCase):
+    """The user: "translate again automatically only the pages that still remained in the original language and the
+    0.1% from the free engine, before presenting the result". Before a translation is shown, the pages (PDF, TXT, ...)
+    and passages (EPUB/DOCX kept as they are) the free engine translated, and pages that still carry prose in the
+    original language, are asked of Gemini again, with a rule for a second attempt; a translation that passes the
+    checks replaces them, and the job's free-engine note no longer counts them."""
+
+    KEY = "AQ.Ab8RealKeyExample"  # like a real key: the test keys ('AQ.Test...') skip the checks and the second chance
+
+    def setUp(self):
+        from backend.job_manager import create_job, update_job
+        self.dir = Path(tempfile.mkdtemp(prefix="bookapp_second_"))
+        self.src = self.dir / "test_second_chance.txt"
+        self.write_pages(4)
+        self.out = self.dir / "test_second_chance_translated_greek.txt"
+        self.job = create_job(str(self.src), self.src.name, "txt")
+        update_job(self.job.job_id, mode="translate")
+
+    def tearDown(self):
+        from backend.job_manager import cleanup_test_jobs
+        cleanup_test_jobs()
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+    def write_pages(self, n):
+        self.src.write_text("\n".join(f"=== PAGE {k} ===\n{STORY.format(n=k)}" for k in range(1, n + 1)), encoding="utf-8")
+
+    def run_direct(self, gemini, behavior="wait", report=None, key=KEY, passes=False):
+        """passes: Gemini's answers pass the answer checks (a page with a copied passage the checks let through)."""
+        from backend import job_manager
+        free, steps, real_update = FreeEngine(), [], job_manager.update_job
+
+        def spy(job_id, **kw):
+            if kw.get("current_step"):
+                steps.append(kw["current_step"])
+            return real_update(job_id, **kw)
+        with mock.patch("backend.ai_polisher._call_gemini_api", new=gemini), \
+             mock.patch("backend.translator._translate_with_retry", new=free), \
+             mock.patch.object(job_manager, "update_job", new=spy), \
+             mock.patch.object(ap, "GEMINI_OUTAGE_WAITS", SHORT), mock.patch.object(ap, "GEMINI_OUTAGE_WAITS_FALLBACK", (0.01,)), \
+             mock.patch.object(ap, "is_gemini_quota_exhausted", return_value=False), \
+             mock.patch.object(ap, "_answer_problem", new=(lambda *a, **k: None) if passes else ap._answer_problem), \
+             mock.patch.object(ap, "detect_greek_output_issues",
+                               new=(lambda *a, **k: []) if passes else ap.detect_greek_output_issues):
+            res = asyncio.run(ap.translate_and_polish_direct_with_gemini(
+                job_id=self.job.job_id, file_path=str(self.src), file_type="txt", source_lang="english",
+                target_lang="greek", output_path=str(self.out), api_key=key, quota_behavior=behavior, report=report))
+        return Path(res).read_text(encoding="utf-8"), free, steps
+
+    def leftovers(self, text):
+        return ap.translation_leftover_notes(text, self.src.read_text(encoding="utf-8"))
+
+    def test_a_page_the_free_engine_had_is_gemini_s(self):
+        print("-> Pages: Gemini copies page 3 in English: the free engine had it; asked again, Gemini translates it...")
+        gemini = Asked(lambda c, s: _greek_pages(c, copy=() if _second_try(s) else (3,)))
+        report = {}
+        text, free, steps = self.run_direct(gemini, "wait", report)
+        self.assertTrue(free.texts, "the first time, page 3 went to the free engine (the answer checks)")
+        self.assertEqual(len(gemini.again()), 1, "page 3 alone, asked again")
+        self.assertIn("=== PAGE 3 ===", gemini.again()[0])
+        self.assertNotIn("FREE[", text, "the free engine's page replaced")
+        self.assertIn("η σελίδα 3 της ιστορίας", text)
+        self.assertEqual(text.count("ψαρόβαρκες"), 4, "each page once")
+        self.assertEqual((report.get("free_chars", 0), report.get("free_parts", 0), report.get("reasons") or {}),
+                         (0, 0, {}), report)
+        self.assertEqual(free_engine_notes(report), [], "the finished job: no free-engine note")
+        self.assertIn("🔁 Asking Gemini again for 1 page(s) left in the original language or translated by the free "
+                      "engine...", steps)
+        self.assertEqual(self.leftovers(text), [])
+        print("   The free engine's page, Gemini's now: OK")
+
+    def test_a_page_left_in_english_is_translated(self):
+        print("-> Pages: a page left in English that the checks let through: asked again, replaced...")
+        gemini = Asked(lambda c, s: _greek_pages(c, copy=() if _second_try(s) else (2,)))
+        text, free, steps = self.run_direct(gemini, "wait", {}, passes=True)
+        self.assertEqual(free.texts, [])
+        self.assertEqual(len(gemini.again()), 1)
+        self.assertIn("η σελίδα 2 της ιστορίας", text)
+        self.assertNotIn("narrow stairs", text)
+        self.assertEqual(self.leftovers(text), [])
+        self.assertTrue(any(s.startswith("🔁 ") for s in steps), steps)
+        print("   The English page, translated: OK")
+
+    def test_what_gemini_keeps_again_stays_and_is_told(self):
+        print("-> Pages: Gemini keeps page 2 in English again (perhaps on purpose): it stays, and the job says so...")
+        gemini = Asked(lambda c, s: _greek_pages(c, copy=(2,)))
+        text, free, _ = self.run_direct(gemini, "wait", {}, passes=True)
+        self.assertEqual(len(gemini.again()), 1)
+        self.assertIn("narrow stairs", text, "the page as it was")
+        self.assertEqual(text.count("=== PAGE 2 ==="), 1)
+        notes = self.leftovers(text)
+        self.assertEqual(len(notes), 1, notes)
+        self.assertIn("1 page(s) still contain text in the original language (pages 2 of the original), also after "
+                      "asking Gemini again", notes[0])
+        # the free engine's page Gemini again does not translate: the free engine's, and still counted
+        report = {}
+        gemini = Asked(lambda c, s: ap._ContentBlockedError("SAFETY") if "=== PAGE 3 ===" in c else _greek_pages(c))
+        text, free, _ = self.run_direct(gemini, "wait", report)
+        self.assertEqual(len(gemini.again()), 1, "asked again once")
+        self.assertIn("FREE[", text)
+        self.assertEqual(report["reasons"], {"answers": report["free_chars"]})
+        self.assertIn("(1 passages)", free_engine_notes(report)[0])
+        print("   Kept, and told: OK")
+
+    def test_gemini_not_answering_stops_it(self):
+        print("-> Pages, 'fallback': Gemini overloaded: the second chance stops, not one request per page...")
+        self.write_pages(12)
+        report = {}
+        gemini = Asked(lambda c, s: RuntimeError(OVERLOADED))
+        text, free, _ = self.run_direct(gemini, "fallback", report)
+        self.assertEqual(len(free.texts), 12)
+        self.assertLess(len(gemini.again()), 12, "stopped once Gemini did not answer")
+        self.assertEqual(report["free_chars"], report["chars"], "still counted, all of it")
+        print("   Stopped: OK")
+
+    def test_the_test_keys_skip_it(self):
+        print("-> Pages: the test keys (and so the other suites) as before: no second chance...")
+        gemini = Asked(lambda c, s: _greek_pages(c, copy=(2,)))
+        self.run_direct(gemini, "wait", {}, key="AQ.TestKey")
+        self.assertEqual(gemini.again(), [])
+        print("   As before: OK")
+
+    def run_segments(self, segs, gemini, behavior="wait"):
+        free, report = FreeEngine(), {}
+        with mock.patch("backend.ai_polisher._call_gemini_api", new=gemini), \
+             mock.patch.object(ap, "GEMINI_OUTAGE_WAITS", SHORT), mock.patch.object(ap, "GEMINI_OUTAGE_WAITS_FALLBACK", (0.01,)):
+            out = asyncio.run(st.translate_segments_with_gemini(segs, "english", "greek", "k", quota_behavior=behavior,
+                                                                fallback_translate=free, report=report))
+        return out, free, report
+
+    def test_a_passage_left_out_is_asked_again(self):
+        print("-> EPUB/DOCX: a passage Gemini leaves out is asked again, and Gemini translates it...")
+        gemini = Asked(lambda c, s: _segments_answer(c) if _second_try(s)
+                       else _segments_answer(c).replace("⟦2⟧ ΕΛ[Two.]", ""))
+        out, free, report = self.run_segments(["One.", "Two.", "Three."], gemini)
+        self.assertEqual(out, ["ΕΛ[One.]", "ΕΛ[Two.]", "ΕΛ[Three.]"])
+        self.assertEqual(free.texts, [])
+        self.assertEqual(gemini.again(), ["<TEXT_TO_TRANSLATE>\n⟦1⟧ Two.\n</TEXT_TO_TRANSLATE>"], "that passage alone")
+        self.assertEqual(free_engine_notes(report), [])
+        # a passage left in English again is not a translation: the free engine's, and told
+        long = "The keeper climbed the narrow stairs of the old lighthouse every evening."
+        gemini = Asked(lambda c, s: f"⟦1⟧ {long}" if _second_try(s)
+                       else _segments_answer(c).replace(f"⟦2⟧ ΕΛ[{long}]", ""))
+        out, free, report = self.run_segments(["One.", long, "Three."], gemini)
+        self.assertEqual(len(gemini.again()), 1)
+        self.assertEqual(out, ["ΕΛ[One.]", f"FREE[{long}]", "ΕΛ[Three.]"])
+        self.assertEqual(report["reasons"], {"answers": len(long)})
+        print("   Asked again: OK")
+
+    def test_the_daily_limit_and_an_outage(self):
+        print("-> EPUB/DOCX, 'fallback': the daily limit's passages are not asked again; an outage stops it...")
+        out, free, report = self.run_segments(["A", "B"], Asked(lambda c, s: DailyQuotaExhaustedError("q")), "fallback")
+        self.assertEqual(out, ["FREE[A]", "FREE[B]"])
+        self.assertEqual(report["reasons"], {"quota": 2})
+        gemini = Asked(lambda c, s: RuntimeError(OVERLOADED))
+        segs = [f"Line {k}." for k in range(30)]  # six groups of the second chance
+        out, free, report = self.run_segments(segs, gemini, "fallback")
+        self.assertEqual(len(free.texts), 30)
+        self.assertLessEqual(len(gemini.again()), 3, "the groups already asking (three at a time), then no more")
+        self.assertEqual(report["reasons"], {"unavailable": sum(len(s) for s in segs)})
+        print("   The daily limit, and an outage: OK")
 
 
 def uuid_hex():

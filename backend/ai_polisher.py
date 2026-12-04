@@ -787,6 +787,36 @@ def _split_marked_pages(text: str) -> list[tuple[Optional[int], str]]:
     return out
 
 
+def _replace_marked_page(text: str, page: int, new_body: str) -> Optional[str]:
+    """`text` with the body of its one '=== PAGE n ===' section replaced (the marker and its spacing kept); None when
+    the page is not there exactly once."""
+    parts = _split_marked_pages(text)
+    if sum(1 for pn, _ in parts if pn == page) != 1:
+        return None
+    out = []
+    for pn, body in parts:
+        if pn == page:
+            lead = body[:len(body) - len(body.lstrip())] or "\n"
+            body = lead + new_body.strip() + body[len(body.rstrip()):]
+        out.append(body if pn is None else f"=== PAGE {pn} ==={body}")
+    return "".join(out)
+
+
+# The second chance of an AI translation before its result is shown: pages the free engine translated (Gemini's answer
+# unusable, or not answering with 'fallback') and pages with prose still in the original language, each asked again
+REPAIR_PAGES_MAX = 60
+_REPAIR_PAGE_RULE_EL = (
+    "\nΔΕΥΤΕΡΗ ΠΡΟΣΠΑΘΕΙΑ: σε προηγούμενη προσπάθεια μέρος αυτής της σελίδας έμεινε στη γλώσσα του πρωτοτύπου ή δεν "
+    "μεταφράστηκε από το AI. Μετάφρασε ΟΛΟ το κείμενο της σελίδας. Κράτησε στη γλώσσα του πρωτοτύπου ΜΟΝΟ ό,τι πρέπει "
+    "να μείνει όπως είναι: κύρια ονόματα, τίτλους έργων, ένα μότο ή απόσπασμα σε τρίτη γλώσσα, ή στίχους που το κείμενο "
+    "εξετάζει για το μέτρο ή τον ήχο τους.\n")
+_REPAIR_PAGE_RULE_EN = (
+    "\nSECOND ATTEMPT: in an earlier attempt part of this page stayed in the original language or was not translated "
+    "by the AI. Translate ALL of the page's text. Keep in the original language ONLY what must stay as it is: proper "
+    "names, titles of works, an epigraph or quotation in a third language, or verse lines the text discusses for their "
+    "metre or sound.\n")
+
+
 def find_untranslated_pages(translated: str, original: str, min_words: int = 25) -> list[int]:
     """Pages of a translation that still carry a passage of the original's prose, copied unchanged."""
     source: dict[int, list[str]] = {}
@@ -3190,6 +3220,15 @@ async def translate_and_polish_direct_with_gemini(
     completed = 0
     pages_done = 0
     cached_b = checkpoint_data.get("batches", {})
+    # page -> [characters, why, parts] of its text the free engine translated: those pages are asked of Gemini again
+    # before the result is shown (the second chance below, after the batches)
+    page_free: dict[int, list] = {}
+
+    def _take_pages(entry: dict) -> None:
+        for key, (chars, why, parts) in (entry.get("pages") or {}).items():
+            have = page_free.setdefault(int(key), [0, why, 0])
+            have[0] += int(chars)
+            have[2] += int(parts)
     if report is not None:
         report["chars"] = int(report.get("chars", 0)) + sum(len(t) for i in run for _, t in batches[i])
     for i in run:
@@ -3203,6 +3242,7 @@ async def translate_and_polish_direct_with_gemini(
                     record_free_engine(report, int(chars or 0), why, parts=0)
                 if report is not None:
                     report["free_parts"] = int(report.get("free_parts", 0)) + int(earlier.get("free_parts", 0) or 0)
+                _take_pages(earlier)
 
     init_pct = 8 + int((completed / total_batches) * 85) if completed > 0 else 5
     init_step = (
@@ -3271,11 +3311,24 @@ async def translate_and_polish_direct_with_gemini(
 
         is_target_greek = target_lang.lower() in ("greek", "el")
 
+        def _page_free(free: Optional[dict], items: list, why: str) -> None:
+            """The pages the free engine's text was on: each is asked of Gemini again before the result is shown."""
+            if free is None:
+                return
+            book = free.setdefault("pages", {})
+            for pn, chars in items:
+                if pn is None:
+                    continue
+                have = book.setdefault(str(pn), [0, why, 0])
+                have[0] += int(chars)
+                have[2] += 1
+
         async def _translate_items_reliably(
             b_items: list[tuple[Optional[int], str]],
             prev_tail: str = "",
             depth: int = 0,
             free: Optional[dict] = None,
+            extra_rule: str = "",
         ) -> str:
             batch_src = "\n\n".join(
                 f"=== PAGE {pn} ===\n{txt}" if pn is not None else txt for pn, txt in b_items
@@ -3289,7 +3342,7 @@ async def translate_and_polish_direct_with_gemini(
             content_parts.append(f"<TEXT_TO_TRANSLATE>\n{batch_src}\n</TEXT_TO_TRANSLATE>")
             prompt_text = "\n\n".join(content_parts)
 
-            batch_sys = system_instruction
+            batch_sys = system_instruction + extra_rule
             if prev_tail:
                 batch_sys += _continuity_rule(is_target_greek, translating=True)
 
@@ -3301,7 +3354,7 @@ async def translate_and_polish_direct_with_gemini(
                     right_err: Optional[Exception] = None
                     left_res, right_res = "", ""
                     try:
-                        left_res = await _translate_items_reliably(b_items[:mid], prev_tail, depth + 1, free)
+                        left_res = await _translate_items_reliably(b_items[:mid], prev_tail, depth + 1, free, extra_rule)
                     except (PermissionError, DailyQuotaExhaustedError, GeminiUnavailableError):
                         raise
                     except Exception as ex_l:
@@ -3310,6 +3363,7 @@ async def translate_and_polish_direct_with_gemini(
                         left_err = ex_l
                         record_free_engine(free, sum(len(t) for _, t in b_items[:mid]), free_engine_reason(ex_l),
                                            parts=mid)
+                        _page_free(free, [(pn, len(t)) for pn, t in b_items[:mid]], free_engine_reason(ex_l))
                         from backend.translator import _translate_with_retry
                         fb_l = []
                         for pn_l, txt_l in b_items[:mid]:
@@ -3318,7 +3372,7 @@ async def translate_and_polish_direct_with_gemini(
                         left_res = "\n\n".join(fb_l)
                     right_tail = _extract_clean_tail_context(b_items[mid - 1][1]) if b_items[mid - 1][1] else ""
                     try:
-                        right_res = await _translate_items_reliably(b_items[mid:], right_tail, depth + 1, free)
+                        right_res = await _translate_items_reliably(b_items[mid:], right_tail, depth + 1, free, extra_rule)
                     except (PermissionError, DailyQuotaExhaustedError, GeminiUnavailableError):
                         raise
                     except Exception as ex_r:
@@ -3327,6 +3381,7 @@ async def translate_and_polish_direct_with_gemini(
                         right_err = ex_r
                         record_free_engine(free, sum(len(t) for _, t in b_items[mid:]), free_engine_reason(ex_r),
                                            parts=len(b_items) - mid)
+                        _page_free(free, [(pn, len(t)) for pn, t in b_items[mid:]], free_engine_reason(ex_r))
                         from backend.translator import _translate_with_retry
                         fb_r = []
                         for pn_r, txt_r in b_items[mid:]:
@@ -3354,7 +3409,8 @@ async def translate_and_polish_direct_with_gemini(
                         right_err = None
                         left_res, right_res = "", ""
                         try:
-                            left_res = await _translate_items_reliably([(only_pn, l_txt)], prev_tail, depth + 1, free)
+                            left_res = await _translate_items_reliably([(only_pn, l_txt)], prev_tail, depth + 1, free,
+                                                                         extra_rule)
                         except (PermissionError, DailyQuotaExhaustedError, GeminiUnavailableError):
                             raise
                         except Exception as ex_l:
@@ -3362,12 +3418,13 @@ async def translate_and_polish_direct_with_gemini(
                                 raise
                             left_err = ex_l
                             record_free_engine(free, len(l_txt), free_engine_reason(ex_l))
+                            _page_free(free, [(only_pn, len(l_txt))], free_engine_reason(ex_l))
                             from backend.translator import _translate_with_retry
                             tr_l = await _translate_with_retry(l_txt, source_lang, target_lang)
                             left_res = f"=== PAGE {only_pn} ===\n{tr_l}" if only_pn is not None else tr_l
                         try:
                             right_res = await _translate_items_reliably([(None, r_txt)], _extract_clean_tail_context(l_txt),
-                                                                        depth + 1, free)
+                                                                        depth + 1, free, extra_rule)
                         except (PermissionError, DailyQuotaExhaustedError, GeminiUnavailableError):
                             raise
                         except Exception as ex_r:
@@ -3375,6 +3432,7 @@ async def translate_and_polish_direct_with_gemini(
                                 raise
                             right_err = ex_r
                             record_free_engine(free, len(r_txt), free_engine_reason(ex_r))
+                            _page_free(free, [(only_pn, len(r_txt))], free_engine_reason(ex_r))
                             from backend.translator import _translate_with_retry
                             right_res = await _translate_with_retry(r_txt, source_lang, target_lang)
                         if not left_res.strip() and not right_res.strip():
@@ -3539,6 +3597,7 @@ async def translate_and_polish_direct_with_gemini(
                     batch_free.clear()
                     record_free_engine(batch_free, sum(len(t) for _, t in b_items), free_engine_reason(last_ex),
                                        parts=len(b_items))
+                    _page_free(batch_free, [(pn, len(t)) for pn, t in b_items], free_engine_reason(last_ex))
                     from backend.translator import _translate_with_retry
                     fallback_parts = []
                     for pn, txt in b_items:
@@ -3552,6 +3611,7 @@ async def translate_and_polish_direct_with_gemini(
                         record_free_engine(report, int(chars), why, parts=0)
                     if report is not None:
                         report["free_parts"] = int(report.get("free_parts", 0)) + int(batch_free.get("free_parts", 0))
+                    _take_pages(batch_free)
                 _save_cp()
 
             completed += 1
@@ -3576,6 +3636,75 @@ async def translate_and_polish_direct_with_gemini(
             )
 
         await gather_or_cancel(_worker(i, batches[i]) for i in run)
+
+        # A second chance before the result is shown: the pages the free engine translated and the pages with prose
+        # still in the original language, each asked of Gemini again on its own, with a rule for a second attempt
+        # (so neither the cache's answer nor the same choice comes back). A page is replaced only by a translation
+        # that passes the same checks and, for a page left in the original language, no longer leaves its prose;
+        # what Gemini keeps again (an epigraph, verse discussed for its metre) stays, and the finished job says so.
+        if not api_key.startswith(("AQ.Test", "AIzaTest")) and not is_gemini_quota_exhausted():
+            page_src = {pn: txt for i in run for pn, txt in batches[i]}
+            where = {pn: i for i in run for pn, _ in batches[i]}
+            stale = set(find_untranslated_pages("\n\n".join(r for r in results if r), full_original))
+            again = [pn for pn in sorted(set(page_free) | stale)
+                     if pn in where and (page_src.get(pn) or "").strip()][:REPAIR_PAGES_MAX]
+            if again:
+                update_job(job_id, current_step=f"🔁 Asking Gemini again for {len(again)} page(s) left in the original "
+                                                f"language or translated by the free engine...")
+                rule = _REPAIR_PAGE_RULE_EL if is_target_greek else _REPAIR_PAGE_RULE_EN
+                fixed: list[int] = []
+                stopped = False
+
+                async def _again(pn: int) -> None:
+                    nonlocal stopped
+                    spare: dict = {}  # a part of the page the free engine would translate again
+                    async with sem:
+                        if stopped:
+                            return
+                        try:
+                            out = await _translate_items_reliably([(pn, page_src[pn])], free=spare, extra_rule=rule)
+                        except asyncio.CancelledError:
+                            raise
+                        except Exception as ex:  # a second chance only: the page stays as it was
+                            if isinstance(ex, (PermissionError, DailyQuotaExhaustedError, GeminiUnavailableError)) \
+                                    or gemini_outage(ex):
+                                stopped = True  # Gemini not answering now: not one request per page against it
+                            logger.info(f"[{job_id}] Page {pn} not translated again: {type(ex).__name__}: {ex}")
+                            return
+                    if spare.get("free_chars"):
+                        return  # Gemini again left a part of it to the free engine: the page as it was
+                    bodies = [body for p, body in _split_marked_pages(out) if p == pn]
+                    if len(bodies) != 1 or not bodies[0].strip():
+                        return
+                    near = "\n\n".join(f"=== PAGE {p} ===\n{page_src[p]}" for p in (pn - 1, pn, pn + 1) if p in page_src)
+                    if pn not in page_free and find_untranslated_pages(f"=== PAGE {pn} ===\n{bodies[0]}", near):
+                        return  # Gemini kept the original again (perhaps on purpose): the page as it was
+                    b_idx = where[pn]
+                    replaced = _replace_marked_page(results[b_idx], pn, bodies[0])
+                    if replaced is None:
+                        return
+                    results[b_idx] = replaced
+                    checkpoint_data["batches"][str(b_idx)] = replaced
+                    fixed.append(pn)
+
+                await gather_or_cancel(_again(pn) for pn in again)
+                for pn in fixed:
+                    if pn not in page_free:
+                        continue
+                    chars, why, parts = page_free.pop(pn)  # Gemini's now: no longer the free engine's
+                    if report is not None:
+                        report["free_chars"] = max(0, int(report.get("free_chars", 0)) - int(chars))
+                        reasons = report.get("reasons") or {}
+                        if int(reasons.get(why, 0)) - int(chars) > 0:
+                            reasons[why] = int(reasons[why]) - int(chars)
+                        else:
+                            reasons.pop(why, None)
+                        report["free_parts"] = max(0, int(report.get("free_parts", 0)) - int(parts))
+                    for entry in (checkpoint_data.get("free") or {}).values():
+                        if isinstance(entry, dict):
+                            (entry.get("pages") or {}).pop(str(pn), None)
+                _save_cp()
+                logger.info(f"[{job_id}] Second chance: {len(fixed)} of {len(again)} page(s) translated again by Gemini.")
 
     if checkpoint_file.exists() and not page_range:  # a sample's batches wait for the whole book
         try:
@@ -3842,8 +3971,10 @@ def translation_leftover_notes(translated: str, original: str, greek_target: boo
     pages = find_untranslated_pages(translated, original or "")
     if pages:
         shown = ", ".join(map(str, pages[:10])) + (" …" if len(pages) > 10 else "")
+        # (asked of Gemini again before: the second chance at the end of translate_and_polish_direct_with_gemini)
         notes.append(f"{len(pages)} page(s) still contain text in the original language (pages {shown} of the "
-                     f"original): translate again to retry them.")
+                     f"original), also after asking Gemini again: perhaps quotations "
+                     f"kept on purpose (an epigraph, verse discussed for its metre); please check them.")
     words = _exotic_greek_tokens(translated, original or "") if greek_target else []
     if words:
         notes.append(f"{len(words)} word(s) contain letters of another alphabet ({', '.join(words[:5])}): "

@@ -879,9 +879,9 @@ assert.strictEqual(t('Single-Pass AI Translation & Polish: batch 12/152 (36/336 
   'Μετάφραση & επιμέλεια με AI: παρτίδα 12/152 (36/336 σελίδες)...');
 assert.strictEqual(t('🏆 Αναθεώρηση με το πρωτότυπο (πολύ αργή διαδικασία): τμήμα 3/50 · απομένουν ~1 ώρα 12 λεπτά…', 'en'),
   '🏆 Revision against the original (very slow): part 3/50 · ~1 hour 12 minutes left…');
-assert.strictEqual(t('⚠️ 1 page(s) still contain text in the original language (pages 7 of the original): translate again to retry them. ' +
+assert.strictEqual(t('⚠️ 1 page(s) still contain text in the original language (pages 7 of the original), also after asking Gemini again: perhaps quotations kept on purpose (an epigraph, verse discussed for its metre); please check them. ' +
   '2 word(s) contain letters of another alphabet (ποгда, Ίσות): please check them.', 'el'),
-  '⚠️ 1 σελίδες έχουν ακόμη κείμενο στη γλώσσα του πρωτοτύπου (σελίδες 7 του πρωτοτύπου): μεταφράστε ξανά για νέα προσπάθεια. ' +
+  '⚠️ 1 σελίδες έχουν ακόμη κείμενο στη γλώσσα του πρωτοτύπου (σελίδες 7 του πρωτοτύπου), και μετά από δεύτερη προσπάθεια με το Gemini: ίσως αποσπάσματα που κρατήθηκαν σκόπιμα (ένα μότο, στίχοι που εξετάζονται για το μέτρο τους)· ελέγξτε τες. ' +
   '2 λέξεις έχουν γράμματα άλλου αλφαβήτου (ποгда, Ίσות): ελέγξτε τες.', 'joined notes are switched one by one');
 assert.ok(t('⚠️ Audiobook ready! 3 part(s) in a script this voice cannot read were skipped; 2 part(s) read by Nestoras, ' +
   'because Athina returned no audio.', 'el').includes('παραλείφθηκαν· 2 τμήματα'), "';' is a question mark in Greek: '·'");
