@@ -370,6 +370,10 @@ const I18N_PAIRS = [
   ['▶️ Συνέχιση μετάφρασης', '▶️ Resume translation', '▶️ Συνέχιση Μετάφρασης (Resume)', '▶️ Συνέχιση Μετάφρασης'],
   ['▶️ Συνέχιση μετάφρασης ΤΩΡΑ', '▶️ Resume translation NOW', '▶️ Συνέχιση Μετάφρασης ΤΩΡΑ'],
   ['🛑 Ακύρωση μετάφρασης', '🛑 Cancel Translation'],
+  ['Ακύρωση…', 'Cancelling...'],
+  ['🛑 Ακυρώθηκε', '🛑 Cancelled'],
+  ['✅ Ολοκληρώθηκε', '✅ Complete'],
+  ['Η εργασία είχε ήδη ολοκληρωθεί: δεν ακυρώθηκε τίποτα.', 'The job had already finished: nothing was cancelled.'],
   ['Η μετάφραση ολοκληρώθηκε!', 'Translation Complete!'],
   ['Το έγγραφό σας μεταφράστηκε με επιτυχία.', 'Your document has been translated successfully.'],
   ['Το έγγραφό σας μεταφράστηκε. Πατήστε παρακάτω για λήψη του αρχείου {f}.', 'Your document has been translated. Click below to download the {f} file.'],
@@ -825,6 +829,7 @@ const I18N_PAIRS = [
   ['🟢 {a}/{n} κλειδιά διαθέσιμα', '🟢 {a}/{n} keys available', '🟢 {a}/{n} Κλειδιά Διαθέσιμα'],
   ['🟡 {a}/{n} κλειδιά', '🟡 {a}/{n} Keys'],
   ['🟢 {a}/{n} κλειδιά', '🟢 {a}/{n} Keys'],
+  ['✓ Ενεργό', '✓ Active'],  // the 🔑 badge with one key
   ['🆓 Δωρεάν λειτουργία', '🆓 Free Mode'],
   ['Δωρεάν μοντέλα ενεργά ως προεπιλογή (δωρεάν μετάφραση με όρια & Edge-TTS — χωρίς API key)', 'Free models are the default (free translation with limits & Edge-TTS — no API key)'],
   ['👤 Τα κλειδιά σας είναι προσωπικά: μόνο εσείς τα βλέπετε και μόνο οι δικές σας εργασίες τα χρησιμοποιούν. Κάθε χρήστης, και κάθε διαχειριστής, έχει τα δικά του.', '👤 Your keys are your own: only you see them, and only your own jobs use them. Every user, and every administrator, has their own.'],

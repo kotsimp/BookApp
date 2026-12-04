@@ -2157,6 +2157,90 @@ process.stdout.write('OK');
         self.assertIn('html:not([lang="en"]) .ui-lang[lang="en"] { display: none; }', css, "one line at a time")
         print("   The footer: OK")
 
+    def test_27_the_cancel_button_of_a_finished_job(self):
+        """User's report (an iPhone): a finished translation (Ολοκληρώθηκε, 100%) still showed 🛑 Ακύρωση μετάφρασης,
+        and pressing it stayed at "Cancelling..." for ever. A finished book reopened from Session History (or restored
+        after a reload) kept the button of the earlier run; the server answered "done" (it keeps a finished job as it
+        is) and the page took that as cancelled, waiting for a 'cancelled' that never came."""
+        print("-> 27. Testing the cancel button of a finished job...")
+        node_bin = shutil.which("node")
+        if not node_bin:
+            self.skipTest("Node.js not available in PATH")
+        app = Path("frontend/app.js").read_text(encoding="utf-8")
+        done = app[app.index("} else if (data.has_output && data.status === 'done'"):]
+        done = done[:done.index("} else {")]
+        self.assertLess(done.index("resetProgress(prefix, true);"), done.index("setStatusBadge(prefix, 'done');"),
+                        "a finished book's card starts from a reset (which hides the button)")
+        for start in ("trCancelBtn.style.display = 'inline-flex';", "abCancelBtn.style.display = 'inline-flex';"):
+            self.assertIn(start, app, "a job that starts can be cancelled")
+        harness = r"""
+const fs = require('fs'); const vm = require('vm'); const assert = require('assert');
+function makeEl(id) {
+  const cls = new Set();
+  return { id, value: '', textContent: '', innerHTML: '', checked: false, disabled: false, title: '', dataset: {},
+    style: { display: '' }, attrs: {}, setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k]; },
+    removeAttribute() {}, appendChild() {}, click() {}, remove() {}, children: [], scrollIntoView() {}, pause() {},
+    getBoundingClientRect: () => ({ top: 10 }), append() {}, replaceChildren() {},
+    classList: { add: (c) => cls.add(c), remove: (c) => cls.delete(c), contains: (c) => cls.has(c), toggle() {} },
+    closest: () => null, addEventListener() {}, querySelector: () => null, querySelectorAll: () => [] };
+}
+const els = new Map();
+const getEl = (id) => { if (!els.has(id)) els.set(id, makeEl(id)); return els.get(id); };
+const answers = {};
+const toasts = [];
+const ctx = vm.createContext({ console, setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {},
+  EventSource: class { close() {} }, FormData: class { append() {} }, Notification: undefined, URLSearchParams,
+  Audio: class { play() { return Promise.resolve(); } }, navigator: {},
+  localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+  fetch: async (url) => { const k = Object.keys(answers).find((p) => url.includes(p));
+    return { ok: true, status: 200, json: async () => (k ? answers[k] : {}) }; },
+  window: { location: { origin: 'http://127.0.0.1:8000', protocol: 'http:', href: '' }, addEventListener() {} },
+  document: { documentElement: makeEl('html'), getElementById: getEl, querySelector: () => null, hidden: false,
+    querySelectorAll: () => [], addEventListener() {}, createElement: makeEl, createTextNode: (data) => ({ data }),
+    body: { appendChild() {} } } });
+vm.runInContext(fs.readFileSync('frontend/app.js', 'utf8'), ctx);
+ctx.toast = (m) => toasts.push(m);
+const btn = getEl('tr-cancel-btn');
+(async () => {
+  // a finished book redrawn (Session History, a reload): the reset it starts from hides the button
+  btn.style.display = 'inline-flex'; btn.textContent = 'Cancelling...'; btn.disabled = true;
+  ctx.resetProgress('tr', true);
+  assert.deepStrictEqual([btn.style.display, btn.disabled, btn.innerHTML], ['none', false, '🛑 Cancel Translation']);
+  // Cancel pressed on a finished job: the server says 'done', nothing was cancelled, the button goes
+  vm.runInContext("state.tr.jobId = 'job-1';", ctx);
+  btn.style.display = 'inline-flex';
+  answers['/jobs/job-1/cancel'] = { job_id: 'job-1', status: 'done' };
+  await ctx.cancelJob('tr');
+  assert.deepStrictEqual([btn.style.display, btn.disabled, btn.innerHTML], ['none', false, '🛑 Cancel Translation'],
+    'never left at "Cancelling..."');
+  assert.deepStrictEqual(toasts.slice(-1), ['Η εργασία είχε ήδη ολοκληρωθεί: δεν ακυρώθηκε τίποτα.']);
+  // a running job cancelled: its state at once (no live update needed), the button hidden and named again
+  btn.style.display = 'inline-flex';
+  answers['/jobs/job-1/cancel'] = { job_id: 'job-1', status: 'cancelled' };
+  answers['/status/job-1'] = { job_id: 'job-1', status: 'cancelled', progress: 40, current_step: '🛑 Cancelled by user.' };
+  await ctx.cancelJob('tr');
+  assert.strictEqual(toasts.slice(-1)[0], 'Translation cancelled.');
+  assert.deepStrictEqual([btn.style.display, btn.disabled, btn.innerHTML], ['none', false, '🛑 Cancel Translation']);
+  assert.strictEqual(getEl('tr-progress-step').textContent, '🛑 Cancelled');
+  // in Greek
+  const i18n = vm.createContext({ console, MutationObserver: class { observe() {} }, CustomEvent: class {},
+    localStorage: { getItem: () => null, setItem() {} }, navigator: { language: 'el-GR' },
+    document: { documentElement: {}, addEventListener() {}, querySelectorAll: () => [], dispatchEvent() {} },
+    window: { alert() {}, confirm() { return true; }, prompt() {} }, NodeFilter: {} });
+  vm.runInContext(fs.readFileSync('frontend/i18n.js', 'utf8') + ';globalThis.I18N = I18N;', i18n);
+  assert.strictEqual(i18n.I18N.text('Cancelling...', 'el'), 'Ακύρωση…');
+  for (const [en, el] of [['🛑 Cancelled', '🛑 Ακυρώθηκε'], ['✅ Complete', '✅ Ολοκληρώθηκε'], ['✓ Active', '✓ Ενεργό']]) {
+    assert.strictEqual(i18n.I18N.text(en, 'el'), el, 'it stayed in English: ' + en);
+  }
+  assert.strictEqual(i18n.I18N.text('Η εργασία είχε ήδη ολοκληρωθεί: δεν ακυρώθηκε τίποτα.', 'en'),
+    'The job had already finished: nothing was cancelled.');
+  process.stdout.write('OK');
+})().catch((e) => { console.error(e); process.exit(1); });
+"""
+        res = subprocess.run([node_bin, "-"], input=harness, capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(res.stdout.strip(), "OK", res.stdout + res.stderr)
+        print("   The cancel button: OK")
+
 
 if __name__ == "__main__":
     unittest.main()

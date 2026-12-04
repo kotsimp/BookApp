@@ -1617,6 +1617,7 @@ async function startTranslation(opts = {}) {
   if (trCancelBtn) {
     trCancelBtn.disabled = false;
     trCancelBtn.innerHTML = '🛑 Cancel Translation';
+    trCancelBtn.style.display = 'inline-flex';  // a job starts: it can be cancelled (resetProgress hides it)
   }
   setStatusBadge('tr', 'running');
   state.tr.etaSamples = [];
@@ -1789,6 +1790,7 @@ async function startAudiobook() {
   if (abCancelBtn) {
     abCancelBtn.disabled = false;
     abCancelBtn.innerHTML = '🛑 Cancel Audiobook';
+    abCancelBtn.style.display = 'inline-flex';  // a job starts: it can be cancelled (resetProgress hides it)
   }
   setStatusBadge('ab', 'running');
   state.ab.etaSamples = [];
@@ -2306,7 +2308,23 @@ async function cancelJob(prefix) {
       const err = await res.json().catch(() => ({}));
       throw new Error(err.detail || 'Failed to cancel job');
     }
+    const answer = await res.json().catch(() => ({}));
+    if (answer.status && answer.status !== 'cancelled') {
+      // the job had finished (the server keeps a finished job as it is): nothing was cancelled, the button goes
+      if (btn) {
+        btn.disabled = false;
+        btn.innerHTML = prefix === 'tr' ? '🛑 Cancel Translation' : '🛑 Cancel Audiobook';
+        btn.style.display = 'none';
+      }
+      toast('Η εργασία είχε ήδη ολοκληρωθεί: δεν ακυρώθηκε τίποτα.', 'info');
+      return;
+    }
     toast(prefix === 'tr' ? 'Translation cancelled.' : 'Audiobook generation cancelled.', 'info');
+    // its state at once, not only when the live updates say so (none come for a job no longer running)
+    try {
+      const st = await fetch(`${API}/status/${jobId}`);
+      if (st.ok) updateProgress(prefix, await st.json());
+    } catch (_) {}
   } catch (e) {
     toast(`Cancellation error: ${e.message}`, 'error');
     if (btn) {
@@ -2352,6 +2370,9 @@ function resetProgress(prefix, keepButtonsEnabled = false) {
   if (cancelBtn) {
     cancelBtn.disabled = false;
     cancelBtn.innerHTML = prefix === 'tr' ? '🛑 Cancel Translation' : '🛑 Cancel Audiobook';
+    // shown again only for a job that runs: a finished book reopened from Session History (or restored after a
+    // reload) showed it, and pressing it stayed at "Cancelling..." for ever
+    cancelBtn.style.display = 'none';
   }
 
   if (prefix === 'tr') {
