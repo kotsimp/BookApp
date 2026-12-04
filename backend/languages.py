@@ -251,11 +251,6 @@ _ANY_WORD_RE = re.compile(r"[^\W\d_]+(?:['’][^\W\d_]+)?")
 _SENTENCE_MARK_RE = re.compile(r"[.,;:!?»”)](?=\s)")
 
 
-def unsupported(text: str) -> bool:
-    """Whether a text is in a language BookApp does not support (unsupported_reason says on which evidence)."""
-    return unsupported_reason(text) is not None
-
-
 # The evidence an upload is refused on. The last kind ("prose": almost none of the eight's frequent words) is also what
 # a PDF with an unreadable text layer looks like, or English made of short phrases ("Plain digital text." again and
 # again): such a book is loaded, as before (an unreadable layer is read from the page images by the AI translation).

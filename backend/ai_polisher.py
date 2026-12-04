@@ -343,6 +343,32 @@ def record_free_engine(report: Optional[dict], chars: int, reason: str, parts: i
     reasons[reason] = int(reasons.get(reason, 0)) + int(chars)
 
 
+def _free_page_entry(value) -> dict:
+    """A page's share of the free engine's text, {"chars", "parts", "reasons": {why: chars}} (a checkpoint written
+    before kept [chars, why, parts])."""
+    if isinstance(value, dict):
+        return {"chars": int(value.get("chars", 0) or 0), "parts": int(value.get("parts", 0) or 0),
+                "reasons": {str(k): int(v or 0) for k, v in (value.get("reasons") or {}).items()}}
+    chars, why, parts = value
+    return {"chars": int(chars or 0), "parts": int(parts or 0), "reasons": {str(why): int(chars or 0)}}
+
+
+def _forget_free_page(target: Optional[dict], page: dict) -> None:
+    """Takes a page Gemini translated after all out of a report (or a batch's checkpoint entry): its characters,
+    parts and each reason's share."""
+    if target is None:
+        return
+    target["free_chars"] = max(0, int(target.get("free_chars", 0) or 0) - page["chars"])
+    target["free_parts"] = max(0, int(target.get("free_parts", 0) or 0) - page["parts"])
+    reasons = target.setdefault("reasons", {})
+    for why, chars in page["reasons"].items():
+        left = int(reasons.get(why, 0) or 0) - chars
+        if left > 0:
+            reasons[why] = left
+        else:
+            reasons.pop(why, None)
+
+
 def free_engine_notes(report: Optional[dict]) -> list[str]:
     """The finished job's notes about text the free engine translated in place of Gemini (none: [])."""
     report = report or {}
@@ -3220,15 +3246,18 @@ async def translate_and_polish_direct_with_gemini(
     completed = 0
     pages_done = 0
     cached_b = checkpoint_data.get("batches", {})
-    # page -> [characters, why, parts] of its text the free engine translated: those pages are asked of Gemini again
-    # before the result is shown (the second chance below, after the batches)
-    page_free: dict[int, list] = {}
+    # page -> its text the free engine translated ({"chars", "parts", "reasons"}): those pages are asked of Gemini
+    # again before the result is shown (the second chance below, after the batches)
+    page_free: dict[int, dict] = {}
 
     def _take_pages(entry: dict) -> None:
-        for key, (chars, why, parts) in (entry.get("pages") or {}).items():
-            have = page_free.setdefault(int(key), [0, why, 0])
-            have[0] += int(chars)
-            have[2] += int(parts)
+        for key, value in (entry.get("pages") or {}).items():
+            got = _free_page_entry(value)
+            have = page_free.setdefault(int(key), {"chars": 0, "parts": 0, "reasons": {}})
+            have["chars"] += got["chars"]
+            have["parts"] += got["parts"]
+            for why, chars in got["reasons"].items():
+                have["reasons"][why] = have["reasons"].get(why, 0) + chars
     if report is not None:
         report["chars"] = int(report.get("chars", 0)) + sum(len(t) for i in run for _, t in batches[i])
     for i in run:
@@ -3317,11 +3346,13 @@ async def translate_and_polish_direct_with_gemini(
                 return
             book = free.setdefault("pages", {})
             for pn, chars in items:
-                if pn is None:
+                if pn is None or int(chars) <= 0:
                     continue
-                have = book.setdefault(str(pn), [0, why, 0])
-                have[0] += int(chars)
-                have[2] += 1
+                have = _free_page_entry(book.get(str(pn)) or {})
+                have["chars"] += int(chars)
+                have["parts"] += 1
+                have["reasons"][why] = have["reasons"].get(why, 0) + int(chars)
+                book[str(pn)] = have
 
         async def _translate_items_reliably(
             b_items: list[tuple[Optional[int], str]],
@@ -3662,7 +3693,10 @@ async def translate_and_polish_direct_with_gemini(
                         if stopped:
                             return
                         try:
-                            out = await _translate_items_reliably([(pn, page_src[pn])], free=spare, extra_rule=rule)
+                            # depth 3: a page Gemini blocks again is split once (3 requests at most), not down to
+                            # its paragraphs as the first time: a refusal costs little of the day's requests
+                            out = await _translate_items_reliably([(pn, page_src[pn])], depth=3, free=spare,
+                                                                  extra_rule=rule)
                         except asyncio.CancelledError:
                             raise
                         except Exception as ex:  # a second chance only: the page stays as it was
@@ -3688,21 +3722,19 @@ async def translate_and_polish_direct_with_gemini(
                     fixed.append(pn)
 
                 await gather_or_cancel(_again(pn) for pn in again)
+                book_free = checkpoint_data.get("free") or {}
                 for pn in fixed:
                     if pn not in page_free:
                         continue
-                    chars, why, parts = page_free.pop(pn)  # Gemini's now: no longer the free engine's
-                    if report is not None:
-                        report["free_chars"] = max(0, int(report.get("free_chars", 0)) - int(chars))
-                        reasons = report.get("reasons") or {}
-                        if int(reasons.get(why, 0)) - int(chars) > 0:
-                            reasons[why] = int(reasons[why]) - int(chars)
-                        else:
-                            reasons.pop(why, None)
-                        report["free_parts"] = max(0, int(report.get("free_parts", 0)) - int(parts))
-                    for entry in (checkpoint_data.get("free") or {}).values():
-                        if isinstance(entry, dict):
-                            (entry.get("pages") or {}).pop(str(pn), None)
+                    # Gemini's now: no longer the free engine's, in the finished job's note and in the checkpoint
+                    # (a sample's checkpoint is kept for the whole book, which counts its batches again)
+                    _forget_free_page(report, page_free.pop(pn))
+                    for b_key, entry in list(book_free.items()):
+                        own = (entry.get("pages") or {}).pop(str(pn), None) if isinstance(entry, dict) else None
+                        if own is not None:
+                            _forget_free_page(entry, _free_page_entry(own))
+                            if entry.get("free_chars", 0) <= 0 and not entry.get("pages"):
+                                del book_free[b_key]
                 _save_cp()
                 logger.info(f"[{job_id}] Second chance: {len(fixed)} of {len(again)} page(s) translated again by Gemini.")
 

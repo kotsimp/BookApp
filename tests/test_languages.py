@@ -178,12 +178,11 @@ class TestRegistry(Base):
                          "greek", "Greek technical prose, as before")
 
     def test_the_upload_says_which_language(self):
-        from backend.main import _detect_document_language, _document_languages
+        from backend.main import _document_languages
         with tempfile.TemporaryDirectory() as td:
             for lang, text in SAMPLES.items():
                 path = Path(td) / f"{lang}.txt"
                 path.write_text((text + "\n\n") * 8, encoding="utf-8")
-                self.assertEqual(_detect_document_language(str(path), "txt"), lang, lang)
                 self.assertEqual(_document_languages(str(path), "txt"), (lang, False), lang)
             path = Path(td) / "dutch.txt"
             path.write_text((FOREIGN["dutch"] + "\n\n") * 8, encoding="utf-8")
@@ -227,34 +226,39 @@ FOREIGN = {
 }
 
 
+def unsupported(text: str) -> bool:
+    """Whether languages.unsupported_reason finds any evidence (the upload refuses only on CLEAR_EVIDENCE)."""
+    return languages.unsupported_reason(text) is not None
+
+
 class TestUnsupported(Base):
-    """A book in a language BookApp does not support: a warning at upload (languages.unsupported)."""
+    """A book in a language BookApp does not support: a warning at upload (languages.unsupported_reason)."""
 
     def test_the_eight_languages_never_get_the_warning(self):
         for lang, text in SAMPLES.items():
-            self.assertFalse(languages.unsupported((text + " ") * 6), lang)
+            self.assertFalse(unsupported((text + " ") * 6), lang)
         names = ("Łódź Wrocław Gdańsk Kraków Poznań Szczecin Częstochowa Białystok Bydgoszcz Toruń Przemyśl "
                  "Świnoujście Kołobrzeg Zakopane").split()
-        self.assertFalse(languages.unsupported(" ".join(
+        self.assertFalse(unsupported(" ".join(
             f"From {a} we took the slow train to {b}, where the old market square was full of people and the bells "
             f"of the church rang all afternoon." for a, b in zip(names, names[1:]))), "English full of Polish names")
-        self.assertFalse(languages.unsupported(" ".join(
+        self.assertFalse(unsupported(" ".join(
             f"Item {i:04d} Stainless steel hex bolt M{8 + i % 4} x {20 + i % 5 * 10}mm zinc plated DIN 933 box qty "
             f"{50 * (1 + i % 3)} price EUR {1.2 + i / 10:.2f}" for i in range(60))), "a parts list ('DIN', 'din')")
-        self.assertFalse(languages.unsupported(
+        self.assertFalse(unsupported(
             ("Въ началѣ іюля, въ чрезвычайно жаркое время, подъ вечеръ, одинъ молодой человѣкъ вышелъ изъ своей "
              "каморки, которую нанималъ отъ жильцовъ въ С—мъ переулкѣ, на улицу и медленно, какъ бы въ нерѣшимости, "
              "отправился къ К—ну мосту. ") * 8), "Russian in its spelling before 1918 (і, ѣ)")
-        self.assertFalse(languages.unsupported(
+        self.assertFalse(unsupported(
             ("def load(path):\n    with open(path) as f:\n        data = json.load(f)\n    return [x for x in data if "
              "x['id'] > 0]\n\nclass Cache:\n    def get(self, key):\n        return self.items.get(key)\n") * 8
             + "The function above reads the file and returns every record with a positive id."), "program code")
-        self.assertFalse(languages.unsupported(FOREIGN["dutch"][:200]), "too short to tell")
-        self.assertFalse(languages.unsupported(""))
+        self.assertFalse(unsupported(FOREIGN["dutch"][:200]), "too short to tell")
+        self.assertFalse(unsupported(""))
 
     def test_other_languages_get_it(self):
         for lang, text in FOREIGN.items():
-            self.assertTrue(languages.unsupported((text + " ") * 4), lang)
+            self.assertTrue(unsupported((text + " ") * 4), lang)
         self.assertEqual(languages.detect(FOREIGN["dutch"] * 4), "english", "detect() keeps its closest guess")
         self.assertEqual(languages.detect(FOREIGN["ukrainian"] * 4), "russian")
 

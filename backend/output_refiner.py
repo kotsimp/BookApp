@@ -999,29 +999,6 @@ async def refine_audiobook_output_async(
     )
 
 
-def refine_audiobook_output(
-    job_id: Optional[str],
-    output_path: str,
-    chunk_files: Optional[List[str]] = None,
-    expected_chunks: Optional[int] = None,
-    language: str = "greek",
-    book_title: str = "Audiobook",
-    cover_image_path: Optional[str] = None,
-    enabled: Optional[bool] = None,
-    expected_indices: Optional[List[int]] = None,
-) -> AudiobookRefinementResult:
-    """Synchronous inspection/metadata variant (no re-synthesis). Safe to call outside an event loop."""
-    import asyncio
-    coro = refine_audiobook_output_async(job_id, output_path, chunk_files, expected_chunks, expected_indices,
-                                         language, book_title, cover_image_path, enabled)
-    try:
-        asyncio.get_running_loop()
-    except RuntimeError:
-        return asyncio.run(coro)
-    coro.close()
-    raise RuntimeError("refine_audiobook_output() called inside a running event loop; await refine_audiobook_output_async().")
-
-
 def build_refinement_report(result: Any) -> Dict[str, Any]:
     """Compact, JSON-safe summary stored on the job and shown to the UI."""
     issues = list(getattr(result, "issues_remaining", None) or getattr(result, "issues_detected", []) or [])

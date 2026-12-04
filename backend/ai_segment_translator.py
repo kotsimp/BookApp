@@ -97,7 +97,8 @@ async def translate_segments_with_gemini(
     while Gemini is not answering; outage_waits replaces those pauses (() = none)."""
     import aiohttp
     from backend.ai_polisher import (
-        _call_gemini_api, _extract_entity_dossier, _script_counts, english_glossary_rules, DailyQuotaExhaustedError,
+        _call_gemini_api, _copied_source_prose, _extract_entity_dossier, _script_counts, english_glossary_rules,
+        DailyQuotaExhaustedError,
         GeminiUnavailableError, free_engine_reason, gemini_outage, record_free_engine, wait_out_gemini_outage,
     )
     from backend.translation_prompts import build_direct_translation_prompt, dossier_header, is_greek
@@ -158,8 +159,13 @@ async def translate_segments_with_gemini(
         # batch over the non-empty segments only; _batches returns positions in `todo`
         batches = [[todo[k] for k in b] for b in _batches([segments[i] for i in todo], max_batch_chars)]
 
-        def _translated_only(got: Dict[int, str]) -> Dict[int, str]:
-            """The answers really in the target language: a segment left in another alphabet is not translated."""
+        def _translated_only(got: Dict[int, str], ids: List[int]) -> Dict[int, str]:
+            """The answers really in the target language: a segment left in another alphabet is not translated, nor
+            one that hands back a passage of its source's prose as it was (the batch checks of the page-by-page
+            path refuse it too; before, English -> Greek kept such a paragraph in English, silently)."""
+            for k, value in list(got.items()):
+                if _copied_source_prose(value, segments[ids[k - 1]]):
+                    del got[k]
             if new_pair:  # a segment in another alphabet than the target's was not translated
                 target_script = _languages.script(target_lang)
                 for k, value in list(got.items()):
@@ -205,7 +211,7 @@ async def translate_segments_with_gemini(
                 logger.warning(f"AI segment batch failed ({e}); falling back for {len(ids)} segments.")
                 why.update((i, free_engine_reason(e)) for i in ids)
                 return
-            got = _translated_only(parse_segments(out, list(range(1, len(ids) + 1))))
+            got = _translated_only(parse_segments(out, list(range(1, len(ids) + 1))), ids)
             missing = [k for k in range(1, len(ids) + 1) if k not in got]
             if len(missing) > max(2, len(ids) // 4) and len(ids) > 1 and depth < 2:
                 mid = len(ids) // 2
@@ -268,7 +274,7 @@ async def translate_segments_with_gemini(
                             stopped = True  # Gemini not answering now: not one request per group against it
                         logger.info(f"Second chance of {len(ids)} segment(s) not answered ({type(e).__name__}: {e}).")
                         return
-                got = _translated_only(parse_segments(out, list(range(1, len(ids) + 1))))
+                got = _translated_only(parse_segments(out, list(range(1, len(ids) + 1))), ids)
                 for k, i in enumerate(ids, start=1):
                     if k in got and not copied_segment(got[k], segments[i]):
                         results[i] = got[k]

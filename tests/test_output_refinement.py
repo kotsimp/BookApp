@@ -44,7 +44,6 @@ from backend.output_refiner import (
     refine_text_content,
     refine_translation_output,
     inspect_audiobook_quality,
-    refine_audiobook_output,
     refine_audiobook_output_async,
     is_refinement_enabled,
     build_refinement_report,
@@ -458,13 +457,13 @@ class TestAudiobookStage(_RefinementTestBase):
         with tempfile.TemporaryDirectory() as td:
             audio = Path(td) / "tagless.mp3"
             audio.write_bytes(MP3_FRAME * 5)
-            res = refine_audiobook_output("test_audio_meta", str(audio), book_title="Τίτλος Βιβλίου")
+            res = asyncio.run(refine_audiobook_output_async("test_audio_meta", str(audio), book_title="Τίτλος Βιβλίου"))
             self.assertTrue(res.is_valid)
             self.assertEqual(res.status, "healed")
             from mutagen.id3 import ID3
             self.assertEqual(str(ID3(str(audio)).get("TIT2")), "Τίτλος Βιβλίου")
             snapshot = audio.read_bytes()
-            res2 = refine_audiobook_output("test_audio_meta", str(audio), book_title="Άλλος")
+            res2 = asyncio.run(refine_audiobook_output_async("test_audio_meta", str(audio), book_title="Άλλος"))
             self.assertEqual(res2.status, "verified_clean")
             self.assertEqual(audio.read_bytes(), snapshot, "already-tagged audio must not be rewritten")
 
@@ -543,15 +542,9 @@ class TestAudiobookStage(_RefinementTestBase):
         with tempfile.TemporaryDirectory() as td:
             audio = Path(td) / "a.mp3"
             audio.write_bytes(MP3_FRAME * 3)
-            res = refine_audiobook_output("test_audio_off", str(audio), enabled=False)
+            res = asyncio.run(refine_audiobook_output_async("test_audio_off", str(audio), enabled=False))
             self.assertEqual(res.status, "skipped")
             self.assertEqual(audio.read_bytes(), MP3_FRAME * 3)
-
-    def test_sync_wrapper_refuses_inside_event_loop(self):
-        async def _inner():
-            with self.assertRaises(RuntimeError):
-                refine_audiobook_output("test_loop", "x.mp3")
-        asyncio.run(_inner())
 
 
 # ===========================================================================

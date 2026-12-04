@@ -594,18 +594,11 @@ def _language_of_sample(sample: str) -> Optional[str]:
     return found if found != "greek" else "english"
 
 
-def _detect_document_language(file_path: str, file_type: str) -> Optional[str]:
-    """Quickly detect the language a document is in: 'greek' or 'english' as always, and the new languages
-    ('french', 'german', 'spanish', 'italian', 'portuguese', 'russian': backend/languages.py)."""
-    try:
-        return _language_of_sample(_language_sample(file_path, file_type, 3000))
-    except Exception:
-        return None
-
-
 def _document_languages(file_path: str, file_type: str) -> tuple:
-    """(the language as _detect_document_language finds it, whether the document is clearly in a language BookApp
-    does not support: languages.unsupported, on its first 12,000 characters), from one reading of the document."""
+    """(the language of its first 3,000 characters: 'greek' or 'english' as always, and the new languages 'french',
+    'german', 'spanish', 'italian', 'portuguese', 'russian' (backend/languages.py); whether the document is clearly in
+    a language BookApp does not support: languages.unsupported_reason, on its first 12,000 characters), from one
+    reading of the document."""
     try:
         sample = _language_sample(file_path, file_type, 12000)
     except Exception:

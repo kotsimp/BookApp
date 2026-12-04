@@ -2102,6 +2102,15 @@ assert.strictEqual(en('‹ Προηγούμενη'), '‹ Previous');
 assert.strictEqual(en('Επόμενη ›'), 'Next ›');
 assert.strictEqual(en('Επόμενη σελίδα'), 'Next page');
 assert.strictEqual(en('Σελίδες ιστορικού'), 'Session History pages');
+// the paired devices' list, the times the page writes the Greek way, and a file without an extension
+assert.strictEqual(en('iPhone (αυτή η συσκευή) — τελευταία χρήση 4/12/2026, 10:30:00 π.μ.'),
+  'iPhone (this device) — last used 4/12/2026, 10:30:00 AM');
+assert.strictEqual(en('Kindle — τελευταία χρήση 4/12/2026, 9:05:00 μ.μ.'), 'Kindle — last used 4/12/2026, 9:05:00 PM');
+assert.strictEqual(i18n.I18N.text('Kindle — τελευταία χρήση 4/12/2026, 9:05:00 μ.μ.', 'el'),
+  'Kindle — τελευταία χρήση 4/12/2026, 9:05:00 μ.μ.');
+assert.strictEqual(en('Ο τύπος αρχείου «χωρίς επέκταση» δεν υποστηρίζεται για Book Insights. Χρησιμοποιήστε PDF, DOCX ή EPUB.'),
+  'The file type «no extension» is not supported for Book Insights. Use PDF, DOCX or EPUB.');
+assert.strictEqual(en('📄 Φορτώθηκε «έγγραφο» στο Book Insights.'), '📄 «document» loaded into Book Insights.');
 process.stdout.write('OK');
 """
         res = subprocess.run([node_bin, "-e", harness], capture_output=True, text=True, encoding="utf-8", timeout=30)

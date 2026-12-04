@@ -655,7 +655,9 @@ assert.strictEqual(en('🟡 1/2 κλειδιά διαθέσιμα'), '🟡 1/2 k
 assert.strictEqual(en('Το κλειδί της θέσης 3 εξάντλησε το ημερήσιο όριό του — ξανά στις 10:00 (σε 2 ώρες 5 λεπτά).'),
   'The key in slot 3 has used up its daily limit — available again at 10:00 (in 2 hours 5 minutes).');
 assert.strictEqual(en('⏳ Το κλειδί Gemini της θέσης 2 εξάντλησε το ημερήσιο όριό του· ξανά στις 10:00 π.μ.'),
-  '⏳ The Gemini key in slot 2 has used up its daily limit; available again at 10:00 π.μ.');
+  '⏳ The Gemini key in slot 2 has used up its daily limit; available again at 10:00 AM');  // π.μ. / μ.μ.: AM / PM
+assert.strictEqual(i18n.I18N.text('⏳ Το κλειδί Gemini της θέσης 2 εξάντλησε το ημερήσιο όριό του· ξανά στις 10:00 π.μ.', 'el'),
+  '⏳ Το κλειδί Gemini της θέσης 2 εξάντλησε το ημερήσιο όριό του· ξανά στις 10:00 π.μ.');
 assert.strictEqual(en('❌ Η Google απέρριψε το κλειδί Gemini της θέσης 2: βάλτε ένα έγκυρο στο 🔑 Μηχανή AI & κλειδιά API.'),
   '❌ Google rejected the Gemini key in slot 2: put a valid one in 🔑 AI engine & API keys.');
 assert.strictEqual(en('Η Google απέρριψε το κλειδί της θέσης 1 (API key not valid. Please pass a valid API key.): βάλτε στη θέση του ένα έγκυρο κλειδί και πατήστε 💾 Αποθήκευση Pool.'),

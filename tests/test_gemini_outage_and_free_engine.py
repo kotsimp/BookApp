@@ -890,6 +890,71 @@ class TestTheSecondChance(unittest.TestCase):
         self.assertIn("(1 passages)", free_engine_notes(report)[0])
         print("   Kept, and told: OK")
 
+    def test_a_sample_then_the_whole_book(self):
+        print("-> Pages: a page the second chance fixed in the 🧪 sample is not counted again by the whole book...")
+        gemini = Asked(lambda c, s: _greek_pages(c, copy=() if _second_try(s) else (3,)))
+        report = {}
+        free = FreeEngine()
+        with mock.patch("backend.ai_polisher._call_gemini_api", new=gemini), \
+             mock.patch("backend.translator._translate_with_retry", new=free), \
+             mock.patch.object(ap, "is_gemini_quota_exhausted", return_value=False):
+            asyncio.run(ap.translate_and_polish_direct_with_gemini(
+                job_id=self.job.job_id, file_path=str(self.src), file_type="txt", source_lang="english",
+                target_lang="greek", output_path=str(self.out), api_key=self.KEY, quota_behavior="wait",
+                page_range=(1, 2), report=report))
+        self.assertTrue(free.texts, "the sample: page 3 went to the free engine first")
+        self.assertEqual(report.get("free_chars", 0), 0, "the sample: fixed by the second chance")
+        cp = json.loads((self.out.parent / ".direct_ai_checkpoint.json").read_text(encoding="utf-8"))
+        self.assertEqual(cp.get("free") or {}, {}, "the checkpoint no longer counts the fixed page")
+        # the whole book reuses the sample's batch: nothing from the free engine in it now
+        report = {}
+        text, free, _ = self.run_direct(Asked(lambda c, s: _greek_pages(c)), "wait", report)
+        self.assertEqual(free.texts, [])
+        self.assertEqual(free_engine_notes(report), [], report)
+        self.assertIn("η σελίδα 3 της ιστορίας", text)
+        print("   The sample's fixed page, not counted again: OK")
+
+    def test_a_refusal_costs_little(self):
+        print("-> Pages: a page of four paragraphs Gemini blocks again costs 3 requests at most, not one per paragraph...")
+        self.src.write_text("\n".join(f"=== PAGE {k} ===\n" + "\n\n".join(STORY.format(n=k) for _ in range(4))
+                                      for k in range(1, 5)), encoding="utf-8")
+
+        def paragraphs(content):  # each English paragraph answered by a Greek one, the page markers kept
+            body = content.split("<TEXT_TO_TRANSLATE>")[-1].split("</TEXT_TO_TRANSLATE>")[0]
+            return re.sub(r"This is page (\d+) of the story[^\n]*", lambda m: GREEK.format(n=m.group(1)), body).strip()
+
+        def blocks_page_3(text):
+            body = text.split("<TEXT_TO_TRANSLATE>")[-1]
+            return "=== PAGE 3 ===" in body or ("=== PAGE" not in body and "page 3 of" in body)
+        gemini = Asked(lambda c, s: ap._ContentBlockedError("SAFETY") if blocks_page_3(c) else paragraphs(c))
+        report = {}
+        text, free, _ = self.run_direct(gemini, "wait", report)
+        first = len([c for c, s in gemini.asked if not _second_try(s) and blocks_page_3(c)])
+        self.assertGreater(first, 3, "the first time, split down to its paragraphs")
+        self.assertTrue(1 <= len(gemini.again()) <= 3, [c[:140] for c in gemini.again()])
+        self.assertTrue(all(blocks_page_3(c) for c in gemini.again()), "page 3 alone")
+        self.assertIn("FREE[", text)
+        self.assertTrue(free_engine_notes(report), "still counted, and said")
+        print(f"   {first} requests the first time, {len(gemini.again())} the second: OK")
+
+    def test_a_page_with_two_reasons(self):
+        print("-> Pages: a page whose halves the free engine took for two reasons: fixed, both reasons go...")
+        report = {}
+        ap.record_free_engine(report, 100, "answers")
+        ap.record_free_engine(report, 50, "unavailable")
+        entry = {}
+        ap.record_free_engine(entry, 60, "answers")
+        ap.record_free_engine(entry, 40, "unavailable")
+        page = {"chars": 100, "parts": 2, "reasons": {"answers": 60, "unavailable": 40}}
+        ap._forget_free_page(report, page)
+        self.assertEqual(report, {"free_chars": 50, "free_parts": 0, "reasons": {"answers": 40, "unavailable": 10}})
+        ap._forget_free_page(entry, page)
+        self.assertEqual(entry, {"free_chars": 0, "free_parts": 0, "reasons": {}})
+        # a checkpoint written by 27eb0ce: [chars, why, parts]
+        self.assertEqual(ap._free_page_entry([30, "answers", 1]),
+                         {"chars": 30, "parts": 1, "reasons": {"answers": 30}})
+        print("   Both reasons: OK")
+
     def test_gemini_not_answering_stops_it(self):
         print("-> Pages, 'fallback': Gemini overloaded: the second chance stops, not one request per page...")
         self.write_pages(12)
@@ -934,6 +999,33 @@ class TestTheSecondChance(unittest.TestCase):
         self.assertEqual(out, ["ΕΛ[One.]", f"FREE[{long}]", "ΕΛ[Three.]"])
         self.assertEqual(report["reasons"], {"answers": len(long)})
         print("   Asked again: OK")
+
+    def test_a_paragraph_handed_back_in_english(self):
+        print("-> EPUB/DOCX: a long paragraph Gemini hands back in English is not taken for its translation...")
+        para = ("The wand flew out of his hand and the stranger laughed, a cold and terrible sound that filled the dark "
+                "hall, and for a long moment nobody moved while the candles guttered and the rain beat against the "
+                "high windows of the old castle where they had gathered that night to wait for the end.")
+        greek = ("Το ραβδί του έφυγε από το χέρι και ο ξένος γέλασε, ένας ήχος ψυχρός και τρομερός που γέμισε τη "
+                 "σκοτεινή αίθουσα.")
+        segs = ["Chapter Nine", para, "The end."]
+
+        def copies_it(c, s):  # the paragraph handed back as it was; with the rule of a second attempt, translated
+            out = _segments_answer(c)
+            return out.replace(f"ΕΛ[{para}]", greek if _second_try(s) else para)
+        out, free, report = self.run_segments(segs, Asked(copies_it))
+        self.assertEqual(out, ["ΕΛ[Chapter Nine]", greek, "ΕΛ[The end.]"], "asked again, Gemini's")
+        self.assertEqual((free.texts, free_engine_notes(report)), ([], []))
+        # handed back in English every time: the free engine's, and said (never the English kept silently)
+        gemini = Asked(lambda c, s: _segments_answer(c).replace(f"ΕΛ[{para}]", para))
+        out, free, report = self.run_segments(segs, gemini)
+        self.assertEqual(out[1], f"FREE[{para}]")
+        self.assertEqual(report["reasons"], {"answers": len(para)})
+        self.assertTrue(free_engine_notes(report))
+        # a short line kept on purpose (a name, a title) is still not refused
+        gemini = Asked(lambda c, s: _segments_answer(c).replace(f"ΕΛ[{para}]", greek).replace("ΕΛ[The end.]", "The end."))
+        out, free, report = self.run_segments(segs, gemini)
+        self.assertEqual((out[1], out[2], free.texts), (greek, "The end.", []))
+        print("   Not taken for a translation: OK")
 
     def test_the_daily_limit_and_an_outage(self):
         print("-> EPUB/DOCX, 'fallback': the daily limit's passages are not asked again; an outage stops it...")

@@ -154,6 +154,9 @@ const I18N_PAIRS = [
   ['PDF, DOCX ή EPUB', 'PDF, DOCX, or EPUB'],
   ['PDF, DOCX, EPUB ή CBZ', 'PDF, DOCX, EPUB, or CBZ'],
   ['(χωρίς επέκταση)', '(no extension)'],
+  ['χωρίς επέκταση', 'no extension'],
+  ['Έγγραφο', 'Document'],
+  ['έγγραφο', 'document'],
   ['Σφάλμα δικτύου κατά το ανέβασμα', 'Network error while uploading'],
   ['Το ανέβασμα απέτυχε', 'Upload failed'],
 
@@ -867,6 +870,8 @@ const I18N_PAIRS = [
   ['στη νέα συσκευή (ισχύει 15 λεπτά).', 'on the new device (valid for 15 minutes).'],
   ['🔗 Δημιουργία συνδέσμου σύζευξης', '🔗 Create a pairing link'],
   ['Καμία συνδεδεμένη συσκευή ακόμη.', 'No paired devices yet.'],
+  ['{d} (αυτή η συσκευή) — τελευταία χρήση {w}', '{d} (this device) — last used {w}'],
+  ['{d} — τελευταία χρήση {w}', '{d} — last used {w}'],
   ['Ανάκληση', 'Revoke'],
   ['Δεν δημιουργήθηκε σύνδεσμος', 'No link was created'],
   ['📋 Ο σύνδεσμος αντιγράφηκε.', '📋 The link was copied.'],
@@ -1927,9 +1932,16 @@ const I18N = (() => {
     });
   }
 
+  // the page writes dates the Greek way (toLocaleString('el-GR')): on the English page a time's π.μ. / μ.μ. is AM / PM
+  function clock(out, target) {
+    return target === 'en' && /[πμ]\.μ\./.test(out)
+      ? out.replace(/(\d{1,2}:\d{2}(?::\d{2})?)\s*π\.μ\./g, '$1 AM').replace(/(\d{1,2}:\d{2}(?::\d{2})?)\s*μ\.μ\./g, '$1 PM')
+      : out;
+  }
+
   function text(source, target = lang) {
     const found = identify(source);
-    return found ? render(found, target) : source;
+    return found ? clock(render(found, target), target) : source;
   }
 
   // A text node or attribute: remembered, so a phrase that became empty or ambiguous still switches back
@@ -1938,7 +1950,7 @@ const I18N = (() => {
     const known = notes && notes[slot];
     const found = known && norm(current) === known.key ? known : identify(current);
     if (!found) return null;
-    const out = render(found, lang);
+    const out = clock(render(found, lang), lang);
     if (!notes) memory.set(owner, (notes = {}));
     // a text of several known sentences has its parts, not one pair: without them the next switch failed and left
     // the rest of the page in the other language
