@@ -168,6 +168,16 @@ def used_bytes(owner: str) -> int:
         return sum(int(b.get("size") or 0) for b in books if (b.get("owner") or "") == (owner or ""))
 
 
+def usage_by_owner() -> Dict[str, int]:
+    """Every owner's Library in bytes (💾 Storage, backend/housekeeping.py)."""
+    out: Dict[str, int] = {}
+    with _lock:
+        for b in _load()["books"].values():
+            owner = b.get("owner") or ""
+            out[owner] = out.get(owner, 0) + int(b.get("size") or 0)
+    return out
+
+
 # ---------------------------------------------------------------------------
 # What a file says of itself: title, author, language (read from a few KB, never run or rendered)
 # ---------------------------------------------------------------------------

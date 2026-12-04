@@ -72,12 +72,19 @@ def init_db() -> None:
                         target_lang TEXT,
                         engine TEXT,
                         created_at REAL,
-                        hits INTEGER DEFAULT 1
+                        hits INTEGER DEFAULT 1,
+                        last_used REAL
                     );
                 """)
                 conn.execute("""
                     CREATE INDEX IF NOT EXISTS idx_cache_key ON translation_cache(cache_key);
                 """)
+                # when each entry was last used (the cache's cleanup keeps what is used): a database from before
+                # starts from when its entries were made
+                if "last_used" not in {r[1] for r in conn.execute("PRAGMA table_info(translation_cache)")}:
+                    conn.execute("ALTER TABLE translation_cache ADD COLUMN last_used REAL")
+                    conn.execute("UPDATE translation_cache SET last_used = created_at WHERE last_used IS NULL")
+                conn.execute("CREATE INDEX IF NOT EXISTS idx_cache_last_used ON translation_cache(last_used)")
         finally:
             conn.close()
 
@@ -241,6 +248,22 @@ def db_delete_test_jobs() -> List[str]:
 
 
 
+def db_job_owners() -> Dict[str, str]:
+    """Every job's owner (job id -> user id; "" for the administrators' jobs and without user accounts)."""
+    with _db_lock:
+        conn = _get_connection()
+        try:
+            out = {}
+            for row in conn.execute("SELECT job_id, metadata_json FROM jobs"):
+                try:
+                    out[row["job_id"]] = str((json.loads(row["metadata_json"] or "{}") or {}).get("owner") or "")
+                except (ValueError, TypeError, AttributeError):
+                    out[row["job_id"]] = ""
+            return out
+        finally:
+            conn.close()
+
+
 def db_reset_orphaned_running_jobs() -> int:
     """Resets any stale 'running' or 'queued' jobs left over after a server restart to 'idle' so they can resume cleanly."""
     with _db_lock:
@@ -294,8 +317,8 @@ def db_get_cached_translation(cache_key: str) -> Optional[str]:
                 try:
                     with conn:
                         conn.execute(
-                            "UPDATE translation_cache SET hits = hits + 1 WHERE cache_key = ?",
-                            (cache_key,)
+                            "UPDATE translation_cache SET hits = hits + 1, last_used = ? WHERE cache_key = ?",
+                            (time.time(), cache_key)
                         )
                 except Exception:
                     pass
@@ -323,18 +346,20 @@ def db_set_cached_translation(
         conn = _get_connection()
         try:
             with conn:
+                now = time.time()
                 conn.execute("""
                     INSERT INTO translation_cache (
                         cache_key, source_text, translated_text, source_lang,
-                        target_lang, engine, created_at, hits
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, 1)
+                        target_lang, engine, created_at, hits, last_used
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?)
                     ON CONFLICT(cache_key) DO UPDATE SET
                         translated_text = excluded.translated_text,
-                        hits = hits + 1;
+                        hits = hits + 1,
+                        last_used = excluded.last_used;
                 """, (
                     cache_key, source_text.strip(), translated_text.strip(),
                     source_lang.lower(), target_lang.lower(), engine.lower(),
-                    time.time()
+                    now, now
                 ))
         except Exception as e:
             logger.warning(f"Error writing translation cache: {e}")
@@ -356,3 +381,122 @@ def db_get_cache_stats() -> Dict[str, Any]:
             return {"cached_entries": 0, "total_hits": 0, "error": public_text(str(e))}
         finally:
             conn.close()
+
+
+# ---------------------------------------------------------------------------
+# Keeping the translation cache within bounds (backend/housekeeping.py runs it once a day)
+# ---------------------------------------------------------------------------
+
+# What the current code asks the cache for. Its keys carry the engine's version, so the entries of an older version
+# (gemini_polish_v3, _v4, the first comic Vision, the free engine's first keys) are never asked for again. A new
+# engine name must be added here, or its entries are cleaned away every day (test_database_and_cache checks the code).
+CACHE_ENGINES_IN_USE = frozenset({"gemini_polish_v5", "gemini_comic_vision_v2", "google"})
+CACHE_ENGINE_PREFIXES_IN_USE = ("paid_v1:",)  # Claude and OpenAI: paid_v1:<engine>:<model>
+GOOGLE_KEY_ENGINE = "google_v2"  # the free engine's entries (engine "google") are keyed with this (translator.py)
+
+# an entry's size: its two texts and about what its key, columns and index take
+_ENTRY_BYTES = ("length(CAST(COALESCE(source_text, '') AS BLOB)) + length(CAST(COALESCE(translated_text, '') AS BLOB))"
+                " + 160")
+
+
+def _delete_cache_keys(conn: sqlite3.Connection, keys: List[str]) -> None:
+    for i in range(0, len(keys), 500):
+        chunk = keys[i:i + 500]
+        conn.execute(f"DELETE FROM translation_cache WHERE cache_key IN ({','.join('?' * len(chunk))})", chunk)
+
+
+def db_cache_size() -> Dict[str, Any]:
+    """The translation cache: its entries, their size in bytes and the earliest last use (or None)."""
+    with _db_lock:
+        conn = _get_connection()
+        try:
+            count, size, oldest = conn.execute(
+                f"SELECT COUNT(*), COALESCE(SUM({_ENTRY_BYTES}), 0), MIN(COALESCE(last_used, created_at)) "
+                "FROM translation_cache").fetchone()
+            return {"entries": int(count), "bytes": int(size), "oldest_use": oldest}
+        finally:
+            conn.close()
+
+
+def db_clean_translation_cache(max_age_days: Optional[float] = None, max_bytes: Optional[int] = None,
+                               everything: bool = False, now: Optional[float] = None) -> Dict[str, int]:
+    """
+    Removes what the cache will never, or hardly ever, be asked for: the entries of older versions; entries not used
+    for max_age_days; above max_bytes, the least recently used ones, down to 90 % of it (everything=True: all of
+    it). A book is never touched (the cache only saves requests: a text asked again is translated again).
+    Returns the entries removed, by reason.
+    """
+    now = time.time() if now is None else now
+    out = {"old_versions": 0, "unused": 0, "over_limit": 0, "all": 0}
+    with _db_lock:
+        conn = _get_connection()
+        try:
+            with conn:
+                if everything:
+                    out["all"] = conn.execute("DELETE FROM translation_cache").rowcount
+                    return out
+                in_use = sorted(CACHE_ENGINES_IN_USE)
+                out["old_versions"] = conn.execute(
+                    f"DELETE FROM translation_cache WHERE COALESCE(engine, '') NOT IN ({','.join('?' * len(in_use))})"
+                    + "".join(" AND COALESCE(engine, '') NOT LIKE ?" for _ in CACHE_ENGINE_PREFIXES_IN_USE),
+                    (*in_use, *(p + "%" for p in CACHE_ENGINE_PREFIXES_IN_USE))).rowcount
+                # the free engine's entries under its first keys (those could hold fuzzy matches)
+                stale = [r["cache_key"] for r in conn.execute(
+                    "SELECT cache_key, source_text, source_lang, target_lang FROM translation_cache "
+                    "WHERE engine = 'google'").fetchall()
+                    if r["cache_key"] != compute_cache_key(r["source_text"], r["source_lang"], r["target_lang"],
+                                                           GOOGLE_KEY_ENGINE)]
+                _delete_cache_keys(conn, stale)
+                out["old_versions"] += len(stale)
+                if max_age_days and max_age_days > 0:
+                    out["unused"] = conn.execute(
+                        "DELETE FROM translation_cache WHERE COALESCE(last_used, created_at, 0) < ?",
+                        (now - float(max_age_days) * 86400,)).rowcount
+                if max_bytes and max_bytes > 0:
+                    total = conn.execute(f"SELECT COALESCE(SUM({_ENTRY_BYTES}), 0) FROM translation_cache").fetchone()[0]
+                    if total > max_bytes:
+                        target, doomed = int(max_bytes * 0.9), []
+                        for r in conn.execute(f"SELECT cache_key, {_ENTRY_BYTES} AS size FROM translation_cache "
+                                              "ORDER BY COALESCE(last_used, created_at, 0) ASC").fetchall():
+                            if total <= target:
+                                break
+                            doomed.append(r["cache_key"])
+                            total -= r["size"]
+                        _delete_cache_keys(conn, doomed)
+                        out["over_limit"] = len(doomed)
+            return out
+        finally:
+            conn.close()
+
+
+def _db_file_bytes() -> int:
+    return sum(p.stat().st_size for p in (DB_PATH, DB_PATH.with_name(DB_PATH.name + "-wal")) if p.exists())
+
+
+def db_reclaim_space(min_free_bytes: int = 50 * 1024 * 1024, min_share: float = 0.2,
+                     min_bytes: int = 5 * 1024 * 1024) -> int:
+    """
+    SQLite keeps the room of deleted rows inside its file: VACUUM gives it back to the disk, when at least
+    min_free_bytes of the file is free, or min_share of it and at least min_bytes, and the disk has room for the copy
+    VACUUM writes. It holds the database for its duration (seconds), so housekeeping calls it only while no job runs.
+    Returns the bytes the file shrank by (0: not needed or not possible).
+    """
+    import shutil
+    with _db_lock:
+        conn = _get_connection()
+        try:
+            page = conn.execute("PRAGMA page_size").fetchone()[0]
+            free = page * conn.execute("PRAGMA freelist_count").fetchone()[0]
+            total = page * conn.execute("PRAGMA page_count").fetchone()[0]
+            if not (free >= min_free_bytes or (free >= min_share * total and free >= min_bytes)):
+                return 0
+            before = _db_file_bytes()
+            if shutil.disk_usage(DB_DIR).free < 2.5 * before:
+                logger.warning("The database's free room was not given back to the disk: too little free disk space "
+                               "for VACUUM's copy.")
+                return 0
+            conn.execute("VACUUM")
+            conn.execute("PRAGMA wal_checkpoint(TRUNCATE)")
+        finally:
+            conn.close()
+    return max(0, before - _db_file_bytes())

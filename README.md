@@ -166,6 +166,7 @@ BookApp/
 │   ├── format_preserver.py  # In-place DOCX/EPUB formatting & styling preservation
 │   ├── format_sync.py       # Applies later edits inside format-preserved files safely
 │   ├── gemini_key_pool.py   # Multi-Key Gemini API Pool & Failover Manager (up to 8 keys)
+│   ├── housekeeping.py      # 💾 Disk use: the translation cache within its limits once a day, the storage overview
 │   ├── genre_detector.py    # Document genre, tone & style auto-detection engine
 │   ├── glossary.py          # Categorized custom terminology mapping & regex replacement
 │   ├── glossary_learning.py # Self-learning glossary proposal engine from translations & edits
@@ -201,7 +202,7 @@ BookApp/
 │   ├── glossary.json        # Categorized custom glossary terms (Technical, Literature, General)
 │   └── settings.json        # Local persistent settings (gitignored)
 ├── data/
-│   ├── bookapp.db           # Persistent SQLite database (jobs, metadata & translation cache)
+│   ├── bookapp.db           # Persistent SQLite database (jobs, metadata & translation cache, kept within 500 MB / 180 days unused)
 │   ├── auth.db              # User accounts (password & session hashes, audit log, each user's own Gemini keys; BOOKAPP_AUTH=1)
 │   └── search.db            # Search index of every book (rebuilt when deleted)
 ├── frontend/
@@ -214,6 +215,7 @@ BookApp/
 │   ├── library.js           # Series manager, glossary suggestions, library search, and backup panel
 │   ├── pairing.js           # Device pairing panel controller
 │   ├── auth.js              # User authentication bar and administrator management UI
+│   ├── storage.js           # 💾 Disk space: per-user storage, the translation cache and its limits (administrators)
 │   ├── i18n.js              # Internationalization and localization strings (Greek / English)
 │   ├── login.html           # Sign-in, initial setup, and temporary password update page
 │   └── manifest.json        # Web Application Manifest for mobile and desktop PWA installation

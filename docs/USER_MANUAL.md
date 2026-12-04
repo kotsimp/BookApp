@@ -13,6 +13,7 @@ Welcome to the **AI Book Companion** (DocTranslate & AudioBook) user guide. This
    - [Reading-Position Sync (KOReader, Readest)](#-reading-position-sync-koreader-readest)
    - [Signing In & Your Account](#-signing-in--your-account)
    - [Managing Users (Administrators)](#-managing-users-administrators)
+   - [Disk Space (Administrators)](#-disk-space-administrators)
    - [What Uses Gemini (AI Tokens) and What Is Free](#-what-uses-gemini-ai-tokens-and-what-is-free)
    - [Claude and OpenAI: Optional Paid AI Engines](#-claude-and-openai-optional-paid-ai-engines)
    - [New AI Models and Voices, by Themselves](#-new-ai-models-and-voices-by-themselves)
@@ -155,6 +156,24 @@ Administrators see the **👥 Χρήστες** button next to their name:
 * There is always at least one active administrator: the app refuses to demote, disable or delete the last one, and you cannot disable or delete your own account.
 * **Session History** has a filter for administrators: *Οι εργασίες μου* (default, including jobs from before accounts were switched on), *Όλοι οι χρήστες*, or one user. With the filter on someone else's jobs, **🗑️ Clear All** deletes only those.
 * **📜 Ιστορικό ενεργειών διαχείρισης** at the bottom lists who created, promoted, reset, disabled or deleted which account.
+
+### 💾 Disk Space (Administrators)
+
+**💾 Χώρος** (a button at the top right, next to ΕΛ / EN; administrators, and everyone in an app without user
+accounts) shows what the server keeps:
+* **The disk:** how much is free, and how much BookApp takes.
+* **Per user:** jobs, originals, translations, audiobooks and 🏛️ Library, the largest first. *(διαχειριστές)* are the
+  administrators' jobs (and those from before accounts were switched on). Books are **never deleted automatically**:
+  only their users delete them (✕ or Clear All in Session History).
+* **The rest:** the database, series Book Insights, backups (deleted a day after they were made), files of deleted jobs
+  and scratch files.
+* **🧠 Translation memory (cache):** the AI's answers kept so that a translation made again does not ask for them
+  again (that is why translating a book again goes quickly and costs few requests). It holds no books. Once a day, when
+  no job is running, BookApp removes the entries of older app versions, entries **not used for 180 days**, and above
+  **500 MB** the least recently used ones; then it gives the room back to the disk. Change the two limits here (0 = no
+  limit), clean now with **🧹 Καθαρισμός τώρα**, or empty it with **🗑️ Άδειασμα** (a translation made later then asks
+  all its requests again).
+* **The server's log** (Docker) keeps at most 100 MB.
 
 ### 🪙 What Uses Gemini (AI Tokens) and What Is Free
 Everything that uses Google Gemini runs on **your own keys** and counts toward their free daily limit: Google counts requests per model per day, and tokens (pieces of text) per minute. **Gemini σήμερα** (*Gemini today*) in the 👤 menu and in the 🔑 key window shows your requests and tokens of the day; administrators see every user's in 👥 Users. Everything else in BookApp never touches your keys or your limit.
@@ -1005,7 +1024,7 @@ The **🏛️ Βιβλιοθήκη** tab keeps your own e-books **exactly as the
 * **Search and pages:** the box above the list finds books by title, author or file name, and the series list next to it (when your books are in series) shows **Όλα τα βιβλία**, **Χωρίς σειρά**, or one series with its books by number; the list shows **10 a page**, the newest first. Under the list, **10 / 20 / 50 / 100 ανά σελίδα** shows more or fewer a page (kept in the browser; the book at the top stays in view).
 * **On a phone** a book's buttons span the card with short labels (**🌐 Μετάφραση**, **🎧 Audiobook**), and the tab bar shows the four tabs in a row, the tools under them and 🔑 with its key status in a row of its own.
 * **On your e-reader:** the Library's books are in the catalogue of **📲 Συσκευές**, in the **Βιβλιοθήκη · Library** folder (the books you uploaded are on its first page too), with a folder for each series inside it, its books numbered.
-* **With user accounts:** your Library is yours alone; another user never sees it. An **administrator sees every user's books** (with the owner's name; **Τα βιβλία μου** shows only their own) and can delete any; in **✏️ Στοιχεία** of another user's book they choose among that user's series, and a new series is made for that user. Each user has a **storage limit** (1,024 MB until an administrator changes it under **Όριο χώρου ανά χρήστη**); the bar shows how much you use. A book that does not fit is refused with the reason: delete one or ask for a larger limit. **Administrators have no limit**, nor does the one user of an app without accounts.
+* **With user accounts:** your Library is yours alone; another user never sees it. An **administrator sees every user's books** (with the owner's name; **Τα βιβλία μου** shows only their own) and can delete any; in **✏️ Στοιχεία** of another user's book they choose among that user's series, and a new series is made for that user. Each user has a **storage limit** (1,024 MB until an administrator changes it under **Όριο χώρου ανά χρήστη**); the bar shows how much you use. Administrators see the whole server's disk use in **💾 Χώρος** (see *Disk space* below). A book that does not fit is refused with the reason: delete one or ask for a larger limit. **Administrators have no limit**, nor does the one user of an app without accounts.
 * The Library is in your **💾 backup** and comes back with a restore (a book already there is left out), each book in its series again by the series' name.
 
 ### 🔎 Search in Every Book

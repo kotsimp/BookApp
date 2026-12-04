@@ -30,3 +30,10 @@ services:
       - FORWARDED_ALLOW_IPS=${FORWARDED_ALLOW_IPS:-127.0.0.1,::1}
       # BOOKAPP_COOKIE_SECURE=1 forces the Secure flag on the sign-in cookie (HTTPS only).
       - BOOKAPP_COOKIE_SECURE=${BOOKAPP_COOKIE_SECURE:-}
+    # The container's log (docker logs bookapp): at most 5 files of 20 MB, the oldest dropped first. Without this,
+    # Docker keeps it for ever. Applies when the container is made again: docker compose up -d
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "5"

@@ -165,6 +165,8 @@ async def lifespan(_app: FastAPI):
     except Exception as e:
         logger.warning(f"[Catalog] Voices not brought up to date: {e}")
     catalog_task = asyncio.create_task(catalog_updates.monitor()) if catalog_updates.monitoring_enabled() else None
+    from backend import housekeeping  # the translation cache within its limits, scratch files away: once a day
+    housekeeping_task = asyncio.create_task(housekeeping.daily_loop()) if housekeeping.daily_enabled() else None
     try:
         yield
     finally:
@@ -173,6 +175,8 @@ async def lifespan(_app: FastAPI):
             voice_task.cancel()
         if catalog_task:
             catalog_task.cancel()
+        if housekeeping_task:
+            housekeeping_task.cancel()
 
 
 app = FastAPI(
@@ -3498,6 +3502,33 @@ async def cache_stats():
     """Returns database translation cache stats."""
     from backend.database import db_get_cache_stats
     return db_get_cache_stats()
+
+
+@app.get("/api/admin/storage")
+async def admin_storage_overview():
+    """💾 Storage: the disk, each user's originals, translations, audiobooks and Library, what belongs to no one, and
+    the translation cache with its limits (administrators; everyone without user accounts)."""
+    from backend import housekeeping
+    return await asyncio.to_thread(housekeeping.storage_overview)
+
+
+@app.put("/api/admin/cache")
+async def admin_cache_limits(payload: dict):
+    """The translation cache's limits: {"max_days": unused for so many days, "max_mb": its size}; 0 = no limit."""
+    from backend import housekeeping
+    try:
+        return {"limits": housekeeping.set_cache_limits(payload.get("max_days"), payload.get("max_mb"))}
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+
+
+@app.post("/api/admin/cache/clean")
+async def admin_cache_clean(payload: Optional[dict] = None):
+    """The translation cache within its limits now ({"all": true}: emptied). A book is never touched; the freed room
+    goes back to the disk only while no job runs."""
+    from backend import housekeeping
+    everything = bool((payload or {}).get("all"))
+    return await asyncio.to_thread(housekeeping.clean_cache, everything)
 
 
 @app.post("/api/admin/cleanup")

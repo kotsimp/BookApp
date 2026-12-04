@@ -2448,3 +2448,16 @@ p.reader-page-target { background: rgba(124, 58, 237, 0.08); border-radius: 6px;
   .lang-direction .lang-swap-btn { align-self: center; transform: rotate(90deg); }
   .lang-direction .lang-swap-btn:hover { transform: rotate(270deg) scale(1.1); }
 }
+
+/* ---- 💾 Storage (frontend/storage.js) ---- */
+#storage-modal .modal-box { max-width: 780px; }  /* the seven columns side by side on a wide screen */
+.storage-disk { font-weight: 600; color: var(--text-primary); }
+.storage-table-wrap { overflow-x: auto; margin: 0 0 8px; }
+.storage-table { width: 100%; border-collapse: collapse; font-size: 0.8rem; }
+.storage-table th, .storage-table td { text-align: right; padding: 5px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+.storage-table th:first-child, .storage-table td:first-child { text-align: left; }
+.storage-table th { color: var(--text-primary); font-weight: 600; }
+.storage-limits { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 6px 0; }
+.storage-input { width: 6.5em; }
+.storage-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
+.storage-danger { border-color: var(--rose); color: var(--rose); }
