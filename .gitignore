@@ -36,6 +36,11 @@ Thumbs.db
 .env.local
 config/settings.json
 
+# Everything the running app keeps in data/ (jobs and the translation cache, accounts and each user's keys, the Library,
+# series, reading positions, the catalogue links, the voices' and models' checks, paid spending...): runtime data,
+# never part of the repository, so `git pull` on a server never meets it. The lines below name some of it too.
+data/
+
 # Local SQLite database files
 data/*.db
 data/*.db-wal
