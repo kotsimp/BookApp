@@ -1763,7 +1763,7 @@ The master runner automatically executes all test suites:
 
 **Translation quality evaluation (manual, optional):** `python scripts/eval_translation_quality.py --live` translates the passages in `eval/passages.json` with the current prompt (about 1 Gemini request per passage) and scores structure, script, known wrong renderings and required terms. `--from-dir DIR` scores saved outputs without API use. Run it after changing prompts.
 
-49. `test_data_safety_and_preservation.py`: regression guards for restart data safety, format-preserving edits (DOCX/EPUB, randomized round-trips), comics, Wait for Reset, real M4B, validation and escaping.
+49. `test_data_safety_and_preservation.py`: regression guards for restart data safety, format-preserving edits (DOCX/EPUB, randomized round-trips), comics, Wait for Reset, real M4B, validation and escaping; ⬇️ Ready only while the output file is on disk (`has_output` in `GET /api/jobs` and `GET /api/status/{job_id}`: before, a recorded path was enough, so an audiobook stopped with an error after its file was removed still showed Ready).
 
 50. `test_comic_archive.py`: `.cbr` uploads (RAR 4, RAR 5 or ZIP inside) become CBZ through 7-Zip and through bsdtar; hostile names and sizes stay harmless; a `.cbr` export is a real RAR archive that reads back page for page.
 51. `test_comic_fidelity.py`: comics keep their page order and every balloon, read real scans and WebP; balloon text copies out of the PDF as written; a short rate limit never switches a key off.

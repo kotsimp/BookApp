@@ -589,5 +589,34 @@ class TestSettingsFileLocked(unittest.TestCase):
         self.assertEqual(self.file.read_bytes(), before)
 
 
+class TestReadyMeansTheFileIsThere(unittest.TestCase):
+    """The user's Session History: an audiobook "❌ error · 98%" with "⬇️ Ready". At 98% the final check runs; when
+    parts were not narrated the file is removed and the job stops with an error, but a recorded output path was enough
+    for "Ready" (and its download failed). Now Ready means the file is on disk, in Session History and in the status."""
+
+    def test_ready_only_with_the_file(self):
+        print("-> Ready: only when the output file is really there...")
+        import backend.main as main_mod
+        from backend.job_manager import cleanup_test_jobs, create_job, update_job
+        tmp = Path(tempfile.mkdtemp(prefix="bookapp_ready_"))
+        try:
+            job = create_job("", "test_ready_book.pdf", "pdf")
+            gone = tmp / "test_ready_book_audiobook_greek.mp3"
+            update_job(job.job_id, mode="audiobook", status="error", progress=98, output_path=str(gone),
+                       error="3 of 20000 parts could not be narrated")
+
+            def row():
+                return next(r for r in asyncio.run(main_mod.all_jobs(include_tests=True)) if r["job_id"] == job.job_id)
+            self.assertFalse(row()["has_output"], "a recorded path whose file is gone: not Ready")
+            self.assertFalse(asyncio.run(main_mod.job_status(job.job_id))["has_output"])
+            gone.write_bytes(b"ID3" + b"\x00" * 64)
+            self.assertTrue(row()["has_output"], "the file there: Ready")
+            self.assertTrue(asyncio.run(main_mod.job_status(job.job_id))["has_output"])
+        finally:
+            cleanup_test_jobs()
+            shutil.rmtree(tmp, ignore_errors=True)
+        print("   Ready: OK")
+
+
 if __name__ == "__main__":
     unittest.main()

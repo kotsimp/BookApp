@@ -1201,6 +1201,15 @@ def _revision_notes(report) -> list[str]:
     return []
 
 
+def _output_on_disk(job) -> bool:
+    """A result to download: the job's output file is really there. Before, a recorded path was enough, so an audiobook
+    that stopped with an error after its file was removed (parts not narrated) still showed ⬇️ Ready."""
+    try:
+        return bool(job.output_path) and Path(job.output_path).is_file()
+    except (OSError, TypeError, ValueError):
+        return False
+
+
 def _leftover_notes(translated: str, original_path: Path, target_lang: str) -> list[str]:
     """Pages still in the source language and words with letters of another alphabet, for the final message."""
     from backend.ai_polisher import translation_leftover_notes
@@ -1931,7 +1940,7 @@ async def job_status(job_id: str):
         "total_chunks": job.total_chunks,
         "done_chunks": job.done_chunks,
         "error": job.error,
-        "has_output": job.output_path is not None,
+        "has_output": _output_on_disk(job),
         # a translation on disk, also when an audiobook was made from the same job later (then mode is "audiobook")
         "has_translation": (OUTPUT_DIR / job_id).is_dir() and bool(_translated_texts(job, OUTPUT_DIR / job_id)),
         "quota_behavior": getattr(job, "quota_behavior", "wait") or "wait",
@@ -2538,7 +2547,7 @@ async def all_jobs(include_tests: bool = False, scope: str = "mine"):
             "total_pages": j.total_pages,
             "resumable": is_resumable(j),
             "quota_stopped": is_quota_stop(j),
-            "has_output": j.output_path is not None,
+            "has_output": _output_on_disk(j),
             # a finished job's warning (the free engine translated part of an AI translation, a substituted voice...)
             "note": (j.current_step or "") if j.status == "done" and (j.current_step or "").startswith("⚠") else "",
             "owner": j.owner or "",
