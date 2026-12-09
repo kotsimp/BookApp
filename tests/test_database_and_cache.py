@@ -420,8 +420,17 @@ class TestCacheHousekeeping(unittest.TestCase):
             self.assertEqual(library_books.usage_by_owner(), {"u-anna": 15, "": 7})
         print("   Storage overview: OK")
 
-    def test_the_page_and_the_log_limit(self):
-        print("-> 💾 Storage on the page (Greek and English), and the container's log limited...")
+    @unittest.skipUnless(__import__("pathlib").Path("docker-compose.yml").is_file(),
+                         "docker-compose.yml is not part of the Docker image (checked in the repository's runs)")
+    def test_the_containers_log_is_limited(self):
+        print("-> docker-compose.yml: the container's log at most 5 files of 20 MB...")
+        from pathlib import Path
+        compose = Path("docker-compose.yml").read_text(encoding="utf-8")
+        self.assertRegex(compose, r'(?s)logging:\s*\n\s*driver: json-file\s*\n\s*options:\s*\n\s*max-size: "20m"\s*\n\s*max-file: "5"')
+        print("   The log limit: OK")
+
+    def test_the_page_in_greek_and_english(self):
+        print("-> 💾 Storage on the page (Greek and English)...")
         import subprocess
         from pathlib import Path
         index = Path("frontend/index.html").read_text(encoding="utf-8")
@@ -429,8 +438,6 @@ class TestCacheHousekeeping(unittest.TestCase):
         nav = index[index.index('<nav class="tab-nav"'):index.index("</nav>", index.index('<nav class="tab-nav"'))]
         self.assertNotIn("btn-storage", nav, "the tab bar keeps its rows on a phone (test_frontend_contracts_and_ui 25)")
         self.assertIn('<script src="storage.js?v=', index)
-        compose = Path("docker-compose.yml").read_text(encoding="utf-8")
-        self.assertRegex(compose, r'(?s)logging:\s*\n\s*driver: json-file\s*\n\s*options:\s*\n\s*max-size: "20m"\s*\n\s*max-file: "5"')
         script = r"""
 const fs = require('fs'); const vm = require('vm');
 const els = {};
