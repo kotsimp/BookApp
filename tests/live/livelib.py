@@ -198,7 +198,8 @@ def epub_bytes(title: str, paragraphs, language: str = "en") -> bytes:
     return buf.getvalue()
 
 
-def upload(srv: Server, name: str, data: bytes, cookie: str = None) -> str:
+def upload_full(srv: Server, name: str, data: bytes, cookie: str = None) -> dict:
+    """The upload's whole answer (job_id, detected_language, is_comic, is_scanned, scan_kind...)."""
     boundary = "----live" + uuid.uuid4().hex
     body = (f'--{boundary}\r\nContent-Disposition: form-data; name="file"; filename="{name}"\r\n'
             "Content-Type: application/octet-stream\r\n\r\n").encode("utf-8") + data + f"\r\n--{boundary}--\r\n".encode()
@@ -206,7 +207,29 @@ def upload(srv: Server, name: str, data: bytes, cookie: str = None) -> str:
                                  cookie=cookie)
     if st != 200 or not js or "job_id" not in js:
         raise RuntimeError(f"upload of {name} refused: {st} {content[:300]!r}")
-    return js["job_id"]
+    return js
+
+
+def upload(srv: Server, name: str, data: bytes, cookie: str = None) -> str:
+    return upload_full(srv, name, data, cookie)["job_id"]
+
+
+def wait_until(srv: Server, path: str, done, timeout: float = 900, cookie: str = None, every: float = 1.0):
+    """GET `path` until done(answer) is true; returns the last answer (or {} after the timeout)."""
+    js, t0 = {}, time.time()
+    while time.time() - t0 < timeout:
+        st, _, js, _ = srv.req("GET", path, cookie=cookie)
+        js = js if isinstance(js, (dict, list)) else {}
+        if done(js):
+            return js
+        time.sleep(every)
+    return js
+
+
+def pdf_text(data: bytes) -> str:
+    import fitz
+    with fitz.open(stream=data, filetype="pdf") as doc:
+        return "\n".join(page.get_text() for page in doc)
 
 
 def translate(srv: Server, job: str, cookie: str = None, **extra):

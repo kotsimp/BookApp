@@ -274,7 +274,7 @@ The master runner executes all suites inside an isolated throw-away sandbox (sep
 
 Test files refuse to execute standalone outside the sandbox (`python tests/test_x.py`, `unittest`, `pytest`) to protect production databases, keys, and network ports from accidental collision.
 
-**Live checks** use the real services and the keys in `config/settings.json` (never printed), on an isolated copy that is deleted afterwards: translations and the second chance, an audiobook, the e-reader catalogue and reading sync, 💾 Storage, user accounts and each user's own key, the page in Chrome (Greek, English, a phone), and a real `git pull` upgrade. They use the keys' daily allowance, so they are not part of the suite above:
+**Live checks** use the real services and the keys in `config/settings.json` (never printed), on an isolated copy that is deleted afterwards: translations and the second chance, audiobooks, the batch queue and the 2nd AI pass, the bilingual edition, Book Insights (books and series), backup and restore, scanned books and comics, the six other languages, the e-reader catalogue and reading sync, 💾 Storage, user accounts and each user's own key, the Claude/OpenAI window, the page in Chrome (Greek, English, a phone), and a real `git pull` upgrade. They use the keys' daily allowance, so they are not part of the suite above:
 
 ```bash
 .\.venv\Scripts\python tests/live/run_live.py

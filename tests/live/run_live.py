@@ -5,7 +5,7 @@ allowance, so they are not part of run_all_tests.py. Each runs on an isolated co
 data, settings and running server are never touched. Logs and screenshots: <temp>/bookapp-live/.
 
     python tests/live/run_live.py              every check
-    python tests/live/run_live.py core upgrade only these (core, accounts, upgrade)
+    python tests/live/run_live.py core upgrade only these (core, accounts, features, visual, languages, upgrade)
 """
 import re
 import subprocess
@@ -17,7 +17,8 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 from livelib import WORK_ROOT  # noqa: E402
 
-SCRIPTS = {"core": "live_core.py", "accounts": "live_accounts.py", "upgrade": "live_upgrade.py"}
+SCRIPTS = {"core": "live_core.py", "accounts": "live_accounts.py", "features": "live_features.py",
+           "visual": "live_visual.py", "languages": "live_languages.py", "upgrade": "live_upgrade.py"}
 LOGS = WORK_ROOT / "logs"
 
 

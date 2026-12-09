@@ -1822,7 +1822,7 @@ All test suites pass: **`81/81 PASS`** in the full run (with the 5 network suite
 
 ### Live checks (`tests/live/`)
 
-Last run: 9 Dec 2026, **core 45/45, accounts 31/31, upgrade 13/13** (Windows 11, the real Gemini, Google's free engine and Microsoft's voices).
+Last run: 9 Dec 2026, **core 45/45, accounts 31/31, features 35/35, visual 17/17, languages 30/30, upgrade 13/13** (Windows 11, the real Gemini, Google's free engine and Microsoft's voices).
 
 The suites above replace Gemini, Google's free engine and Microsoft's voices with stand-ins. The live checks use the
 real ones, on a real server and the real page in headless Chrome, so they also catch what stand-ins cannot (real
@@ -1833,7 +1833,7 @@ are never touched.
 
 ```bash
 python tests/live/run_live.py                 # all of them (a few minutes)
-python tests/live/run_live.py core upgrade    # only these: core, accounts, upgrade
+python tests/live/run_live.py core upgrade    # only these: core, accounts, features, visual, languages, upgrade
 ```
 
 * **core** (no user accounts): translations with the free engine, with AI page by page (DOCX → PDF) and in place
@@ -1846,6 +1846,9 @@ python tests/live/run_live.py core upgrade    # only these: core, accounts, upgr
   choose their own passwords; a user's own Gemini key that no other user nor the administrator sees or uses; each
   user's books and catalogue (and its choice); 💾 Storage for administrators only; the page for a user and for an
   administrator.
+* **features**: the batch queue (three books, one with the 🏆 2nd AI pass, which must end `revised` or `verified_clean`) and its ZIP; the bilingual edition (EPUB, PDF, DOCX); Book Insights (the analysis, the book at a glance, a summary in Greek, a question answered from the book, a PDF export); the series' Book Insights (a series of two books, its summary); a backup restored into another server (the books there, a translation downloading); the Claude and OpenAI keys checked with keys that do not exist (the companies refuse them: nothing is charged, and their reason never holds the key) and the 🔑 window's engine choice with its cost warning. The books are two short stories written for the checks (`tests/live/livebooks.py`).
+* **visual**: a scanned book (page images of printed text, read by Gemini Vision, then translated), a digital comic (real text in its balloons) and a scanned comic (balloons in a picture), drawn by the check itself; each must end with every balloon in Greek in its PDF, and the comics also download as CBZ and EPUB.
+* **languages**: all eight languages turned on; English into French, German, Spanish, Italian, Portuguese and Russian by AI, each recognised in its language and with its typography (French spaces and « », Russian « »); a French and a German book recognised at upload and translated into Greek and English; an audiobook in German.
 * **upgrade**: a git checkout at an older version used for a real AI translation, then `git pull` to today's version
   (the working tree, committed in a throw-away clone) and a restart: the job, its files and the cache come through
   (the cache gets `last_used`), `git status` stays clean, and translating again reuses the cache.
