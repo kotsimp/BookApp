@@ -125,6 +125,19 @@ class ConnectionStoreTests(unittest.TestCase):
         self.assertIsNone(connections.owner_for_opds_token(""))
         self.assertIsNone(connections.owner_for_opds_token("x" * 500))
 
+    def test_the_choice_per_user(self):
+        self.assertEqual(connections.catalogue_source("u1"), "all", "as always until chosen")
+        self.assertEqual(connections.set_catalogue_source("u1", "library"), "library")
+        self.assertEqual((connections.catalogue_source("u1"), connections.catalogue_source("u2")), ("library", "all"))
+        token = connections.new_opds_token("u1")
+        self.assertEqual(connections.catalogue_source("u1"), "library", "a new link keeps the choice")
+        self.assertEqual(connections.owner_for_opds_token(token), "u1")
+        with self.assertRaises(ValueError):
+            connections.set_catalogue_source("u1", "everything")
+        connections.set_catalogue_source("u1", "all")
+        self.assertEqual(connections.catalogue_source("u1"), "all")
+
+
     def test_open_paths_for_reading_apps(self):
         from backend import auth, device_pairing
         self.assertTrue(auth.is_open_path("/opds/abc/"))
@@ -214,6 +227,31 @@ class CatalogueContentTests(unittest.TestCase):
         users["u-reader"]["disabled"] = True
         with self.assertRaises(Exception):
             self._titles("u-reader", users, jobs)
+
+    def test_the_library_only(self):
+        """The user: "is it better to feed the OPDS list only from the Library, or as is?" Each user chooses in
+        📲 Devices: the translations and the Library (as always, the default) or the 🏛️ Library only: then the
+        catalogue lists the Library's books (translations put there too) and no Session History translation."""
+        from backend.api import connections as api
+        jobs = [self._job("translated-in-history", "")]
+        library = [{"id": "b1", "title": "Ιθάκη", "format": "epub", "size": 1000, "file_name": "ithaki.epub",
+                    "added_at": time.time(), "source": "translation", "owner": ""},
+                   {"id": "b2", "title": "Own book", "format": "pdf", "size": 2000, "file_name": "own.pdf",
+                    "added_at": time.time(), "source": "upload", "owner": ""}]
+        with mock.patch.object(api, "_library_books", return_value=library), \
+             mock.patch("backend.series.list_series", return_value=[]):
+            # as always: the translation, the Library's folder and the uploaded book (an added translation is in
+            # the Library's folder, not twice on the first page)
+            self.assertEqual(self._titles("", {}, jobs), ["Own book", "translated-in-history", "Βιβλιοθήκη · Library"])
+            with mock.patch("backend.connections.catalogue_source", return_value="library"):
+                self.assertEqual(self._titles("", {}, jobs), ["Own book", "Ιθάκη"], "the Library only, all of it")
+                with mock.patch.object(api, "OUTPUT_DIR", self.out), \
+                     mock.patch("backend.connections.owner_for_opds_token", return_value=""), \
+                     mock.patch("backend.job_manager.list_jobs", return_value=jobs):
+                    self.assertEqual(api._catalogue_jobs(lambda j: True, "token"), [])
+                    for feed in (api._recent_feed("token", lambda j: True), api._reading_feed("token", lambda j: True)):
+                        self.assertNotIn("translated-in-history", feed)
+                    self.assertEqual(len(api._catalogue_jobs(lambda j: True)), 1, "the comics' preparation, no token")
 
 
 class ComicDownloadTests(unittest.TestCase):
@@ -576,6 +614,19 @@ class ApiTests(unittest.TestCase):
         self.assertEqual(_request(ROOT + bilingual_link)[0], 200)
         status_info = json.loads(_request(f"{API}/connections")[2])
         self.assertTrue(status_info["opds"]["exists"])
+        self.assertEqual(status_info["opds"]["source"], "all", "translations and Library: as always")
+        # 📲 "Only the Library": the translation leaves the list (it is not in the Library), and comes back
+        listed = lambda: [e.findtext(f"{ATOM}id") for e in ET.fromstring(_request(ROOT + path)[2]).findall(f"{ATOM}entry")]  # noqa: E731
+        self.assertIn(f"urn:uuid:{self.job_id}", listed())
+        self.assertEqual(json.loads(_request(f"{API}/connections/catalogue", {"source": "library"}, method="PUT")[2]),
+                         {"source": "library"})
+        self.assertEqual(json.loads(_request(f"{API}/connections")[2])["opds"]["source"], "library")
+        self.assertNotIn(f"urn:uuid:{self.job_id}", listed())
+        with self.assertRaises(urllib.error.HTTPError) as ctx:
+            _request(f"{API}/connections/catalogue", {"source": "everything"}, method="PUT")
+        self.assertEqual(ctx.exception.code, 400)
+        _request(f"{API}/connections/catalogue", {"source": "all"}, method="PUT")
+        self.assertIn(f"urn:uuid:{self.job_id}", listed())
         for bad in (ROOT + "/opds/not-a-real-token/", ROOT + path + f"book/{self.job_id}/cbz"):
             with self.assertRaises(urllib.error.HTTPError) as ctx:
                 _request(bad)

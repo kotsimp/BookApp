@@ -4,7 +4,8 @@ connections.py - Each user's link to their reading devices: the e-reader catalog
 A secret link, /opds/<token>/, that reading apps (KOReader, Moon+ Reader, Panels…) open without signing in. Only the
 token's SHA-256 is kept: the link is shown once, when made, and making a new one stops the old one.
 
-Stored in data/connections.json, by user id ("" when user accounts are off).
+Stored in data/connections.json, by user id ("" when user accounts are off), with what the catalogue lists
+("catalogue": "all", the default, or "library": the 🏛️ Library only).
 """
 
 import hashlib
@@ -70,6 +71,27 @@ def remove_opds_token(owner: str) -> None:
         data = _load()
         if (data.get(owner or "") or {}).pop("opds", None) is not None:
             _save(data)
+
+
+# What the catalogue lists: "all" (the finished translations and the 🏛️ Library: as always) or "library" (the Library
+# only: what the user put there, nothing of Session History's work)
+CATALOGUE_SOURCES = ("all", "library")
+
+
+def catalogue_source(owner: str) -> str:
+    with _lock:
+        value = (_load().get(owner or "", {}) or {}).get("catalogue")
+    return value if value in CATALOGUE_SOURCES else "all"
+
+
+def set_catalogue_source(owner: str, source: str) -> str:
+    if source not in CATALOGUE_SOURCES:
+        raise ValueError(f"source must be one of {', '.join(CATALOGUE_SOURCES)}")
+    with _lock:
+        data = _load()
+        data.setdefault(owner or "", {})["catalogue"] = source
+        _save(data)
+    return source
 
 
 def owner_for_opds_token(token: str) -> Optional[str]:

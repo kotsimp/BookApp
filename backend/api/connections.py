@@ -54,10 +54,21 @@ def _owner() -> str:
 @router.get("/api/connections")
 async def connections_status():
     """The signed-in user's e-reader link and reading-position sync: whether each exists (shown only when made)."""
-    from backend.connections import opds_status
+    from backend.connections import catalogue_source, opds_status
     from backend.reading_sync import status
-    return {"opds": opds_status(_owner()), "sync": await asyncio.to_thread(status, _owner()),
-            "sync_user": _sync_user_name()}
+    return {"opds": {**opds_status(_owner()), "source": catalogue_source(_owner())},
+            "sync": await asyncio.to_thread(status, _owner()), "sync_user": _sync_user_name()}
+
+
+@router.put("/api/connections/catalogue")
+async def connections_catalogue_source(payload: dict):
+    """What the signed-in user's catalogue lists: {"source": "all"} (translations and Library) or "library"."""
+    from backend.connections import set_catalogue_source
+    try:
+        source = await asyncio.to_thread(set_catalogue_source, _owner(), str((payload or {}).get("source") or ""))
+    except ValueError as e:
+        raise HTTPException(400, str(e))
+    return {"source": source}
 
 
 def _sync_user_name() -> str:
@@ -185,9 +196,17 @@ def _entry(job, base: str, prefix: str = "", note: str = "") -> str:
     return "".join(parts)
 
 
-def _catalogue_jobs(own) -> list:
+def _catalogue_jobs(own, token: str = "") -> list:
+    """The finished translations the catalogue lists: none when its user chose the 🏛️ Library only."""
     from backend.job_manager import list_jobs
+    if token and _library_only(token):
+        return []
     return [j for j in list_jobs() if own(j) and _translated(j)][:MAX_ENTRIES]
+
+
+def _library_only(token: str) -> bool:
+    from backend.connections import catalogue_source
+    return catalogue_source(_token_owner(token)) == "library"
 
 
 PREPARE_COMICS = 3  # comics whose CBZ is made in advance on each visit of the catalogue (newest first)
@@ -288,8 +307,8 @@ def _number(value) -> str:
     return "" if value is None else (f"{int(value)}" if float(value) == int(float(value)) else f"{value}")
 
 
-def _library_feed(token: str, own) -> str:
-    books = _library_books(own)
+def _library_body(token: str, books: list) -> tuple:
+    """(entries, updated) of the Library: a folder for each series its books are in, then every book."""
     base = f"/opds/{token}/"
     feed_id = hashlib.sha256(token.encode("utf-8")).hexdigest()[:24]
     updated = _iso(max((float(b.get("added_at") or 0) for b in books), default=0))
@@ -300,7 +319,11 @@ def _library_feed(token: str, own) -> str:
                                    f"{base}library/series/{sid}/", FEED_TYPE, updated))
     except Exception as e:
         logger.warning(f"E-reader catalogue: the Library's series left out: {e}")
-    body = "".join(folders) + "".join(_library_entry(b, base) for b in books)
+    return "".join(folders) + "".join(_library_entry(b, base) for b in books), updated
+
+
+def _library_feed(token: str, own) -> str:
+    body, updated = _library_body(token, _library_books(own))
     return _sub_feed(token, "library", "Βιβλιοθήκη · Library", body, updated)
 
 
@@ -319,9 +342,11 @@ def _library_series_feed(token: str, own, series_id: str):
 
 def _feed(token: str, own) -> str:
     base = f"/opds/{token}/"
-    jobs = _catalogue_jobs(own)
+    jobs = _catalogue_jobs(own, token)
     feed_id = hashlib.sha256(token.encode("utf-8")).hexdigest()[:24]
-    updated = _iso(max((j.updated_at for j in jobs), default=0))
+    library_only = _library_only(token)
+    library_body, library_updated = _library_body(token, _library_books(own)) if library_only else ("", "")
+    updated = library_updated if library_only else _iso(max((j.updated_at for j in jobs), default=0))
     head = (
         '<?xml version="1.0" encoding="UTF-8"?>\n'
         '<feed xmlns="http://www.w3.org/2005/Atom" xmlns:dc="http://purl.org/dc/terms/" '
@@ -331,6 +356,8 @@ def _feed(token: str, own) -> str:
         f'<link rel="self" href={quoteattr(base)} type="{FEED_TYPE}"/>'
         f'<link rel="start" href={quoteattr(base)} type="{FEED_TYPE}"/>'
     )
+    if library_only:  # 🏛️ the Library only (the user's choice in 📲 Devices): its series, then every book in it
+        return head + library_body + "</feed>"
     folders = _folders(token, jobs, feed_id, updated)
     library = _library_books(own)
     if library:  # 🏛️ the Library's folder first, then its uploaded books after the translations
@@ -421,7 +448,7 @@ def _sub_feed(token: str, key: str, title: str, body: str, updated: str, kind: s
 
 
 def _series_feed(token: str, own) -> str:
-    jobs = _catalogue_jobs(own)
+    jobs = _catalogue_jobs(own, token)
     feed_id = hashlib.sha256(token.encode("utf-8")).hexdigest()[:24]
     found = _series_of(token, jobs)
     entries = []
@@ -434,7 +461,7 @@ def _series_feed(token: str, own) -> str:
 
 
 def _one_series_feed(token: str, own, series_id: str) -> Optional[str]:
-    jobs = _catalogue_jobs(own)
+    jobs = _catalogue_jobs(own, token)
     match = next(((name, books) for sid, name, books in _series_of(token, jobs) if sid == series_id), None)
     if match is None:
         return None
@@ -444,14 +471,14 @@ def _one_series_feed(token: str, own, series_id: str) -> Optional[str]:
 
 
 def _reading_feed(token: str, own) -> str:
-    reading = _reading_now(token, _catalogue_jobs(own))
+    reading = _reading_now(token, _catalogue_jobs(own, token))
     body = "".join(_entry(job, f"/opds/{token}/", note=f"{round(pct * 100)}%") for job, pct in reading)
     return _sub_feed(token, "reading", "Διαβάζω τώρα · Reading now", body,
                      _iso(max((j.updated_at for j, _ in reading), default=0)))
 
 
 def _recent_feed(token: str, own) -> str:
-    jobs = sorted(_catalogue_jobs(own), key=lambda j: j.updated_at or 0, reverse=True)[:RECENT_BOOKS]
+    jobs = sorted(_catalogue_jobs(own, token), key=lambda j: j.updated_at or 0, reverse=True)[:RECENT_BOOKS]
     body = "".join(_entry(job, f"/opds/{token}/") for job in jobs)
     return _sub_feed(token, "recent", "Πρόσφατα · Recent", body, _iso(max((j.updated_at for j in jobs), default=0)))
 
@@ -468,7 +495,7 @@ async def opds_catalogue(token: str):
     ctx, own = _catalogue_user(token)
     try:
         body = await asyncio.to_thread(_feed, token, own)
-        todo = await asyncio.to_thread(lambda: _comics_to_prepare(_catalogue_jobs(own)))
+        todo = await asyncio.to_thread(lambda: _comics_to_prepare(_catalogue_jobs(own, token)))
     finally:
         reset_current_user(ctx)
     if todo:

@@ -10,7 +10,7 @@
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
   <link rel="stylesheet" href="style.css?v=2.51.0" />
-  <script src="i18n.js?v=1.51.0"></script>
+  <script src="i18n.js?v=1.52.0"></script>
   <script src="theme.js?v=1.0.0"></script>
   <!-- App icon: SVG for Chrome/Firefox/Edge, PNG/ICO for Safari, apple-touch-icon for the iPhone/iPad home screen -->
   <link rel="icon" href="favicon.ico" sizes="48x48" />
@@ -1950,6 +1950,13 @@
         <div class="devices-status" id="opds-status" aria-live="polite"></div>
         <p class="devices-note" id="opds-localhost-note" style="display:none">Ανοίξατε τη σελίδα ως localhost: στη συσκευή ανάγνωσης βάλτε τη διεύθυνση του διακομιστή στο δίκτυο (π.χ. 192.168.1.10) στη θέση του localhost.</p>
         <p class="devices-note">Ο σύνδεσμος είναι μυστικός: όποιος τον έχει βλέπει τα βιβλία σας. Φαίνεται μόνο τη στιγμή που φτιάχνεται· ένας νέος σύνδεσμος σταματά τον παλιό.</p>
+        <label class="devices-field devices-choice"><span>Ο κατάλογος δείχνει</span>
+          <select id="opds-source" class="form-select-sm" onchange="saveCatalogueSource(this.value)">
+            <option value="all">Τις μεταφράσεις μου και τη Βιβλιοθήκη</option>
+            <option value="library">Μόνο τη Βιβλιοθήκη</option>
+          </select>
+        </label>
+        <p class="devices-note">«Μόνο τη Βιβλιοθήκη»: στη συσκευή φαίνονται μόνο όσα βάλατε στην 🏛️ Βιβλιοθήκη (και μεταφράσεις που προσθέσατε εκεί), όχι κάθε μετάφραση του Ιστορικού.</p>
         <div class="devices-actions">
           <button type="button" class="btn-sm btn-primary" id="opds-new-btn" onclick="newOpdsLink()">🔗 Νέος σύνδεσμος</button>
           <button type="button" class="btn-sm btn-outline" id="opds-remove-btn" onclick="removeOpdsLink()">🗑️ Κατάργηση</button>
@@ -2232,6 +2239,10 @@
             <summary>Βοηθούν πολλά κλειδιά από τον ίδιο λογαριασμό Google;</summary>
             <p>Λίγο ή καθόλου. Η Google μετρά τα όρια ανά έργο (project), οπότε τα κλειδιά του ίδιου έργου μοιράζονται το ίδιο όριο. Για περισσότερο όριο προσθέστε κλειδιά από διαφορετικούς λογαριασμούς Google.</p>
           </details>
+          <details>
+            <summary>Πόσο ασφαλές είναι το κλειδί μου;</summary>
+            <p>Με λογαριασμούς χρηστών κανείς άλλος χρήστης δεν βλέπει ούτε χρησιμοποιεί τα κλειδιά σας, και καμία σελίδα της εφαρμογής δεν τα δείχνει ούτε στους διαχειριστές· τα μηνύματα σφάλματος τα κρύβουν και τα αντίγραφα ασφαλείας της εφαρμογής δεν τα περιέχουν. Όποιος διαχειρίζεται τον ίδιο τον διακομιστή (τα αρχεία του) θα μπορούσε να τα διαβάσει, γιατί ο διακομιστής χρειάζεται το κλειδί για να ρωτήσει την Google. Γι' αυτό: χρησιμοποιήστε κλειδί από ξεχωριστό λογαριασμό Google <strong>χωρίς χρέωση</strong>· στο Google Cloud Console περιορίστε το στο <strong>Generative Language API</strong> και, αν ο διακομιστής έχει σταθερή δημόσια διεύθυνση, <strong>σε αυτή τη διεύθυνση IP</strong>· παρακολουθείτε τη χρήση του στο Google AI Studio και αλλάξτε το αν κάτι σας φανεί περίεργο. Για Claude ή OpenAI ορίστε και μηνιαίο όριο δαπανών στη δική τους κονσόλα.</p>
+          </details>
         </div>
         <h4 id="help-el-f-insights">💡 Book Insights και ερωτήσεις <a class="help-top" href="#help-el-toc" onclick="return helpJump(this)" title="Περιεχόμενα" aria-label="Περιεχόμενα">⬆</a></h4>
         <div class="help-faq">
@@ -2270,6 +2281,10 @@
           <details>
             <summary>Μπορώ να διαβάζω τα βιβλία σε e-reader ή tablet;</summary>
             <p>Ναι: στο <strong>📲 Συσκευές</strong> πατήστε <strong>🔗 Νέος σύνδεσμος</strong> και προσθέστε τον ως κατάλογο OPDS σε εφαρμογή όπως το KOReader ή το Moon+ Reader. Βλέπετε τα τελειωμένα βιβλία σας και τα κατεβάζετε ως EPUB, PDF ή δίγλωσσο EPUB (τα κόμικ ως CBZ, EPUB ή PDF). Το EPUB και το CBZ ενός κόμικ φτιάχνονται όταν ανοίγει ο κατάλογος, με την ευκρίνεια των σαρώσεών του (περίπου 1,2 MB τη σελίδα): αν μια λήψη μένει στο «Downloading…», ανοίξτε ξανά τον κατάλογο, περιμένετε ένα λεπτό και κατεβάστε το πάλι. Στο Readest τα άλλα σχήματα (PDF, CBZ, δίγλωσσο EPUB) είναι στο ▾ δίπλα στο κουμπί λήψης. Ο σύνδεσμος είναι μυστικός· ένας νέος σταματά τον παλιό.</p>
+          </details>
+          <details>
+            <summary>Γιατί βλέπω ακόμη στον e-reader ένα βιβλίο που διέγραψα;</summary>
+            <p>Ο κατάλογος σταματά να δείχνει μια εργασία που διαγράψατε με το <strong>✕</strong> αμέσως (ανανεώστε τον στην εφαρμογή ανάγνωσης). Μένει το αντίγραφο που είχε κατεβάσει η εφαρμογή: το KOReader το κρατά στον φάκελό του, το Readest στη βιβλιοθήκη του. Το BookApp δεν σβήνει αρχεία στις συσκευές σας (ο συγχρονισμός στέλνει μόνο τη θέση ανάγνωσης), οπότε διαγράψτε το στην εφαρμογή. Αν το είχατε βάλει και στην 🏛️ Βιβλιοθήκη, μένει εκεί μέχρι να το διαγράψετε. Στο <strong>📲 Συσκευές</strong> μπορείτε να διαλέξετε ο κατάλογος να δείχνει <strong>μόνο τη Βιβλιοθήκη</strong>, και όχι κάθε μετάφραση του Ιστορικού.</p>
           </details>
           <details>
             <summary>Πώς μπαίνει ένα βιβλίο της Βιβλιοθήκης σε σειρά;</summary>
@@ -2466,6 +2481,10 @@
             <summary>Do several keys from the same Google account help?</summary>
             <p>Little or not at all. Google counts the limits per project, so keys of the same project share one limit. For more capacity, add keys from different Google accounts.</p>
           </details>
+          <details>
+            <summary>How safe is my key?</summary>
+            <p>With user accounts no other user sees or uses your keys, and no page of the app shows them to administrators either; error messages hide them and the app's backups don't include them. Whoever runs the server itself (its files) could read them, because the server needs the key to ask Google. So: use a key from a separate Google account <strong>without billing</strong>; in Google Cloud Console restrict it to the <strong>Generative Language API</strong> and, if the server has a fixed public address, <strong>to that IP address</strong>; watch its use in Google AI Studio and replace it if anything looks odd. For Claude or OpenAI, also set a monthly spending limit in their own console.</p>
+          </details>
         </div>
         <h4 id="help-en-f-insights">💡 Book Insights and questions <a class="help-top" href="#help-en-toc" onclick="return helpJump(this)" title="Contents" aria-label="Contents">⬆</a></h4>
         <div class="help-faq">
@@ -2504,6 +2523,10 @@
           <details>
             <summary>Can I read the books on an e-reader or tablet?</summary>
             <p>Yes: in <strong>📲 Devices</strong> press <strong>🔗 New link</strong> and add it as an OPDS catalogue in an app such as KOReader or Moon+ Reader. You see your finished books and download them as EPUB, PDF or bilingual EPUB (comics as CBZ, EPUB or PDF). A comic's EPUB and CBZ are made when the catalogue opens, as sharp as its scans (about 1.2 MB a page): if a download stays on “Downloading…”, open the catalogue again, wait a minute and download it again. In Readest the other formats (PDF, CBZ, bilingual EPUB) are under the ▾ next to the download button. The link is secret; a new one stops the old.</p>
+          </details>
+          <details>
+            <summary>Why does my e-reader still show a book I deleted?</summary>
+            <p>The catalogue stops listing a job you deleted with <strong>✕</strong> at once (refresh it in the reading app). What stays is the copy the app downloaded before: KOReader keeps it in its folder, Readest in its library. BookApp doesn't delete files on your devices (sync only sends the reading position), so delete it in the app. If you also put it in the 🏛️ Library, it stays there until you delete it. In <strong>📲 Devices</strong> you can choose that the catalogue shows <strong>only the Library</strong>, not every translation in Session History.</p>
           </details>
           <details>
             <summary>How does a Library book go into a series?</summary>
@@ -2604,7 +2627,7 @@
   <button type="button" class="btn-sm btn-outline" onclick="hideFileReady()" aria-label="Κλείσιμο">✖</button>
 </div>
 
-<script src="app.js?v=2.47.0"></script>
+<script src="app.js?v=2.48.0"></script>
 <script src="languages.js?v=1.3.0"></script>
 <script src="insights.js?v=2.22.0"></script>
 <script src="library.js?v=1.5.0"></script>

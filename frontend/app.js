@@ -5014,6 +5014,26 @@ function showOpdsState(opds) {
   } else {
     setDevicesStatus('opds-status', 'Δεν υπάρχει σύνδεσμος ακόμη.');
   }
+  const source = document.getElementById('opds-source');
+  if (source) source.value = opds.source === 'library' ? 'library' : 'all';
+}
+
+// What the catalogue lists: the translations and the 🏛️ Library (as always), or the Library only
+async function saveCatalogueSource(value) {
+  try {
+    const res = await fetch(`${API}/connections/catalogue`, {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ source: value === 'library' ? 'library' : 'all' }),
+    });
+    if (!res.ok) throw new Error(await parseApiError(res, 'Η αποθήκευση απέτυχε'));
+    const data = await res.json();
+    toast(data.source === 'library'
+      ? '📚 Ο κατάλογος δείχνει πια μόνο τη Βιβλιοθήκη.'
+      : '📚 Ο κατάλογος δείχνει τις μεταφράσεις σας και τη Βιβλιοθήκη.', 'success');
+  } catch (err) {
+    toast(`❌ ${err.message}`, 'error');
+  }
 }
 
 async function newOpdsLink() {

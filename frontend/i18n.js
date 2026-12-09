@@ -1854,6 +1854,14 @@ const I18N_PAIRS = [
   ['🧹 Αφαιρέθηκαν {#n} καταχωρίσεις ({s}).', '🧹 {#n} entries removed ({s}).'],
   ['🧹 Τίποτα για αφαίρεση: η μνήμη μεταφράσεων είναι μέσα στα όριά της.', '🧹 Nothing to remove: the translation memory is within its limits.'],
   ['Ο χώρος θα επιστραφεί στον δίσκο στον επόμενο αυτόματο καθαρισμό, όταν δεν τρέχει καμία εργασία.', 'The space goes back to the disk at the next automatic cleanup, when no job is running.'],
+  // 📲 Devices: what the catalogue lists
+  ['Ο κατάλογος δείχνει', 'The catalogue shows'],
+  ['Τις μεταφράσεις μου και τη Βιβλιοθήκη', 'My translations and the Library'],
+  ['Μόνο τη Βιβλιοθήκη', 'Only the Library'],
+  ['«Μόνο τη Βιβλιοθήκη»: στη συσκευή φαίνονται μόνο όσα βάλατε στην 🏛️ Βιβλιοθήκη (και μεταφράσεις που προσθέσατε εκεί), όχι κάθε μετάφραση του Ιστορικού.', '“Only the Library”: the device shows only what you put in the 🏛️ Library (translations you added there too), not every translation in Session History.'],
+  ['Η αποθήκευση απέτυχε', 'Saving failed'],
+  ['📚 Ο κατάλογος δείχνει πια μόνο τη Βιβλιοθήκη.', '📚 The catalogue now shows only the Library.'],
+  ['📚 Ο κατάλογος δείχνει τις μεταφράσεις σας και τη Βιβλιοθήκη.', '📚 The catalogue shows your translations and the Library.'],
 ];
 
 const I18N = (() => {
