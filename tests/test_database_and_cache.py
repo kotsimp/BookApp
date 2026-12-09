@@ -431,8 +431,12 @@ class TestCacheHousekeeping(unittest.TestCase):
 
     def test_the_page_in_greek_and_english(self):
         print("-> 💾 Storage on the page (Greek and English)...")
+        import shutil
         import subprocess
         from pathlib import Path
+        node = shutil.which("node")
+        if not node:
+            self.skipTest("Node.js not installed (the Docker image has none; the repository's runs check it)")
         index = Path("frontend/index.html").read_text(encoding="utf-8")
         self.assertRegex(index, r'class="theme-toggle-btn auth-admin-only" id="btn-storage" onclick="openStorageModal\(\)"')
         nav = index[index.index('<nav class="tab-nav"'):index.index("</nav>", index.index('<nav class="tab-nav"'))]
@@ -489,7 +493,7 @@ ctx.renderStorage({ accounts: false, users: [{ user: '', kind: 'everyone', jobs:
 assert.ok(els['storage-users'].innerHTML.includes('<td>Όλα τα βιβλία</td>'), els['storage-users'].innerHTML);
 process.stdout.write('OK');
 """
-        out = subprocess.run(["node", "-"], input=script, capture_output=True, text=True, encoding="utf-8", timeout=60)
+        out = subprocess.run([node, "-"], input=script, capture_output=True, text=True, encoding="utf-8", timeout=60)
         self.assertEqual(out.stdout.strip(), "OK", out.stderr[-1500:])
         print("   The page: OK")
 
