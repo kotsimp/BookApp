@@ -612,6 +612,13 @@ class TestReadyMeansTheFileIsThere(unittest.TestCase):
             gone.write_bytes(b"ID3" + b"\x00" * 64)
             self.assertTrue(row()["has_output"], "the file there: Ready")
             self.assertTrue(asyncio.run(main_mod.job_status(job.job_id))["has_output"])
+            # an installation moved to another folder: the recorded path is the old one, the file is in the job's
+            # folder, where downloads look
+            gone.unlink()
+            moved = main_mod.OUTPUT_DIR / job.job_id / gone.name
+            moved.parent.mkdir(parents=True, exist_ok=True)
+            moved.write_bytes(b"ID3" + b"\x00" * 64)
+            self.assertTrue(row()["has_output"], "found in the job's folder")
         finally:
             cleanup_test_jobs()
             shutil.rmtree(tmp, ignore_errors=True)

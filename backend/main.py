@@ -1204,8 +1204,11 @@ def _revision_notes(report) -> list[str]:
 def _output_on_disk(job) -> bool:
     """A result to download: the job's output file is really there. Before, a recorded path was enough, so an audiobook
     that stopped with an error after its file was removed (parts not narrated) still showed ⬇️ Ready."""
-    try:
-        return bool(job.output_path) and Path(job.output_path).is_file()
+    if not job.output_path:
+        return False
+    try:  # where it was made, or (an installation moved to another folder) in the job's folder, where downloads look
+        path = Path(job.output_path)
+        return path.is_file() or (OUTPUT_DIR / job.job_id / path.name).is_file()
     except (OSError, TypeError, ValueError):
         return False
 

@@ -353,7 +353,7 @@ def main() -> int:
     cookies = http.cookiejar.CookieJar()
     client = Client(args.url, cookies, args.timeout)
     try:
-        st, health = client.json("GET", "/api/health")
+        st, _ = client.json("GET", "/api/health")
     except Exception as e:
         print(f"BookApp does not answer at {args.url}: {e}")
         return 2
