@@ -3153,6 +3153,11 @@ function renderHistory(jobs) {
   if (clearBtn) clearBtn.style.display = 'inline-flex';
 
   const modeIcon = { translate: '🌐', audiobook: '🎧', '': '📄' };
+  // each label in a span of its own: i18n.js switches one known phrase per text (a Greek page showed "Translate · done")
+  const modeLabel = { translate: 'Μετάφραση', audiobook: 'Audiobook' };
+  const statusLabel = { done: 'Ολοκληρώθηκε', running: 'Σε εξέλιξη', error: 'Σφάλμα', idle: 'Αδρανές', queued: 'Στην ουρά',
+    cancelled: 'Ακυρώθηκε', waiting_quota: 'Αναμονή για το όριο' };
+  const modeText = (j) => (j.mode ? (modeLabel[j.mode] || j.mode.charAt(0).toUpperCase() + j.mode.slice(1)) : 'Ανέβηκε');
   const me = (typeof authState !== 'undefined' && authState.user) ? authState.user : null;
   const ownerTag = (j) => (me && me.role === 'admin' && j.owner && j.owner !== me.id && j.owner_name)
     ? ` · 👤 ${escHtml(j.owner_name)}` : '';
@@ -3167,13 +3172,13 @@ function renderHistory(jobs) {
       <div class="history-info">
         <div class="history-name" translate="no">${escHtml(j.file_name)}</div>
         <div class="history-meta">
-          ${j.mode ? escHtml(j.mode.charAt(0).toUpperCase() + j.mode.slice(1)) : 'Uploaded'} ·
-          ${statusIcon[j.status] || ''} ${escHtml(j.status)}
+          <span>${escHtml(modeText(j))}</span> ·
+          ${statusIcon[j.status] || ''} <span>${escHtml(statusLabel[j.status] || j.status || '')}</span>
           ${j.progress > 0 && j.status !== 'done' ? `· ${Number(j.progress) || 0}%` : ''}${ownerTag(j)}${shelfTag(j)}
         </div>
         ${j.note ? `<div class="history-note" title="${escHtml(j.note)}">${escHtml(j.note)}</div>` : ''}
       </div>
-      ${j.has_output ? `<span style="color:var(--emerald);font-size:0.8rem;font-weight:600">⬇️ Ready</span>` : ''}
+      ${j.has_output ? `<span class="history-ready">⬇️ <span>Έτοιμο</span></span>` : ''}
       <button class="history-delete-btn" data-job-id="${escHtml(j.job_id)}" onclick="deleteHistoryJob(event, this.dataset.jobId)" title="Delete this job">✕</button>
     </div>
   `).join('');
@@ -5245,9 +5250,7 @@ async function deleteGlossaryRule(term) {
 // ── Page Refresh & Theme Management ────────────────────────
 function refreshPageApp() {
   const heroIcon = document.getElementById('refresh-icon');
-  const navIcon = document.getElementById('nav-refresh-icon');
   if (heroIcon) heroIcon.classList.add('spinning');
-  if (navIcon) navIcon.classList.add('spinning');
   toast('Ανανέωση σελίδας και δεδομένων...', 'info');
   setTimeout(() => {
     window.location.reload();

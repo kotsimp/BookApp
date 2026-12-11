@@ -197,7 +197,7 @@ body::after {
 
 /* ---- Hero Header ---- */
 .hero {
-  padding: 60px 0 40px;
+  padding: 60px 0 28px;
   text-align: center;
 }
 
@@ -214,7 +214,7 @@ body::after {
   letter-spacing: 0.08em;
   text-transform: uppercase;
   color: var(--violet-light);
-  margin-bottom: 24px;
+  margin-bottom: 16px;
 }
 .hero-badge-dot {
   width: 6px; height: 6px;
@@ -224,7 +224,7 @@ body::after {
 }
 
 .hero h1 {
-  font-size: clamp(2rem, 5vw, 3.2rem);
+  font-size: clamp(1.9rem, 4.4vw, 2.8rem);
   font-weight: 800;
   letter-spacing: -0.03em;
   line-height: 1.15;
@@ -232,7 +232,7 @@ body::after {
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
-  margin-bottom: 16px;
+  margin-bottom: 12px;
 }
 
 .hero .hero-subtitle {
@@ -246,17 +246,21 @@ body::after {
 }
 
 .hero p {
-  font-size: 1.05rem;
+  font-size: 0.98rem;
   color: var(--text-secondary);
-  max-width: 560px;
+  max-width: 600px;
   margin: 0 auto;
-  line-height: 1.7;
+  line-height: 1.6;
 }
+
+/* Basic / Advanced, centred above the tabs */
+.mode-switch-row { display: flex; justify-content: center; align-items: center; margin-bottom: 14px; }
 
 /* ---- Tab Navigation ---- */
 .tab-nav {
   display: flex;
   flex-wrap: wrap;          /* never let buttons overflow the bar (e.g. when the quota badge appears) */
+  justify-content: center;
   gap: 6px;
   background: var(--bg-card);
   border: 1px solid var(--border);
@@ -284,15 +288,21 @@ body::after {
   transition: var(--transition);
 }
 
-/* Compact tool buttons (Glossary, API key, Refresh) next to the main tabs */
+/* The four tabs share the first row equally; the tools (Glossary, Devices, Help, AI engine & keys) a smaller row of
+   their own under a thin line: before, the tools filled whatever room the tabs left, so the rows broke at random */
+.tab-nav > .tab-btn:not(.tab-btn-tool) { flex: 1 1 auto; min-width: 0; white-space: normal; line-height: 1.25; }
+.tab-nav > .tab-btn:not(.tab-btn-tool) .tab-label { min-width: 0; text-align: center; }
+/* a tablet: four equal tabs whose names may take two lines, rather than three tabs and one left alone below */
+@media (max-width: 900px) { .tab-nav > .tab-btn:not(.tab-btn-tool) { flex: 1 1 0; } }
+.tab-nav::after { content: ""; order: 1; flex-basis: 100%; height: 1px; margin: 0 10px; background: var(--border); }
 .tab-btn.tab-btn-tool {
+  order: 2;
   flex: 0 0 auto;
-  padding: 12px 12px;
+  padding: 7px 12px;
   gap: 6px;
-  font-size: 0.85rem;
+  font-size: 0.82rem;
 }
-.tab-btn.tab-btn-icon-only .tab-label { display: none; }
-.tab-btn.tab-tools-start { margin-left: auto; }  /* the tools on the right of the tabs (a wide screen) */
+.tab-btn.tab-btn-tool .tab-icon { font-size: 1.05rem; }
 
 .tab-btn:hover {
   color: var(--text-primary);
@@ -846,6 +856,7 @@ select option:disabled {
 .history-info { flex: 1; min-width: 0; }
 .history-name { font-weight: 600; font-size: 0.9rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .history-meta { font-size: 0.8rem; color: var(--text-muted); margin-top: 2px; }
+.history-ready { color: var(--emerald); font-size: 0.8rem; font-weight: 600; white-space: nowrap; }
 /* a finished job's warning (e.g. text the free engine translated in Gemini's place): three lines, the rest when opened */
 .history-note { font-size: 0.76rem; color: var(--amber); margin-top: 3px; line-height: 1.35; overflow-wrap: anywhere;
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
@@ -957,14 +968,33 @@ select option:disabled {
 
 /* ---- Responsive ---- */
 @media (max-width: 640px) {
-  .card { padding: 20px; }
-  .hero { padding: 40px 0 24px; }
-  .tab-btn span.tab-label { display: none; }
-  /* a phone: the four tabs in a row, the tools in the same four columns under them, 🔑 with its badge in a row of
-     its own (the badge's text varies: "🟢 6/6 κλειδιά", "⏳ 3:12:40", "❌ Μη έγκυρο κλειδί") */
-  .tab-nav .tab-btn, .tab-nav .tab-btn.tab-btn-tool { flex: 1 1 calc(25% - 6px); min-width: 0; padding: 10px 4px; }
-  .tab-nav .tab-btn.tab-tools-start { margin-left: 0; }
-  .tab-nav #btn-settings { order: 1; flex-basis: 100%; }
+  .app-wrapper { padding: 0 12px 64px; }
+  .card { padding: 18px 16px; }
+  /* a phone: the header takes a few lines, not the whole first screen. The top bar shows its icons only (their names
+     stay as tooltips and for screen readers); the badge and the long description stay on a wide screen */
+  .top-bar .top-label { display: none; }
+  .top-bar .theme-toggle-btn { padding: 6px 11px; }
+  .hero .hero-badge, .hero p { display: none; }
+  .hero h1 { font-size: 1.85rem; margin-bottom: 6px; }
+  .hero .hero-subtitle { font-size: 0.95rem; margin: 0 auto; }
+  /* tabs: the four tabs in a row, each its icon over its name; Glossary, Devices and Help in a row under them; 🔑 with
+     its badge in a row of its own (the badge's text varies: "🟢 6/6 κλειδιά", "⏳ 3:12:40", "❌ Μη έγκυρο κλειδί") */
+  .tab-nav { gap: 4px; padding: 5px; margin-bottom: 20px; }
+  .tab-nav > .tab-btn:not(.tab-btn-tool), .tab-nav .tab-btn.tab-btn-tool { flex: 1 1 calc(25% - 4px); min-width: 0; padding: 8px 2px; flex-direction: column; justify-content: flex-start; gap: 3px; white-space: normal; }
+  .tab-nav .tab-btn .tab-label { font-size: 0.68rem; line-height: 1.2; text-align: center; overflow-wrap: break-word; max-width: 100%; }
+  .tab-nav .tab-btn.tab-btn-tool { flex-basis: calc(33.333% - 4px); }
+  .tab-nav #btn-settings { order: 3; flex-basis: 100%; flex-direction: row; justify-content: center; gap: 6px; padding: 8px 6px; }
+  .tab-nav #btn-settings .tab-label { font-size: 0.78rem; }
+  .tab-nav::after { margin: 0 6px; }
+  .upload-zone { padding: 28px 16px; }
+  .upload-icon { font-size: 2.4rem; margin-bottom: 10px; }
+  /* Session History: the name in up to two lines, ⬇️ Ready under it, ✕ on the right */
+  .history-item { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; column-gap: 12px; row-gap: 2px; padding: 12px 10px 12px 14px; }
+  .history-icon { grid-column: 1; grid-row: 1 / span 2; }
+  .history-info { grid-column: 2; grid-row: 1; }
+  .history-ready { grid-column: 2; grid-row: 2; }
+  .history-delete-btn { grid-column: 3; grid-row: 1 / span 2; margin-left: 0; }
+  .history-name { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .voice-grid { grid-template-columns: repeat(2, 1fr); }
   .toast-container { right: 16px; bottom: 16px; left: 16px; }
   .toast { max-width: 100%; }
@@ -2461,3 +2491,20 @@ p.reader-page-target { background: rgba(124, 58, 237, 0.08); border-radius: 6px;
 .storage-input { width: 6.5em; }
 .storage-actions { display: flex; flex-wrap: wrap; gap: 8px; margin: 6px 0; }
 .storage-danger { border-color: var(--rose); color: var(--rose); }
+
+/* ---- A phone: the top bar, the title's spacing, the Basic / Advanced switch and the windows. Last in the file, so they win over the rules above ---- */
+@media (max-width: 640px) {
+  .top-bar { gap: 6px; padding-top: 10px; }
+  .hero, .top-bar + .hero { padding: 12px 0 16px; }
+  .mode-toggle-pill { display: flex; width: 100%; }
+  .mode-toggle-btn { flex: 1 1 0; justify-content: center; padding: 7px 10px; font-size: 0.78rem; line-height: 1.25; text-align: center; }
+  /* windows: nearly the whole screen, so more of a long one shows at once */
+  .modal-overlay { padding: 8px; }
+  .modal-header { padding: 14px 16px; }
+  .modal-body { padding: 18px 16px; max-height: calc(100vh - 90px); max-height: calc(100dvh - 90px); }
+}
+/* a very narrow phone (320 px): the tabs' names a little smaller, so "Μετάφραση" is not split in two */
+@media (max-width: 359px) {
+  .tab-nav .tab-btn .tab-label { font-size: 0.62rem; }
+  .tab-nav > .tab-btn:not(.tab-btn-tool), .tab-nav .tab-btn.tab-btn-tool { padding: 8px 1px; }
+}

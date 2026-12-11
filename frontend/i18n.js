@@ -15,6 +15,7 @@ const I18N_PAIRS = [
   ['Ο λογαριασμός μου · αλλαγή κωδικού', 'My account · change password'],
   ['Διαχείριση χρηστών', 'Manage users'],
   ['👥 Χρήστες', '👥 Users'],
+  ['Χρήστες', 'Users'],
   ['Αποσύνδεση', 'Sign out'],
   ['🚪 Αποσύνδεση', '🚪 Sign out'],
   ['Ανανέωση σελίδας & δεδομένων', 'Refresh page & data', 'Ανανέωση Σελίδας & Δεδομένων (Refresh)'],
@@ -369,6 +370,10 @@ const I18N_PAIRS = [
   ['Σφάλμα', 'Error'],
   ['Ακυρώθηκε', 'Cancelled'],
   ['Έτοιμο', 'Ready'],
+  // Session History: a job's kind and state (app.js renderHistory)
+  ['Ανέβηκε', 'Uploaded'],
+  ['Στην ουρά', 'Queued'],
+  ['Αναμονή για το όριο', 'Waiting for the limit'],
   ['Έναρξη...', 'Starting...'],
   ['▶️ Συνέχιση μετάφρασης', '▶️ Resume translation', '▶️ Συνέχιση Μετάφρασης (Resume)', '▶️ Συνέχιση Μετάφρασης'],
   ['▶️ Συνέχιση μετάφρασης ΤΩΡΑ', '▶️ Resume translation NOW', '▶️ Συνέχιση Μετάφρασης ΤΩΡΑ'],

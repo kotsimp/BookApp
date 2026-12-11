@@ -7,6 +7,7 @@ Welcome to the **AI Book Companion** (DocTranslate & AudioBook) user guide. This
 
 ## 📑 Table of Contents
 1. [Accessing the Application](#1-accessing-the-application)
+   - [On a Phone](#-on-a-phone)
    - [Help: Guide & FAQ](#-help-guide--faq)
    - [Light by Day, Dark at Night](#---light-by-day-dark-at-night)
    - [Devices: E-reader Catalogue](#-devices-e-reader-catalogue)
@@ -81,9 +82,17 @@ Open your modern web browser (Google Chrome, Microsoft Edge, Mozilla Firefox, Br
 
 If BookApp runs on a server or a Synology NAS, open the address your administrator gives you, for example `http://10.9.251.250:2000`. Installing it is described step by step in the [Administrator Manual, section 3](ADMIN_MANUAL.md#3-step-by-step-installation): on an Ubuntu server, a Synology NAS or a Windows computer, each with or without Docker.
 
-You will see the main user interface with two primary tabs at the top:
-* 🌐 **Translate Document**
-* 🎧 **Generate Audiobook**
+You will see the main user interface:
+* **At the top right:** 💾 Disk space (administrators), **ΕΛ | EN**, 🔄 Refresh and ☀️ / 🌙 Theme (with user accounts also 👤 your name, 👥 Users and 🚪 Sign out).
+* **The four tabs**, in the first row of the tab bar: 🌐 **Translate Document**, 🎧 **Generate Audiobook**, 💡 **Book Insights** and 🏛️ **Library**.
+* **The tools**, in a smaller row under a thin line: 📚 **Glossary**, 📲 **Devices**, ❓ **Help** and 🔑 **AI engine & API keys** (with your keys' status).
+
+### 📱 On a Phone
+BookApp fits a phone's screen (from 320 px), so the work starts on the first screen instead of under the title:
+* The top bar shows its icons only (💾, ΕΛ | EN, 🔄, ☀️ / 🌙); hold or hover a button to see its name. The title stays, the badge and the long description do not (they are on a computer's screen).
+* Each tab shows its icon over its name; 📚 Glossary, 📲 Devices and ❓ Help are in a row under the tabs, 🔑 with its key status in a row of its own.
+* Windows (keys, Help, Devices, the Glossary…) take nearly the whole screen, so more of them shows at once.
+* In Session History a book's name may take two lines, and **⬇️ Έτοιμο** goes under it.
 
 ### 🌐 Interface Language: Ελληνικά / English
 The **ΕΛ | EN** switch at the top right (next to Refresh and Theme, and on the sign-in page) shows the whole interface in Greek or in English: menus, tabs, buttons, settings, tooltips, notifications, a job's progress steps, its final notes and error messages. The choice is remembered in your browser. The first time, BookApp follows your browser's language. Each person sees their own choice, also on a shared server.
@@ -140,7 +149,7 @@ BookApp is also a sync server for **KOReader** and **Readest**: they send it whe
 If your administrator has switched on user accounts, BookApp first shows a sign-in page:
 * **Username and password** are given to you by an administrator. The first password is **temporary**: right after signing in you choose your own (at least 10 characters; a phrase of a few words is ideal).
 * **Να παραμείνω συνδεδεμένος/η** (ticked by default) keeps you signed in on that device for 60 days, and every visit starts the 60 days again. If you use BookApp regularly, you stay signed in until you press **🚪 Αποσύνδεση**. Untick it on a shared computer: you are then signed out when the browser closes.
-* **👤 your name** (top right, in one row with 👥 Users, 🚪 Sign out, ΕΛ | EN, Refresh and Theme; on a phone the row wraps above the title) shows your role, your last sign-in and your Gemini use today, and lets you **change your password**. Changing it signs you out on your other devices.
+* **👤 your name** (top right, in one row with 👥 Users, 🚪 Sign out, ΕΛ | EN, Refresh and Theme; on a phone the buttons show their icons only, above the title) shows your role, your last sign-in and your Gemini use today, and lets you **change your password**. Changing it signs you out on your other devices.
 * **Forgot your password?** Ask an administrator to reset it; you get a new temporary password.
 * **5 wrong passwords** pause sign-in to that account for 15 minutes.
 * **Privacy between users:** you see only your own jobs in Session History, the batch queue and everywhere else. The shared settings (such as the default of the final quality check) are managed by the administrators.
@@ -997,6 +1006,7 @@ Generating the same text twice reuses the saved result (no extra API usage). Pre
 ## 6. Session History & Task Management
 
 The **Session History** panel at the bottom of the page tracks all jobs (with user accounts: your own jobs; administrators can choose whose jobs to see):
+* **Each job** shows its kind and state in the interface's language (*Μετάφραση · ✅ Ολοκληρώθηκε*, *Audiobook · ❌ Σφάλμα · 98%*; in English *Translation · ✅ Complete*), and **⬇️ Έτοιμο** when its file is there to download.
 * **Pages of 10:** the newest jobs first, 10 to a page. Under the list, **‹ Προηγούμενη** and **Επόμενη ›** go through the pages, with *Σελίδα 1 από 3 · 27 εργασίες* between them (on a phone, above them). The page you are on stays when the list refreshes during work; after you delete jobs it shows the last page still there. An administrator who chooses whose jobs to see starts again from the newest.
 * **🙈 Απόκρυψη ιστορικού / 👁️ Εμφάνιση ιστορικού:** the history is shown by default; **🙈 Απόκρυψη ιστορικού** hides the list, its pages and **🗑️ Clear All** (the title and the 🔎, 📚 and 💾 buttons stay), and **👁️ Εμφάνιση ιστορικού** shows it again. The choice is kept in this browser, also after a reload.
 * **Reload & Full Settings Restoration:** Clicking any history entry restores the document, output format, layout style, language direction, and page metrics.
@@ -1029,7 +1039,7 @@ The **🏛️ Βιβλιοθήκη** tab keeps your own e-books **exactly as the
 * **Managing the series (new, rename, the books' order, delete):** the **📚 Σειρές** button beside the series list opens the series window (the same as in Session History and the Translation tab). Each series shows its books, and how many of them are in the Library (**🏛️ 3 βιβλία στη Βιβλιοθήκη**). **🗑️ Διαγραφή** deletes the series only: its books stay in the Library and in Session History, in no series. To delete the books themselves, use **🗑️ Διαγραφή** on each book (choose the series in the list above to see only its books).
 * **🌐 / 🎧 carry the series:** with **📚 Ένα βιβλίο σειράς που στέλνεται για μετάφραση ή audiobook μπαίνει και η νέα εργασία στη σειρά του** ticked (the default), a book of a series sent to translation or to an audiobook puts the new job in the same series at its number (at the end without one), so its translation uses the names of the books before it. Untick it to send books on their own; the choice is kept in the browser.
 * **Search and pages:** the box above the list finds books by title, author or file name, and the series list next to it (when your books are in series) shows **Όλα τα βιβλία**, **Χωρίς σειρά**, or one series with its books by number; the list shows **10 a page**, the newest first. Under the list, **10 / 20 / 50 / 100 ανά σελίδα** shows more or fewer a page (kept in the browser; the book at the top stays in view).
-* **On a phone** a book's buttons span the card with short labels (**🌐 Μετάφραση**, **🎧 Audiobook**), and the tab bar shows the four tabs in a row, the tools under them and 🔑 with its key status in a row of its own.
+* **On a phone** a book's buttons span the card with short labels (**🌐 Μετάφραση**, **🎧 Audiobook**), and the tab bar shows the four tabs in a row (each its icon over its name), 📚 Glossary, 📲 Devices and ❓ Help under them and 🔑 with its key status in a row of its own.
 * **On your e-reader:** the Library's books are in the catalogue of **📲 Συσκευές**, in the **Βιβλιοθήκη · Library** folder (the books you uploaded are on its first page too), with a folder for each series inside it, its books numbered.
 * **With user accounts:** your Library is yours alone; another user never sees it. An **administrator sees every user's books** (with the owner's name; **Τα βιβλία μου** shows only their own) and can delete any; in **✏️ Στοιχεία** of another user's book they choose among that user's series, and a new series is made for that user. Each user has a **storage limit** (1,024 MB until an administrator changes it under **Όριο χώρου ανά χρήστη**); the bar shows how much you use. Administrators see the whole server's disk use in **💾 Χώρος** (see *Disk space* below). A book that does not fit is refused with the reason: delete one or ask for a larger limit. **Administrators have no limit**, nor does the one user of an app without accounts.
 * The Library is in your **💾 backup** and comes back with a restore (a book already there is left out), each book in its series again by the series' name.
@@ -1083,7 +1093,7 @@ The **🏛️ Βιβλιοθήκη** tab keeps your own e-books **exactly as the
 * If you remove files before starting until only one is left, that file goes back to the normal Upload Card, with its style recommendation (**Εφαρμογή Προτεινόμενου**), cover check and single-file buttons.
 
 #### ❓ What do the "🔄 Refresh" and "🔑 Μηχανή AI & κλειδιά API" buttons do?
-* **🔄 Refresh** (icon at the right end of the tab bar): Instantly refreshes page state, session history, and server settings.
+* **🔄 Refresh** (at the top right, next to ΕΛ | EN): Instantly refreshes page state, session history, and server settings.
 * **🔑 Μηχανή AI & κλειδιά API** (*AI engine & API keys*): Opens the window of the AI engine and the keys (the Multi-Key Pool) with individual slot status and auto-save capabilities. With user accounts everyone sees it, and it holds that user's own keys.
 
 #### ❓ Can I translate older Word (.doc) files?

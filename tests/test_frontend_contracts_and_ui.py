@@ -2119,24 +2119,31 @@ process.stdout.write('OK');
 
     def test_25_the_tab_bar_on_a_phone(self):
         """User's report (an iPhone, the Library open): the tab bar's icons sat in uneven rows, the second one starting
-        with an empty gap. Glossary's inline margin-left:auto, which puts the tools on the right of a wide screen,
-        pushed the wrapped tools into the middle of a phone's row. A phone now has the four tabs in a row, the tools in
-        the same four columns under them and 🔑 with its badge in a row of its own (checked in Chrome at 390, 370 and
-        320 px, light theme, a 6/6 keys badge; a wide screen as before)."""
+        with an empty gap. Since the UI/UX pass (Dec 2026) the bar has two clear rows on every screen: the four tabs
+        share the first, the tools (Glossary, Devices, Help, AI engine & keys) a smaller row of their own under a thin
+        line, so the rows no longer break at random. A phone: the four tabs in a row, each its icon over its name (the
+        icons alone did not say what they were); Glossary, Devices and Help in a row under them; 🔑 with its badge in a
+        row of its own. The tab bar's own 🔄 is gone: the same Refresh is in the top bar. Checked in Chrome at 320, 390,
+        768, 1024 and 1440 px, light and dark theme, Greek and English, with and without user accounts."""
         print("-> 25. Testing the tab bar on a phone...")
         html = Path("frontend/index.html").read_text(encoding="utf-8")
         glossary = re.search(r'<button[^>]*id="btn-glossary"[^>]*>', html).group(0)
         self.assertNotIn("margin-left", glossary, "no inline margin a phone's layout cannot undo")
-        self.assertIn("tab-tools-start", glossary)
         nav = html[html.index('<nav class="tab-nav"'):html.index("</nav>", html.index('<nav class="tab-nav"'))]
-        self.assertEqual(nav.count('class="tab-btn'), 9, "four tabs, five tools")
+        self.assertEqual(nav.count('class="tab-btn'), 8, "four tabs, four tools")
+        self.assertNotIn("refreshPageApp", nav, "one Refresh, in the top bar")
+        self.assertIn('id="refresh-page-btn"', html)
         css = Path("frontend/style.css").read_text(encoding="utf-8")
-        self.assertIn(".tab-btn.tab-tools-start { margin-left: auto; }", css, "a wide screen as before")
-        phone = css[css.index("@media (max-width: 640px) {"):]
+        self.assertIn(".tab-nav::after { content: \"\"; order: 1; flex-basis: 100%;", css, "the line between the rows")
+        self.assertRegex(css, r"\.tab-btn\.tab-btn-tool \{\s*order: 2;", "the tools after the line")
+        phone = css[css.index("/* ---- Responsive ---- */"):]
         phone = phone[:phone.index("\n}\n")]
-        self.assertIn(".tab-nav .tab-btn, .tab-nav .tab-btn.tab-btn-tool { flex: 1 1 calc(25% - 6px); min-width: 0;", phone)
-        self.assertIn(".tab-nav .tab-btn.tab-tools-start { margin-left: 0; }", phone)
-        self.assertIn(".tab-nav #btn-settings { order: 1; flex-basis: 100%; }", phone, "🔑 and its badge: a row of their own")
+        self.assertIn(".tab-nav > .tab-btn:not(.tab-btn-tool), .tab-nav .tab-btn.tab-btn-tool { flex: 1 1 calc(25% - 4px); "
+                      "min-width: 0;", phone)
+        self.assertIn("flex-direction: column;", phone, "a phone: the icon over the name")
+        self.assertNotIn(".tab-btn span.tab-label { display: none; }", phone, "the names are shown on a phone")
+        self.assertIn(".tab-nav .tab-btn.tab-btn-tool { flex-basis: calc(33.333% - 4px); }", phone)
+        self.assertIn(".tab-nav #btn-settings { order: 3; flex-basis: 100%;", phone, "🔑 and its badge: a row of their own")
         print("   The tab bar on a phone: OK")
 
     def test_26_the_footer_in_each_language(self):
@@ -2250,6 +2257,100 @@ const btn = getEl('tr-cancel-btn');
         self.assertEqual(res.stdout.strip(), "OK", res.stdout + res.stderr)
         print("   The cancel button: OK")
 
+
+    def test_28_the_header_and_session_history_on_every_screen(self):
+        """UI/UX pass (Dec 2026), checked in Chrome at 320, 390, 768, 1024 and 1440 px. On a phone the title, the
+        badge and the long description filled the whole first screen and the top bar took two rows: now the top bar
+        shows its icons only (the names stay as tooltips and for screen readers), the badge and the description stay
+        on a wide screen, and the windows take nearly the whole screen. Session History said "Translate · done",
+        "Uploaded · idle" and "⬇️ Ready" on the Greek page too: each label is now a phrase of its own, in the page's
+        language; on a phone a book's name may take two lines and ⬇️ Ready goes under it."""
+        print("-> 28. Testing the header and Session History on every screen...")
+        node_bin = shutil.which("node")
+        if not node_bin:
+            self.skipTest("Node.js not available in PATH")
+        html = Path("frontend/index.html").read_text(encoding="utf-8")
+        bar = html[html.index('<div class="top-bar">'):html.index("<!-- ── Hero ── -->")]
+        for ident, name in (("btn-storage", "Χώρος στον δίσκο"), ("auth-users-btn", "Διαχείριση χρηστών"),
+                            ("auth-logout-btn", "Αποσύνδεση")):
+            button = re.search(r'<button[^>]*id="%s"[^>]*>(.*?)</button>' % ident, bar, re.S)
+            self.assertIn(f'aria-label="{name}"', button.group(0), f"{ident}: named for screen readers")
+            self.assertIn('class="top-label"', button.group(1), f"{ident}: its name hidden on a phone, not its icon")
+        for ident in ("refresh-label", "theme-label"):
+            self.assertRegex(bar, r'id="%s" class="top-label"' % ident)
+        css = Path("frontend/style.css").read_text(encoding="utf-8")
+        phone = css[css.index("/* ---- Responsive ---- */"):]
+        phone = phone[:phone.index("\n}\n")]
+        for rule in (".top-bar .top-label { display: none; }", ".hero .hero-badge, .hero p { display: none; }",
+                     ".history-ready { grid-column: 2; grid-row: 2; }", "-webkit-line-clamp: 2;"):
+            self.assertIn(rule, phone)
+        last = css[css.rindex("/* ---- A phone: the top bar"):]
+        for rule in (".modal-overlay { padding: 8px; }", "max-height: calc(100dvh - 90px);",
+                     ".mode-toggle-btn { flex: 1 1 0;", ".top-bar { gap: 6px; padding-top: 10px; }"):
+            self.assertIn(rule, last, "after the rules it overrides")
+        self.assertLess(css.index(".modal-body {\n"), css.rindex("/* ---- A phone: the top bar"),
+                        "the phone's windows come after the general rule (they lost to it before)")
+        app = Path("frontend/app.js").read_text(encoding="utf-8")
+        self.assertNotIn("nav-refresh-icon", app, "the tab bar's own Refresh is gone")
+        harness = r"""
+const fs = require('fs'); const vm = require('vm'); const assert = require('assert');
+function makeEl(id) {
+  return { id, value: '', textContent: '', innerHTML: '', style: { display: '' }, dataset: {}, attrs: {},
+    setAttribute(k, v) { this.attrs[k] = v; }, getAttribute(k) { return this.attrs[k]; }, removeAttribute() {},
+    classList: { add() {}, remove() {}, contains: () => false, toggle() {} }, addEventListener() {},
+    querySelector: () => null, querySelectorAll: () => [], appendChild() {}, closest: () => null };
+}
+const els = new Map();
+const getEl = (id) => { if (!els.has(id)) els.set(id, makeEl(id)); return els.get(id); };
+const ctx = vm.createContext({ console, setTimeout: () => 1, clearTimeout() {}, setInterval: () => 1, clearInterval() {},
+  EventSource: class { close() {} }, FormData: class { append() {} }, URLSearchParams, navigator: {},
+  localStorage: { getItem: () => null, setItem() {}, removeItem() {} }, fetch: async () => ({ ok: true, json: async () => [] }),
+  window: { location: { origin: 'http://127.0.0.1:8000', protocol: 'http:', href: '' }, addEventListener() {} },
+  document: { documentElement: makeEl('html'), getElementById: getEl, querySelector: () => null,
+    querySelectorAll: () => [], addEventListener() {}, createElement: makeEl, body: { appendChild() {} } } });
+vm.runInContext(fs.readFileSync('frontend/app.js', 'utf8'), ctx);
+const jobs = [
+  { job_id: 'a', file_name: 'Book <one>.pdf', mode: 'translate', status: 'done', progress: 100, has_output: true },
+  { job_id: 'b', file_name: 'Two.docx', mode: 'audiobook', status: 'error', progress: 98, has_output: true },
+  { job_id: 'c', file_name: 'Three.pdf', mode: '', status: 'idle', progress: 0, has_output: false },
+  { job_id: 'd', file_name: 'Four.epub', mode: 'translate', status: 'queued', progress: 0, has_output: false },
+  { job_id: 'e', file_name: 'Five.pdf', mode: 'translate', status: 'waiting_quota', progress: 40, has_output: false },
+  { job_id: 'f', file_name: 'Six.pdf', mode: 'translate', status: 'running', progress: 12, has_output: false },
+  { job_id: 'g', file_name: 'Seven.pdf', mode: 'translate', status: 'cancelled', progress: 30, has_output: false },
+  { job_id: 'h', file_name: 'Eight.pdf', mode: 'polish', status: 'mystery', progress: 0, has_output: false },
+];
+ctx.renderHistory(jobs);
+const grid = getEl('history-grid').innerHTML;
+// every label a span of its own, in Greek (the page's own language; i18n.js switches it to English)
+const spans = [...grid.matchAll(/<span>([^<]*)<\/span>/g)].map((m) => m[1]);
+for (const label of ['Μετάφραση', 'Audiobook', 'Ανέβηκε', 'Ολοκληρώθηκε', 'Σφάλμα', 'Αδρανές', 'Στην ουρά',
+                     'Αναμονή για το όριο', 'Σε εξέλιξη', 'Ακυρώθηκε', 'Έτοιμο', 'Polish', 'mystery']) {
+  assert.ok(spans.includes(label), 'missing: ' + label + ' in ' + JSON.stringify(spans));
+}
+assert.strictEqual((grid.match(/class="history-ready"/g) || []).length, 2, 'only books with a file are Ready');
+assert.ok(!grid.includes('⬇️ Ready') && !/>\s*(done|idle|Uploaded)\s*</.test(grid), 'no English labels in the Greek page source');
+assert.ok(grid.includes('Book &lt;one&gt;.pdf') && !grid.includes('<one>'), 'a file name as text, never markup');
+assert.ok(grid.includes('· 98%'), "an unfinished job's progress is still shown");
+// each label has its English (and back)
+const i18n = vm.createContext({ console, MutationObserver: class { observe() {} }, CustomEvent: class {},
+  localStorage: { getItem: () => null, setItem() {} }, navigator: { language: 'el-GR' },
+  document: { documentElement: {}, addEventListener() {}, querySelectorAll: () => [], dispatchEvent() {} },
+  window: { alert() {}, confirm() { return true; }, prompt() {} }, NodeFilter: {} });
+vm.runInContext(fs.readFileSync('frontend/i18n.js', 'utf8') + ';globalThis.I18N = I18N;', i18n);
+const t = (s, l) => i18n.I18N.text(s, l);
+for (const [el, en] of [['Μετάφραση', 'Translation'], ['Ανέβηκε', 'Uploaded'], ['Ολοκληρώθηκε', 'Complete'],
+                        ['Σφάλμα', 'Error'], ['Αδρανές', 'Idle'], ['Στην ουρά', 'Queued'],
+                        ['Αναμονή για το όριο', 'Waiting for the limit'], ['Σε εξέλιξη', 'Running'],
+                        ['Ακυρώθηκε', 'Cancelled'], ['Έτοιμο', 'Ready'], ['Χρήστες', 'Users'],
+                        ['Χώρος στον δίσκο', 'Disk space']]) {
+  assert.strictEqual(t(el, 'en'), en, el);
+  assert.strictEqual(t(en, 'el'), el, en);
+}
+process.stdout.write('OK');
+"""
+        res = subprocess.run([node_bin, "-"], input=harness, capture_output=True, text=True, encoding="utf-8", timeout=30)
+        self.assertEqual(res.stdout.strip(), "OK", res.stdout + res.stderr)
+        print("   The header and Session History on every screen: OK")
 
 if __name__ == "__main__":
     unittest.main()

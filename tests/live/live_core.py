@@ -225,6 +225,18 @@ try:
                              ".map(x => Math.round(x.getBoundingClientRect().top)); "
                              "return [document.documentElement.scrollWidth, [...new Set(t)].length]; })()")
             check("a phone: nothing wider than the screen, the four tabs in one row", geo[0] <= 392 and geo[1] == 1, geo)
+            # the UI/UX pass: the top bar's icons in one row (ΕΛ | EN sit a few pixels lower in their pill: the same row),
+            # the work on the first screen, the history in the page's language
+            lay = await b.js("(() => { const tops = [...document.querySelectorAll('.top-bar button')].filter(x => x.offsetParent)"
+                             ".map(x => Math.round(x.getBoundingClientRect().top)); "
+                             "const card = document.querySelector('.tab-content.active .card'); "
+                             "const hist = document.getElementById('history-grid').innerText; "
+                             "const rows = tops.sort((x, y) => x - y).filter((t, i, a) => i === 0 || t - a[i - 1] > 10).length; "
+                             "return [rows, Math.round(card.getBoundingClientRect().top), window.innerHeight, "
+                             "/Complete/.test(hist) && /Ready/.test(hist) && !/\\bdone\\b/.test(hist)]; })()")
+            check("a phone: the top bar in one row, the upload card on the first screen", lay[0] == 1 and lay[1] < lay[2] * 0.8,
+                  lay)
+            check("Session History in the page's language (Translation · ✅ Complete, ⬇️ Ready)", lay[3], lay)
             await b.shot(SHOTS / "core_phone_en.png")
             check("no script errors on the page", not b.errors, b.errors[:3])
     asyncio.run(page())

@@ -9,8 +9,8 @@
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
   <meta http-equiv="Pragma" content="no-cache" />
   <meta http-equiv="Expires" content="0" />
-  <link rel="stylesheet" href="style.css?v=2.51.0" />
-  <script src="i18n.js?v=1.52.0"></script>
+  <link rel="stylesheet" href="style.css?v=2.52.0" />
+  <script src="i18n.js?v=1.53.0"></script>
   <script src="theme.js?v=1.0.0"></script>
   <!-- App icon: SVG for Chrome/Firefox/Edge, PNG/ICO for Safari, apple-touch-icon for the iPhone/iPad home screen -->
   <link rel="icon" href="favicon.ico" sizes="48x48" />
@@ -27,26 +27,27 @@
 <div class="app-wrapper">
 
   <!-- ── Top right, in one row: the signed-in user (only with user accounts, BOOKAPP_AUTH=1), the page's language,
-       refresh and theme. In the page's flow, so on a phone it wraps above the title instead of covering it ── -->
+       refresh and theme. In the page's flow, so on a phone it stays above the title instead of covering it ── -->
   <div class="top-bar">
     <div class="auth-bar auth-only" id="auth-bar">
       <button type="button" class="theme-toggle-btn" id="auth-account-btn" onclick="openAccountModal()" title="Ο λογαριασμός μου · αλλαγή κωδικού">
         👤 <span id="auth-user-label"></span> <span class="auth-pill" id="auth-role-badge"></span>
       </button>
-      <button type="button" class="theme-toggle-btn auth-admin-only" id="auth-users-btn" onclick="openUsersModal()" title="Διαχείριση χρηστών">👥 Χρήστες</button>
-      <button type="button" class="theme-toggle-btn" id="auth-logout-btn" onclick="logoutAccount()" title="Αποσύνδεση">🚪 Αποσύνδεση</button>
+      <button type="button" class="theme-toggle-btn auth-admin-only" id="auth-users-btn" onclick="openUsersModal()" title="Διαχείριση χρηστών" aria-label="Διαχείριση χρηστών">👥 <span class="top-label">Χρήστες</span></button>
+      <button type="button" class="theme-toggle-btn" id="auth-logout-btn" onclick="logoutAccount()" title="Αποσύνδεση" aria-label="Αποσύνδεση">🚪 <span class="top-label">Αποσύνδεση</span></button>
     </div>
-    <!-- 💾 Storage: administrators (everyone without user accounts); the tab bar keeps its rows on a phone -->
-    <button type="button" class="theme-toggle-btn auth-admin-only" id="btn-storage" onclick="openStorageModal()" title="Χώρος στον δίσκο">💾 <span>Χώρος</span></button>
+    <!-- 💾 Storage: administrators (everyone without user accounts); the tab bar keeps its rows on a phone.
+         On a phone the bar shows the icons only (.top-label): one row above the title -->
+    <button type="button" class="theme-toggle-btn auth-admin-only" id="btn-storage" onclick="openStorageModal()" title="Χώρος στον δίσκο" aria-label="Χώρος στον δίσκο">💾 <span class="top-label">Χώρος</span></button>
     <div class="lang-switch" role="group" aria-label="Γλώσσα / Language" translate="no">
       <button type="button" data-ui-lang="el" onclick="setUiLanguage('el')" title="Ελληνικά">ΕΛ</button>
       <button type="button" data-ui-lang="en" onclick="setUiLanguage('en')" title="English">EN</button>
     </div>
     <button id="refresh-page-btn" class="theme-toggle-btn" onclick="refreshPageApp()" title="Ανανέωση Σελίδας & Δεδομένων (Refresh)" aria-label="Refresh Page">
-      <span id="refresh-icon">🔄</span> <span id="refresh-label">Refresh</span>
+      <span id="refresh-icon">🔄</span> <span id="refresh-label" class="top-label">Refresh</span>
     </button>
     <button id="theme-toggle-btn" class="theme-toggle-btn" onclick="toggleTheme()" title="Εναλλαγή Dark / Light Mode" aria-label="Toggle Theme">
-      <span id="theme-icon">🌙</span> <span id="theme-label">Theme</span>
+      <span id="theme-icon">🌙</span> <span id="theme-label" class="top-label">Theme</span>
     </button>
   </div>
 
@@ -62,7 +63,7 @@
   </header>
 
   <!-- ── Global Mode Switcher: Basic vs Advanced ── -->
-  <div style="display:flex; justify-content:center; align-items:center; margin-bottom:14px">
+  <div class="mode-switch-row">
     <div class="mode-toggle-pill" id="mode-toggle-container">
       <button type="button" class="mode-toggle-btn active" id="btn-mode-basic" onclick="setAppMode('basic')" title="Απλή Λειτουργία (1-Click AI Magic)">
         ⚡ <span>Basic Mode (1-Click AI)</span>
@@ -91,7 +92,7 @@
       <span class="tab-icon">🏛️</span>
       <span class="tab-label">Βιβλιοθήκη</span>
     </button>
-    <button class="tab-btn tab-btn-tool tab-tools-start" id="btn-glossary" onclick="openGlossaryModal()" title="Γλωσσάρι (Glossary)">
+    <button class="tab-btn tab-btn-tool" id="btn-glossary" onclick="openGlossaryModal()" title="Γλωσσάρι (Glossary)">
       <span class="tab-icon">📚</span>
       <span class="tab-label">Glossary (Γλωσσάρι)</span>
     </button>
@@ -107,10 +108,6 @@
       <span class="tab-icon">🔑</span>
       <span class="tab-label">Μηχανή AI & κλειδιά API</span>
       <span id="nav-gemini-quota-badge" style="display:none; font-size:0.72rem; padding:2px 7px; border-radius:10px; font-weight:600; margin-left:6px"></span>
-    </button>
-    <button class="tab-btn tab-btn-tool tab-btn-icon-only" id="btn-nav-refresh" onclick="refreshPageApp()" title="Ανανέωση Σελίδας (Refresh)" aria-label="Ανανέωση σελίδας">
-      <span class="tab-icon" id="nav-refresh-icon">🔄</span>
-      <span class="tab-label">Refresh</span>
     </button>
   </nav>
 
@@ -2172,6 +2169,7 @@
         <ul>
           <li><strong>ΕΛ | EN</strong>: η γλώσσα της εφαρμογής. Το κείμενο των βιβλίων δεν αλλάζει.</li>
           <li><strong>☀️ / 🌙</strong>: φωτεινό θέμα τη μέρα, σκοτεινό τη νύχτα· πατήστε το για να το αλλάξετε.</li>
+          <li><strong>📱 Στο κινητό</strong>: πάνω δεξιά φαίνονται μόνο τα εικονίδια (💾, ΕΛ | EN, 🔄, ☀️ / 🌙)· κάθε καρτέλα δείχνει το εικονίδιο πάνω από το όνομά της, και τα παράθυρα πιάνουν σχεδόν όλη την οθόνη.</li>
           <li><strong>📚 Γλωσσάρι</strong>: σταθερή μετάφραση για ονόματα και όρους σε όλο το βιβλίο.</li>
           <li><strong>🕑 Ιστορικό εργασιών</strong>: κατεβάζετε ξανά ή συνεχίζετε παλαιότερες εργασίες. Οι πιο πρόσφατες πρώτες, 10 ανά σελίδα: <strong>‹ Προηγούμενη</strong> και <strong>Επόμενη ›</strong> κάτω από τη λίστα. Με <strong>🙈 Απόκρυψη ιστορικού</strong> η λίστα κρύβεται και με <strong>👁️ Εμφάνιση ιστορικού</strong> ξαναφαίνεται· η επιλογή σας μένει σε αυτόν τον browser.</li>
           <li><strong>📲 Συσκευές</strong>: κατάλογος για εφαρμογές e-reader (OPDS) και συγχρονισμός της θέσης ανάγνωσης με το KOReader και το Readest.</li>
@@ -2319,7 +2317,7 @@
           </details>
           <details>
             <summary>Μετά από ενημέρωση βλέπω ακόμη την παλιά εμφάνιση.</summary>
-            <p>Πατήστε <strong>🔄</strong> στη γραμμή των καρτελών. Αν δεν αρκεί, ανανεώστε με <strong>Ctrl+F5</strong> (στο κινητό κλείστε και ανοίξτε ξανά την καρτέλα).</p>
+            <p>Πατήστε <strong>🔄</strong> πάνω δεξιά (Ανανέωση). Αν δεν αρκεί, ανανεώστε με <strong>Ctrl+F5</strong> (στο κινητό κλείστε και ανοίξτε ξανά την καρτέλα).</p>
           </details>
         </div>
       </section>
@@ -2414,6 +2412,7 @@
         <ul>
           <li><strong>ΕΛ | EN</strong>: the app's language. The text of your books does not change.</li>
           <li><strong>☀️ / 🌙</strong>: the light theme by day, the dark one at night; press it to switch.</li>
+          <li><strong>📱 On a phone</strong>: the top right shows the icons only (💾, ΕΛ | EN, 🔄, ☀️ / 🌙); each tab shows its icon over its name, and windows take nearly the whole screen.</li>
           <li><strong>📚 Glossary</strong>: a fixed translation for names and terms across the whole book.</li>
           <li><strong>🕑 Session History</strong>: download again or continue earlier jobs. The newest first, 10 to a page: <strong>‹ Previous</strong> and <strong>Next ›</strong> under the list. <strong>🙈 Hide session history</strong> folds the list away and <strong>👁️ Show session history</strong> brings it back; your choice stays in this browser.</li>
           <li><strong>📲 Devices</strong>: a catalogue for e-reader apps (OPDS) and reading-position sync with KOReader and Readest.</li>
@@ -2561,7 +2560,7 @@
           </details>
           <details>
             <summary>After an update I still see the old look.</summary>
-            <p>Press <strong>🔄</strong> in the tab bar. If that is not enough, reload with <strong>Ctrl+F5</strong> (on a phone, close the tab and open it again).</p>
+            <p>Press <strong>🔄</strong> at the top right (Refresh). If that is not enough, reload with <strong>Ctrl+F5</strong> (on a phone, close the tab and open it again).</p>
           </details>
         </div>
       </section>
@@ -2627,7 +2626,7 @@
   <button type="button" class="btn-sm btn-outline" onclick="hideFileReady()" aria-label="Κλείσιμο">✖</button>
 </div>
 
-<script src="app.js?v=2.48.0"></script>
+<script src="app.js?v=2.49.0"></script>
 <script src="languages.js?v=1.3.0"></script>
 <script src="insights.js?v=2.22.0"></script>
 <script src="library.js?v=1.5.0"></script>
